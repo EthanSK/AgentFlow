@@ -281,11 +281,14 @@ class Recorder: NSObject, ObservableObject {
         let startupMediaPauseTask = mediaPauseTask
 
         do {
-            // ChatGPT Voice's built-in mute command is posted directly to its verified PID before
-            // AUHAL opens. The best-effort coordinator never activates ChatGPT or touches the
-            // pointer, and an absent/inactive/unreadable Voice surface cannot fail recording.
-            // Keep the start sound after this bounded preflight so Ethan never starts speaking
-            // while listener suppression is still deciding; no mute work runs after the sound.
+            // ChatGPT Voice's built-in mute command is posted directly to its verified PID. The
+            // best-effort coordinator never activates ChatGPT or touches the pointer, and an
+            // absent/inactive/unreadable Voice surface cannot fail recording. Since Ethan's
+            // 2026-11-28 bounded-retry request this call only queues the Start resolution and
+            // returns: its first check runs immediately in the background, concurrently with
+            // the media pause, start sound and hardware start, and its up-to-five-second
+            // recovery never delays capture, Stop, the HUD or delivery. The earlier guarantee
+            // that every mute attempt finished before the start sound is deliberately given up.
             let muteLease = await ChatGPTVoiceCaptureMuteCoordinator.shared.prepareForCapture()
             chatGPTVoiceMuteLease = muteLease
 

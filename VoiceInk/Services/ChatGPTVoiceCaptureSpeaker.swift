@@ -15,6 +15,92 @@ struct ChatGPTVoiceSpeakerObservation: Equatable, Sendable, Codable {
     let observedAt: Date
 }
 
+// Cancellation must reach the final off-actor AX-to-shortcut boundary, not
+// merely the next loop iteration. A newer capture invalidates this permit before
+// it can queue its own work. — GPT-6.1 Sol
+final class ChatGPTVoiceResolutionPermit: @unchecked Sendable {
+    private let lock = NSLock()
+    private var valid = true
+    func invalidate() { lock.lock(); valid = false; lock.unlock() }
+    var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
+    func performIfValid(_ action: () -> Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return valid && action()
+    }
+}
+
+// Ethan (2026-11-28): "keep trying until it reaches the state which it expects ... ten
+// times exponential back off". Checks start immediately, then back off from tens of
+// milliseconds; the 5s ceiling is background recovery, never a capture-startup delay.
+// Each value is the pause before that check, measured from the end of the previous
+// check, so a slow 120ms AX read cannot collapse the backoff into a burst.
+// Both channels share this schedule and the settle rule below. — Claude Opus 5.5
+enum ChatGPTVoiceStateResolutionPolicy {
+    static let checkDelays: [TimeInterval] = [0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1, 1, 1]
+    /// Absolute ceiling from the request (Start or owned Stop), including queueing.
+    static let deadline: TimeInterval = 5
+    /// A read this soon after our own post that contradicts it is treated as a lagging label.
+    static let postSettle: TimeInterval = 0.5
+    /// Fresh post-settle reads that must contradict our last post before acting on them.
+    static let contradictionsBeforeActing = 2
+    /// Ethan's existing 300ms spacing between any two Voice shortcut commands.
+    static let shortcutSpacing: TimeInterval = 0.3
+}
+
+enum ChatGPTVoiceResolutionDecision: Equatable, Sendable {
+    case satisfied
+    case wait
+    case post
+}
+
+/// Shared per-channel rule for the bounded desired-state loop.
+///
+/// Codex's Voice labels can lag native audio, and the toggle shortcut has no
+/// acknowledgement. A second toggle sent while the first is still repainting
+/// would undo it, so a read that contradicts our own recent post is not trusted
+/// until the post has settled AND two consecutive fresh reads still contradict
+/// it. Only then may a mismatch justify another toggle (a missed first press) or
+/// a match finish the channel. Unknown reads never act and break the streak.
+/// This narrows, but cannot eliminate, the lag hazard: a label that lags longer
+/// than the settle plus one more backoff step can still look like a missed press,
+/// and no read proves who caused an unseen external change. — Claude Opus 5.5
+struct ChatGPTVoiceChannelSettle: Sendable {
+    private var call: ChatGPTVoiceCall?
+    private var lastPostAt: TimeInterval?
+    private var lastPostMuted = false
+    private var contradictions = 0
+
+    mutating func decide(read: Bool?, target: Bool, call: ChatGPTVoiceCall,
+                         now: TimeInterval) -> ChatGPTVoiceResolutionDecision {
+        if self.call != call { self = .init(); self.call = call }
+        guard let read else { contradictions = 0; return .wait }
+        if let postedAt = lastPostAt {
+            if read == lastPostMuted {
+                // Our post is visible; later reads describe genuinely newer state.
+                lastPostAt = nil
+                contradictions = 0
+            } else if now - postedAt < ChatGPTVoiceStateResolutionPolicy.postSettle {
+                contradictions = 0
+                return .wait
+            } else {
+                contradictions += 1
+                guard contradictions >= ChatGPTVoiceStateResolutionPolicy.contradictionsBeforeActing
+                else { return .wait }
+                lastPostAt = nil
+                contradictions = 0
+            }
+        }
+        return read == target ? .satisfied : .post
+    }
+
+    mutating func recordPost(muted: Bool, call: ChatGPTVoiceCall, now: TimeInterval) {
+        if self.call != call { self = .init(); self.call = call }
+        lastPostAt = now
+        lastPostMuted = muted
+        contradictions = 0
+    }
+}
+
 enum ChatGPTVoiceSpeakerPost: Equatable, Sendable, Codable {
     case skipped
     case postedDirectly(call: ChatGPTVoiceCall, attemptedAt: Date)
@@ -28,6 +114,16 @@ protocol ChatGPTVoiceSpeakerTransport: Sendable {
     // Must freshly observe fromMuted on this call before posting; nil state skips.
     // The result confirms dispatch only, never native acceptance. — GPT-6.1 Sol
     func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool) async -> Date?
+    func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool, beforeDeadline: TimeInterval, permit: ChatGPTVoiceResolutionPermit) async -> Date?
+    func speakerObservation(for call: ChatGPTVoiceCall) async -> ChatGPTVoiceSpeakerObservation?
+}
+
+extension ChatGPTVoiceSpeakerTransport {
+    func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool, beforeDeadline: TimeInterval, permit: ChatGPTVoiceResolutionPermit) async -> Date? {
+        guard permit.isValid else { return nil }
+        return await postSpeakerToggle(for: call, fromMuted: fromMuted)
+    }
+    func speakerObservation(for call: ChatGPTVoiceCall) async -> ChatGPTVoiceSpeakerObservation? { nil }
 }
 
 actor ChatGPTVoiceCaptureSpeaker {
@@ -35,6 +131,9 @@ actor ChatGPTVoiceCaptureSpeaker {
     private let automaticControlEnabled: Bool
     private let logger = Logger(subsystem: "com.ethansk.VoiceInkPlusPlus", category: "ChatGPTVoiceCaptureSpeaker")
     private var ownedCall: ChatGPTVoiceCall?
+    private var resolutionSettle = ChatGPTVoiceChannelSettle()
+
+    nonisolated var automaticControlIsEnabled: Bool { automaticControlEnabled }
 
     init(transport: any ChatGPTVoiceSpeakerTransport, automaticControlEnabled: Bool = true) {
         self.transport = transport
@@ -75,6 +174,59 @@ actor ChatGPTVoiceCaptureSpeaker {
 
         logger.notice("Posted one Codex Voice speaker toggle for capture end")
         return .postedDirectly(call: call, attemptedAt: attemptedAt)
+    }
+
+    // MARK: Background desired-state resolution
+    //
+    // The coordinator owns the bounded loop, the 300ms spacing, cancellation and
+    // deadline. These steps keep speaker ownership separate from the microphone:
+    // one fresh same-call read with a pure decision, and one dispatch only after
+    // the coordinator has decided a confirmed mismatch warrants it. — Claude Opus 5.5
+
+    /// Stop restores only a speaker change this Mac's capture actually posted.
+    func ownedCallForResolution() -> ChatGPTVoiceCall? {
+        automaticControlEnabled ? ownedCall : nil
+    }
+
+    func activeCallForResolution() async -> ChatGPTVoiceCall? {
+        guard automaticControlEnabled else { return nil }
+        return await transport.activeSpeakerCall()
+    }
+
+    func decideResolution(muted target: Bool, call: ChatGPTVoiceCall,
+                          uptime: @Sendable () -> TimeInterval) async
+        -> (decision: ChatGPTVoiceResolutionDecision, observation: ChatGPTVoiceSpeakerObservation?) {
+        guard automaticControlEnabled else { return (.satisfied, nil) }
+        // Ownership never follows a replacement call.
+        if target, let ownedCall, ownedCall != call { self.ownedCall = nil }
+        if !target, ownedCall != call { return (.satisfied, nil) }
+        let observed = await transport.speakerObservation(for: call)
+        let read = observed?.call == call ? observed?.isMuted : nil
+        let decision = resolutionSettle.decide(read: read, target: target, call: call, now: uptime())
+        // A readable unmuted speaker at Stop wins: our restore landed or Ethan/H Chat
+        // already unmuted it. A pre-muted Start stays unowned and untouched.
+        if decision == .satisfied, !target, ownedCall == call { ownedCall = nil }
+        return (decision, read == nil ? nil : observed)
+    }
+
+    func postResolution(muted target: Bool, call: ChatGPTVoiceCall, deadline: TimeInterval,
+                        permit: ChatGPTVoiceResolutionPermit,
+                        uptime: @Sendable () -> TimeInterval) async -> Date? {
+        guard automaticControlEnabled,
+              let attemptedAt = await transport.postSpeakerToggle(
+                  for: call, fromMuted: !target, beforeDeadline: deadline, permit: permit)
+        else { return nil }
+        // Retained even if cancellation arrived during the real dispatch, so the
+        // queued Stop or a newer capture settles it instead of leaving a mute behind.
+        ownedCall = call
+        resolutionSettle.recordPost(muted: target, call: call, now: uptime())
+        logger.notice("Posted one Codex Voice speaker toggle targetMuted=\(target, privacy: .public)")
+        return attemptedAt
+    }
+
+    /// Deadline exhaustion or a proven call change ends ownership without a later replay.
+    func relinquishResolution(for call: ChatGPTVoiceCall) {
+        if ownedCall == call { ownedCall = nil }
     }
 }
 

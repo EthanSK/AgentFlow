@@ -355,3 +355,405 @@ struct ChatGPTVoiceMicrophoneStateReadingTests {
         #expect(transport.contains("accessibilityLabel: String"))
     }
 }
+
+// Actual coordinator/speaker actors with virtual time. No real AX, audio, keys,
+// browser or Voice call is accessed. Each post is a real *toggle* of native state,
+// so an unwanted second press visibly undoes the first; the label can lag that
+// native state, as Codex's Voice controls do. — Claude Opus 5.5
+private actor BackgroundResolutionTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeakerTransport {
+    struct Post: Sendable { let command: String; let at: TimeInterval; let call: ChatGPTVoiceCall }
+    private struct Channel {
+        var muted = false
+        var previous = false
+        var changedAt = -TimeInterval.infinity
+        var ignoredPosts = 0
+        var unknownReads = 0
+        var reads = 0
+        func label(now: TimeInterval, lag: TimeInterval) -> Bool { now - changedAt < lag ? previous : muted }
+        mutating func toggle(at now: TimeInterval) { previous = muted; muted.toggle(); changedAt = now }
+        mutating func set(_ value: Bool) { muted = value; previous = value; changedAt = -.infinity }
+    }
+    let clock: ShortcutTestClock
+    let originalCall = ChatGPTVoiceCall(applicationPID: 42, sessionID: UUID())
+    private var call: ChatGPTVoiceCall?
+    private var microphone = Channel()
+    private var speaker = Channel()
+    private var labelLag: TimeInterval = 0
+    private var readDuration: TimeInterval = 0
+    private var posts: [Post] = []
+    private var holdRead = false
+    private var blockedRead: CheckedContinuation<Void, Never>?
+    private var holdMicPostReturn = false
+    private var heldMicPost: CheckedContinuation<Void, Never>?
+
+    init(clock: ShortcutTestClock) { self.clock = clock; call = originalCall }
+    func configure(microphone: Bool = false, speaker: Bool = false, unknownMic: Int = 0,
+                   unknownSpeaker: Int = 0, ignoredMicPosts: Int = 0, ignoredSpeakerPosts: Int = 0,
+                   labelLag: TimeInterval = 0, readDuration: TimeInterval = 0) {
+        self.microphone.set(microphone); self.speaker.set(speaker)
+        self.microphone.unknownReads = unknownMic; self.speaker.unknownReads = unknownSpeaker
+        self.microphone.ignoredPosts = ignoredMicPosts; self.speaker.ignoredPosts = ignoredSpeakerPosts
+        self.labelLag = labelLag; self.readDuration = readDuration
+    }
+    private func read(_ channel: inout Channel) -> Bool? {
+        channel.reads += 1
+        if channel.unknownReads > 0 { channel.unknownReads -= 1; return nil }
+        return channel.label(now: clock.now(), lag: labelLag)
+    }
+    func snapshot() async -> ChatGPTVoiceInputSnapshot? {
+        if holdRead {
+            holdRead = false
+            await withCheckedContinuation { blockedRead = $0 }
+        }
+        clock.advance(readDuration)
+        let state = read(&microphone)
+        return .init(applicationPID: 42, isInputRunning: call != nil,
+                     microphoneState: state.map { $0 ? .muted : .listening }, call: call)
+    }
+    func microphoneStateAfterToggle(for call: ChatGPTVoiceCall) -> ChatGPTVoiceMicrophoneState? { nil }
+    func activeSpeakerCall() -> ChatGPTVoiceCall? { call }
+    func speakerObservation(for call: ChatGPTVoiceCall) -> ChatGPTVoiceSpeakerObservation? {
+        guard self.call == call, let muted = read(&speaker) else { return nil }
+        return .init(call: call, isMuted: muted, observedAt: Date(timeIntervalSince1970: clock.now()))
+    }
+    func postMicrophoneToggle(from before: ChatGPTVoiceInputSnapshot,
+        toward target: ChatGPTVoiceMicrophoneState, using authority: ChatGPTVoiceShortcutAuthority) -> Date? { nil }
+    // Mirrors the production boundary: same call, deadline, a label that still
+    // needs the change, then the permit-guarded dispatch.
+    func postMicrophoneToggle(from before: ChatGPTVoiceInputSnapshot,
+        toward target: ChatGPTVoiceMicrophoneState, using authority: ChatGPTVoiceShortcutAuthority,
+        beforeDeadline: TimeInterval, permit: ChatGPTVoiceResolutionPermit) async -> Date? {
+        guard let call, before.call == call, clock.now() < beforeDeadline,
+              microphone.label(now: clock.now(), lag: labelLag) != (target == .muted),
+              permit.performIfValid({ true }) else { return nil }
+        posts.append(.init(command: target == .muted ? "mic mute" : "mic restore", at: clock.now(), call: call))
+        if microphone.ignoredPosts > 0 { microphone.ignoredPosts -= 1 } else { microphone.toggle(at: clock.now()) }
+        let attemptedAt = Date(timeIntervalSince1970: clock.now())
+        if holdMicPostReturn {
+            // The key events are already out; cancellation may now arrive before
+            // the coordinator learns about them.
+            holdMicPostReturn = false
+            await withCheckedContinuation { heldMicPost = $0 }
+        }
+        return attemptedAt
+    }
+    func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool) -> Date? { nil }
+    func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool,
+        beforeDeadline: TimeInterval, permit: ChatGPTVoiceResolutionPermit) -> Date? {
+        guard self.call == call, clock.now() < beforeDeadline,
+              speaker.label(now: clock.now(), lag: labelLag) == fromMuted,
+              permit.performIfValid({ true }) else { return nil }
+        posts.append(.init(command: fromMuted ? "speaker restore" : "speaker mute", at: clock.now(), call: call))
+        if speaker.ignoredPosts > 0 { speaker.ignoredPosts -= 1 } else { speaker.toggle(at: clock.now()) }
+        return Date(timeIntervalSince1970: clock.now())
+    }
+    func recorded() -> [Post] { posts }
+    func reads() -> [Int] { [microphone.reads, speaker.reads] }
+    /// Actual native state, independent of any lagging label.
+    func states() -> [Bool] { [microphone.muted, speaker.muted] }
+    func setUnknown(microphone: Int, speaker: Int) {
+        self.microphone.unknownReads = microphone; self.speaker.unknownReads = speaker
+    }
+    func manualSet(microphone: Bool, speaker: Bool) { self.microphone.set(microphone); self.speaker.set(speaker) }
+    func replaceCall() { call = .init(applicationPID: 42, sessionID: UUID()) }
+    func holdNextRead() { holdRead = true }
+    func isReadBlocked() -> Bool { blockedRead != nil }
+    func releaseRead() { blockedRead?.resume(); blockedRead = nil }
+    func holdNextMicPostReturn() { holdMicPostReturn = true }
+    func isMicPostHeld() -> Bool { heldMicPost != nil }
+    func releaseMicPost() { heldMicPost?.resume(); heldMicPost = nil }
+}
+
+private actor BackgroundEventSender: CodexVoiceCaptureEventSending {
+    private var events: [CodexVoiceCaptureEvent] = []
+    func record(_ event: CodexVoiceCaptureEvent) { events.append(event) }
+    func recorded() -> [CodexVoiceCaptureEvent] { events }
+}
+
+private actor BackgroundLeaseArrival {
+    private var value = false
+    func arrived() { value = true }
+    func hasArrived() -> Bool { value }
+}
+
+private struct BackgroundResolutionHarness {
+    let clock = ShortcutTestClock()
+    let gap: ShortcutTestGap
+    let transport: BackgroundResolutionTransport
+    let coordinator: ChatGPTVoiceCaptureMuteCoordinator
+    init(speakerEnabled: Bool = true, events: BackgroundEventSender? = nil) {
+        let clock = self.clock
+        gap = ShortcutTestGap(clock: clock)
+        transport = BackgroundResolutionTransport(clock: clock)
+        let gap = self.gap
+        coordinator = ChatGPTVoiceCaptureMuteCoordinator(transport: transport,
+            speaker: .init(transport: transport, automaticControlEnabled: speakerEnabled),
+            events: events,
+            backgroundStateResolution: true,
+            shortcutUptime: { clock.now() }, waitForShortcutGap: { try await gap.wait($0) })
+    }
+}
+
+struct ChatGPTVoiceBackgroundResolutionTests {
+    @Test func unreadableThenReadableGetsFastEarlyChecksWithoutBlindPosts() async throws {
+        let h = BackgroundResolutionHarness(speakerEnabled: false)
+        await h.transport.configure(unknownMic: 2)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let posts = await h.transport.recorded()
+        #expect(posts.map(\.command) == ["mic mute"])
+        #expect(try #require(posts.first).at - 100 < 0.1)
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["mic mute", "mic restore"])
+    }
+
+    @Test func confirmedStateStopsFurtherPressesAndReads() async {
+        let h = BackgroundResolutionHarness()
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let posts = await h.transport.recorded()
+        #expect(posts.map(\.command) == ["speaker mute", "mic mute"])
+        #expect(posts.count == 2 && abs(posts[1].at - posts[0].at - 0.3) < 0.000_001)
+        // One confirming read per channel after the posts, then the loop ends.
+        #expect(await h.transport.reads() == [2, 2])
+        #expect(h.clock.now() - 100 < 0.5)
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command)
+            == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
+        #expect(await h.transport.states() == [false, false])
+        #expect(await h.coordinator.stateForTesting().ownedMutedApplicationPID == nil)
+    }
+
+    @Test func missedFirstToggleIsRetriedOnlyAfterSettleAndTwoFreshMismatches() async throws {
+        let h = BackgroundResolutionHarness()
+        await h.transport.configure(ignoredMicPosts: 1, ignoredSpeakerPosts: 1)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let posts = await h.transport.recorded()
+        #expect(posts.map(\.command) == ["speaker mute", "mic mute", "speaker mute", "mic mute"])
+        for command in ["mic mute", "speaker mute"] {
+            let channel = posts.filter { $0.command == command }
+            #expect(channel.count == 2)
+            if channel.count == 2 {
+                #expect(channel[1].at - channel[0].at >= ChatGPTVoiceStateResolutionPolicy.postSettle)
+            }
+        }
+        // Ethan's 300ms spacing holds between every consecutive command, either channel.
+        for i in posts.indices.dropFirst() { #expect(posts[i].at - posts[i - 1].at >= 0.299_999) }
+        #expect(await h.transport.states() == [true, true])
+        #expect(h.clock.now() - 100 < ChatGPTVoiceStateResolutionPolicy.deadline)
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let restores = await h.transport.recorded().map(\.command).filter { $0.hasSuffix("restore") }
+        #expect(restores == ["speaker restore", "mic restore"])
+        #expect(await h.transport.states() == [false, false])
+    }
+
+    @Test func delayedLabelUpdateIsNeverUndoneBySecondPress() async {
+        let h = BackgroundResolutionHarness()
+        // The native change lands immediately but the label lags beyond the settle window.
+        await h.transport.configure(labelLag: 0.8)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute"])
+        #expect(await h.transport.states() == [true, true])
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command)
+            == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
+        #expect(await h.transport.states() == [false, false])
+    }
+
+    @Test func cancellationDuringARealPostKeepsOwnershipForTheQueuedStop() async throws {
+        let h = BackgroundResolutionHarness(speakerEnabled: false)
+        await h.transport.holdNextMicPostReturn()
+        let lease = await h.coordinator.prepareForCapture()
+        try #require(await eventually { await h.transport.isMicPostHeld() })
+        // Stop arrives while the dispatched shortcut has not yet reported back.
+        await h.coordinator.releaseCapture(lease)
+        await h.transport.releaseMicPost()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["mic mute", "mic restore"])
+        #expect(await h.transport.states() == [false, false])
+        #expect(await h.coordinator.stateForTesting().ownedMutedApplicationPID == nil)
+    }
+
+    @Test func channelSettleRequiresTwoFreshContradictionsAndResetsPerCall() {
+        let call = ChatGPTVoiceCall(applicationPID: 42, sessionID: UUID())
+        var settle = ChatGPTVoiceChannelSettle()
+        #expect(settle.decide(read: false, target: true, call: call, now: 0) == .post)
+        settle.recordPost(muted: true, call: call, now: 0)
+        #expect(settle.decide(read: false, target: true, call: call, now: 0.2) == .wait)
+        #expect(settle.decide(read: false, target: true, call: call, now: 0.6) == .wait)
+        // Unknown never acts and breaks the streak.
+        #expect(settle.decide(read: nil, target: true, call: call, now: 0.7) == .wait)
+        #expect(settle.decide(read: false, target: true, call: call, now: 0.8) == .wait)
+        #expect(settle.decide(read: false, target: true, call: call, now: 1.0) == .post)
+        settle.recordPost(muted: true, call: call, now: 1.0)
+        #expect(settle.decide(read: true, target: true, call: call, now: 1.1) == .satisfied)
+        // Right after an owned restore, a stale muted label cannot satisfy a new Start.
+        settle.recordPost(muted: false, call: call, now: 2)
+        #expect(settle.decide(read: true, target: true, call: call, now: 2.1) == .wait)
+        #expect(settle.decide(read: false, target: true, call: call, now: 2.2) == .post)
+        // Settle memory never carries to a replacement call.
+        settle.recordPost(muted: true, call: call, now: 3)
+        let replacement = ChatGPTVoiceCall(applicationPID: 42, sessionID: UUID())
+        #expect(settle.decide(read: false, target: true, call: replacement, now: 3.1) == .post)
+    }
+
+    @Test func earlyHardwareTimesSurviveBackgroundIdentityAndAbortLeavesNoEvent() async throws {
+        for aborted in [false, true] {
+            let events = BackgroundEventSender()
+            let h = BackgroundResolutionHarness(speakerEnabled: false, events: events)
+            await h.transport.configure(unknownMic: 5)
+            await h.gap.hold(1)
+            let lease = await h.coordinator.prepareForCapture()
+            try #require(await eventually { await h.gap.isWaiting() })
+            await h.coordinator.captureStarted(lease, at: Date(timeIntervalSince1970: 1))
+            if aborted { await h.coordinator.captureAborted(lease) }
+            await h.coordinator.captureStopped(lease, at: Date(timeIntervalSince1970: 2), reason: "stopped")
+            await h.coordinator.releaseCapture(lease)
+            await h.coordinator.waitForPendingTransitionsForTesting()
+            let recorded = await events.recorded()
+            if aborted {
+                #expect(recorded.isEmpty)
+            } else {
+                #expect(recorded.map(\.phase) == ["started", "stopped"])
+                #expect(recorded.map(\.occurredAt) == [Date(timeIntervalSince1970: 1), Date(timeIntervalSince1970: 2)])
+                let original = await h.transport.originalCall
+                #expect(recorded.allSatisfy { $0.call == original })
+            }
+            #expect(await h.transport.recorded().isEmpty)
+        }
+    }
+
+    @Test func preMutedChannelsAndLaterManualUnmuteStayUntouched() async {
+        for mic in [false, true] {
+            for speaker in [false, true] {
+                let h = BackgroundResolutionHarness()
+                await h.transport.configure(microphone: mic, speaker: speaker)
+                let lease = await h.coordinator.prepareForCapture()
+                await h.coordinator.waitForPendingTransitionsForTesting()
+                await h.coordinator.releaseCapture(lease)
+                await h.coordinator.waitForPendingTransitionsForTesting()
+                #expect(await h.transport.states() == [mic, speaker])
+                let commands = await h.transport.recorded().map(\.command)
+                #expect(commands.filter { $0.hasPrefix("mic") }.count == (mic ? 0 : 2))
+                #expect(commands.filter { $0.hasPrefix("speaker") }.count == (speaker ? 0 : 2))
+            }
+        }
+        let h = BackgroundResolutionHarness()
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        // A known manual unmute during capture wins at the owned Stop.
+        await h.transport.manualSet(microphone: false, speaker: false)
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute"])
+    }
+
+    @Test func unknownStateIsBoundedToTenChecksAndNeverPosts() async {
+        let h = BackgroundResolutionHarness()
+        await h.transport.configure(unknownMic: 100, unknownSpeaker: 100)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.reads() == [10, 10])
+        #expect(await h.transport.recorded().isEmpty)
+        #expect(h.clock.now() - 100 <= 5)
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().isEmpty)
+        #expect(await h.coordinator.stateForTesting().ownedMutedApplicationPID == nil)
+    }
+
+    @Test func capturePreparationReturnsDuringABlockedReadAndStopCancelsIt() async throws {
+        let h = BackgroundResolutionHarness()
+        await h.transport.holdNextRead()
+        let arrival = BackgroundLeaseArrival()
+        let start = Task {
+            let lease = await h.coordinator.prepareForCapture()
+            await arrival.arrived()
+            return lease
+        }
+        let returnedBeforeRead = await eventually { await arrival.hasArrived() }
+        #expect(returnedBeforeRead)
+        let blocked = await eventually { await h.transport.isReadBlocked() }
+        #expect(blocked)
+        let lease = await start.value
+        await h.coordinator.releaseCapture(lease)
+        await h.transport.releaseRead()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().isEmpty)
+    }
+
+    @Test func replacementCallDuringRecoveryNeverReceivesTheOldInverse() async throws {
+        let h = BackgroundResolutionHarness()
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        await h.transport.setUnknown(microphone: 100, speaker: 100)
+        let count = await h.gap.count()
+        await h.gap.hold(count + 1)
+        await h.coordinator.releaseCapture(lease)
+        try #require(await eventually { await h.gap.isWaiting() })
+        await h.transport.replaceCall()
+        await h.gap.release()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute"])
+        #expect(await h.coordinator.stateForTesting().ownedMutedApplicationPID == nil)
+    }
+
+    @Test func newCaptureDuringRestoreBackoffInheritsOwnedMute() async throws {
+        let h = BackgroundResolutionHarness()
+        let first = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        await h.transport.setUnknown(microphone: 100, speaker: 100)
+        let count = await h.gap.count()
+        await h.gap.hold(count + 1)
+        await h.coordinator.releaseCapture(first)
+        try #require(await eventually { await h.gap.isWaiting() })
+        // The held Stop loop is not reading; make the newer Start's reads known first.
+        await h.transport.setUnknown(microphone: 0, speaker: 0)
+        let second = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute"])
+        await h.coordinator.releaseCapture(second)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
+    }
+
+    @Test func readsThatCrossDeadlineCannotPostAndPermitCancellationIsFinal() async {
+        let h = BackgroundResolutionHarness()
+        await h.transport.configure(readDuration: 6)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().isEmpty)
+        #expect(await h.transport.reads().first == 1)
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let permit = ChatGPTVoiceResolutionPermit()
+        permit.invalidate()
+        var invoked = false
+        #expect(!permit.performIfValid { invoked = true; return true })
+        #expect(!invoked)
+    }
+
+    @Test func productionEnablesBackgroundChecksWithoutExposureOrBlindDispatch() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent(
+            "VoiceInk/Services/ChatGPTVoiceCaptureMuteCoordinator.swift"), encoding: .utf8)
+        #expect(source.contains("backgroundStateResolution: true"))
+        #expect(source.components(separatedBy: "guard permit.performIfValid({").count == 3)
+        #expect(source.contains("currentState != target"))
+        #expect(source.contains("channel: .speaker).isMuted == fromMuted"))
+        let delays = ChatGPTVoiceStateResolutionPolicy.checkDelays
+        #expect(delays.count == 10)
+        #expect(delays.first == 0)
+        #expect(zip(delays, delays.dropFirst()).allSatisfy { $0 <= $1 })
+        #expect(delays.reduce(0, +) < ChatGPTVoiceStateResolutionPolicy.deadline)
+        #expect(ChatGPTVoiceStateResolutionPolicy.deadline == 5)
+        #expect(ChatGPTVoiceStateResolutionPolicy.shortcutSpacing == 0.3)
+        #expect(!ChatGPTVoiceMicrophoneStateReading.automaticExposureEnabled)
+    }
+}

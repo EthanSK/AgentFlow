@@ -784,10 +784,14 @@ User-requested — 2026-11-22; see the dated Voice evidence in `LEARNINGS.md`.
 Ethan's 2026-11-28 recording hold request supersedes the older direct-toggle and
 reader-OFF policy: preserve a microphone or speaker mute already set by H Chat or
 Ethan, and change each control only from a readable state that needs changing.
-Unknown state never authorizes a blind toggle or inverse. Read the current
-[Voice controls reference](references/codex-voice-accessibility.md#current-requested-recording-policy--2026-11-28)
-for bounded reads, same-call ownership, restoration limits and dormant exposure.
-This does not change H Chat's independent explicit commands.
+Unknown state never authorizes a blind toggle or inverse. His later same-day
+request replaced the single attempt with a background loop at Start and owned Stop:
+at most ten checks in 5 s, retrying unknown reads, posting only for a fresh
+mismatch after earlier posts have settled, and never delaying capture or delivery.
+Read the current
+[Voice controls reference](references/codex-voice-accessibility.md#current-requested-recording-policy--bounded-retries-2026-11-28-build-573-source)
+for the schedule, settle rule, same-call ownership, cancellation, limits and
+dormant exposure. This does not change H Chat's independent explicit commands.
 
 Automatic recording-summary/Voice recap notices are removed at Ethan's request on
 2026-11-24, superseding his 2026-11-22 acceptance of the normal Codex queue route.

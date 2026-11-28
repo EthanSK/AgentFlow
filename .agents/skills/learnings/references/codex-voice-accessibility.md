@@ -1,6 +1,45 @@
 # Codex Voice controls and exposure
 
-## Current requested recording policy — 2026-11-28
+## Current requested recording policy — bounded retries, 2026-11-28 (build 573 source)
+
+Ethan's later 28 November request: "instead of just doing one attempt, it does
+multiple attempts and it keeps its check of the accessibility elements ... just
+keep trying until it reaches the state which it expects ... ten times exponential
+back off up to like ... three, five seconds." Checks must be fastest at Start;
+the multi-second ceiling is recovery, not a startup delay. This supersedes the
+572 one-attempt rule below and the never-built one-shot unknown-state fallback.
+
+- Local Start and owned Stop each queue one background loop: at most ten checks
+  within an absolute 5 s ceiling, first check immediately, then pauses of 20, 40,
+  80, 160, 320, 640 ms and 1 s, measured from the end of the previous check.
+  `prepareForCapture`/`releaseCapture` return at once; capture, Stop, HUD and
+  delivery never wait for it.
+- Unknown reads (unreadable label, live input stream without a unique call) retry.
+  A toggle is posted only for a fresh readable mismatch, through the unchanged
+  targeted shortcut transport with its final same-call/state read.
+- Shared settle rule for both channels: a read that contradicts our own post is
+  trusted only after 500 ms and two consecutive fresh contradictions. Only then
+  can a mismatch justify another press (a missed first toggle) or a match finish
+  the channel. A read that shows our post finishes immediately. Unknown breaks
+  the streak.
+- Keep per-channel ownership, speaker-before-microphone order and 300 ms between
+  any two Voice commands. Pre-muted channels stay unowned and untouched. A known
+  unmute at an owned Stop wins. Stop restores only the owned call; a proven call
+  or process change ends ownership without an inverse.
+- A newer local request invalidates the older loop's permit, which also gates its
+  final dispatch after the AX read. A post that was already dispatched stays owned
+  so the next request can settle it. At the 5 s ceiling, an unresolved Stop drops
+  ownership and is never replayed later.
+- Both reader surfaces are unchanged: floating Voice dialogs are searched before
+  the regular windows, and the main Voice controls are still read.
+
+Limits: labels can lag native audio. A lag longer than the settle window plus one
+more backoff step can still look like a missed press, and the second press would
+undo it. Reads cannot attribute an unseen external change, so this is not atomic
+ownership. A Stop that never becomes readable within 5 s can leave Voice muted.
+The start sound no longer waits for the first mute attempt.
+
+## Earlier 572 recording policy — 2026-11-28 (one attempt, superseded by the bounded retries above)
 
 Ethan asks recording to preserve the current state: if H Chat or Ethan already
 silenced Voice speakers or muted the microphone, leave that control alone.
@@ -63,7 +102,7 @@ host supports exposure and real Start/Stop state remains readable without focus
 changes. See the matching 2026-11-14 entries in `LEARNINGS.md` and
 `FAILED_APPROACHES.md` for the evidence and acceptance limits.
 
-## Recording speaker shortcut
+## Earlier 24 November speaker shortcut (superseded by the current policy)
 
 Ethan requested direct dispatch on 2026-11-24. While recording speaker control
 is enabled, resolve the configured Codex Voice output shortcut and send it once
