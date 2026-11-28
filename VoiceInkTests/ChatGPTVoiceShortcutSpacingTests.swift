@@ -525,7 +525,8 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         await h.coordinator.waitForPendingTransitionsForTesting()
         let restored = try #require(recorder.recorded().last)
         #expect(restored.phase == .confirmed && !restored.muting)
-        #expect(restored.operationID > (try #require(updates.last)).operationID)
+        let muted = try #require(updates.last)
+        #expect(restored.operationID > muted.operationID)
         #expect(await h.transport.recorded().map(\.command)
             == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
     }
