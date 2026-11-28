@@ -118,7 +118,8 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
             // on the same call. A dispatched shortcut is still only an attempt.
             speaker: ChatGPTVoiceCaptureSpeaker(transport: transport, automaticControlEnabled: true),
             events: CodexVoiceCaptureEventSender.shared,
-            backgroundStateResolution: true
+            backgroundStateResolution: true,
+            progress: ChatGPTVoiceControlProgressPresenter.publish
         )
     }()
 
@@ -149,6 +150,8 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
     private var ownedMicrophoneMute: (call: ChatGPTVoiceCall, authority: ChatGPTVoiceShortcutAuthority)?
     private var transitionTail: Task<Void, Never> = Task {}
     private let backgroundStateResolution: Bool
+    private let progress: @Sendable (ChatGPTVoiceControlProgressUpdate) -> Void
+    private var nextProgressOperationID: UInt64 = 0
     /// The newest local request's queued loop and its final-dispatch permit.
     private var localTransition: Task<Void, Never>?
     private var localResolutionPermit: ChatGPTVoiceResolutionPermit?
@@ -167,6 +170,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
     /// queued, so an older loop can never borrow a newer request's authority.
     private struct LocalResolutionRequest: Sendable {
         let lease: ChatGPTVoiceCaptureMuteLease
+        let progressOperationID: UInt64
         let muted: Bool
         let permit: ChatGPTVoiceResolutionPermit
         let requestedAt: TimeInterval
@@ -188,6 +192,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         speaker: ChatGPTVoiceCaptureSpeaker? = nil,
         events: (any CodexVoiceCaptureEventSending)? = nil,
         backgroundStateResolution: Bool = false,
+        progress: @escaping @Sendable (ChatGPTVoiceControlProgressUpdate) -> Void = { _ in },
         shortcutUptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         waitForShortcutGap: @escaping @Sendable (TimeInterval) async throws -> Void = {
             try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
@@ -201,6 +206,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         self.speaker = speaker
         self.events = events
         self.backgroundStateResolution = backgroundStateResolution
+        self.progress = progress
         self.shortcutUptime = shortcutUptime
         self.waitForShortcutGap = waitForShortcutGap
     }
@@ -530,8 +536,12 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         // ownership is retained for the request below to settle.
         localResolutionPermit?.invalidate()
         localTransition?.cancel()
-        let request = LocalResolutionRequest(lease: lease, muted: muted,
+        nextProgressOperationID &+= 1
+        let request = LocalResolutionRequest(lease: lease, progressOperationID: nextProgressOperationID, muted: muted,
             permit: ChatGPTVoiceResolutionPermit(), requestedAt: shortcutUptime())
+        // Retire the old display immediately; rendering is fire-and-forget and never
+        // changes retry deadlines, Voice reads, capture or delivery. — GPT-6.1 Sol
+        reportProgress(request, attempt: 0, phase: .dismissed)
         localResolutionPermit = request.permit
         let previous = transitionTail
         let activityOwner = pairedActivity
@@ -573,6 +583,9 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         var speakerDone = !(speaker?.automaticControlIsEnabled ?? false)
         var microphonePosted = false, microphoneRefused = false, microphoneReadable = false
         var speakerPosted = false
+        var microphoneConfirmed = false
+        var speakerConfirmed = speakerDone
+        var progressPresented = false
         var bound: ChatGPTVoiceCall?
         var checks = 0
         microphoneAttemptedAt = nil
@@ -605,6 +618,8 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                 break
             }
             result.call = call
+            reportProgress(request, attempt: checks, phase: .checking)
+            progressPresented = true
 
             if !speakerDone, let speaker {
                 if let speakerCall, speakerCall != call {
@@ -615,6 +630,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                     switch step.decision {
                     case .satisfied:
                         speakerDone = true
+                        speakerConfirmed = step.observation?.call == call && step.observation?.isMuted == true
                         if !speakerPosted, let observation = step.observation { result.speakerPost = .observed(observation) }
                     case .wait:
                         break
@@ -648,6 +664,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                                            target: true, call: call, now: readAt) {
             case .satisfied:
                 microphoneDone = true
+                microphoneConfirmed = true
                 // A readable mute that this Mac never posted or inherited belongs to
                 // Ethan or H Chat: leave it unowned so Stop never unmutes it.
                 microphoneOutcome = ownedMicrophoneMute?.call == call
@@ -675,6 +692,10 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         else if isSuperseded(request) { result.suppression = .captureSuperseded }
         else if microphoneRefused { result.suppression = .shortcutFailed }
         else { result.suppression = microphoneReadable ? .stillListening : .stateUnreadable }
+        if progressPresented {
+            reportProgress(request, attempt: checks, phase: isSuperseded(request) ? .dismissed
+                : (microphoneConfirmed && speakerConfirmed ? .confirmed : .unconfirmed))
+        }
         logger.notice("Local Voice Start resolution checks=\(checks, privacy: .public) mic=\(result.suppression.rawValue, privacy: .public) speakerDone=\(speakerDone, privacy: .public) superseded=\(self.isSuperseded(request), privacy: .public)")
         return result
     }
@@ -687,6 +708,9 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         var microphoneOutcome: ChatGPTVoiceRestorationOutcome? = owned == nil ? .notOwned : nil
         var speakerDone = speakerCall == nil
         var microphonePosted = false, microphoneRefused = false, speakerPosted = false
+        var microphoneConfirmed = owned == nil
+        var speakerConfirmed = speakerDone
+        var progressPresented = false
         var unresolvedMicrophone = ChatGPTVoiceRestorationOutcome.stateUnreadable
         var checks = 0
         result.call = owned?.call ?? speakerCall
@@ -694,6 +718,10 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         checking: for delay in ChatGPTVoiceStateResolutionPolicy.checkDelays {
             guard !(microphoneOutcome != nil && speakerDone), await waitBeforeCheck(delay, request) else { break }
             checks += 1
+            if result.call != nil {
+                reportProgress(request, attempt: checks, phase: .checking)
+                progressPresented = true
+            }
             // A paired Mac still capturing keeps only the microphone suppressed.
             if microphoneOutcome == nil, pairedSuppressionIsPending { microphoneOutcome = .heldByOtherCapture }
             var freshSnapshot: ChatGPTVoiceInputSnapshot?
@@ -716,6 +744,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                     switch step.decision {
                     case .satisfied:
                         speakerDone = true
+                        speakerConfirmed = step.observation?.call == speakerCall && step.observation?.isMuted == false
                         if !speakerPosted, let observation = step.observation { result.speakerPost = .observed(observation) }
                     case .wait:
                         break
@@ -754,6 +783,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                 // A known listening state wins: our restore landed, or Ethan/H Chat
                 // already unmuted it. Either way no inverse is sent.
                 ownedMicrophoneMute = nil
+                microphoneConfirmed = true
                 microphoneOutcome = microphonePosted ? .restoredVerified : .userUnmuted
             case .wait:
                 break
@@ -787,6 +817,10 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         }
         if !speakerDone, !superseded, let speakerCall { await speaker?.relinquishResolution(for: speakerCall) }
         result.restoration = microphoneOutcome ?? .stateUnreadable
+        if progressPresented {
+            reportProgress(request, attempt: checks, phase: superseded ? .dismissed
+                : (microphoneConfirmed && speakerConfirmed ? .confirmed : .unconfirmed))
+        }
         logger.notice("Local Voice Stop resolution checks=\(checks, privacy: .public) mic=\(result.restoration.rawValue, privacy: .public) speakerDone=\(speakerDone, privacy: .public) superseded=\(superseded, privacy: .public)")
         return result
     }
@@ -804,6 +838,12 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
 
     private func deadline(_ request: LocalResolutionRequest) -> TimeInterval {
         request.requestedAt + ChatGPTVoiceStateResolutionPolicy.deadline
+    }
+
+    private func reportProgress(_ request: LocalResolutionRequest, attempt: Int,
+                                phase: ChatGPTVoiceControlProgressUpdate.Phase) {
+        progress(.init(operationID: request.progressOperationID, attempt: attempt,
+                       muting: request.muted, phase: phase))
     }
 
     private func isSuperseded(_ request: LocalResolutionRequest) -> Bool {

@@ -86,6 +86,7 @@ struct GeneralBackup: Codable {
     let isMenuBarOnly: Bool?
     let recorderType: String?
     let recorderCaptureOutlineEnabled: Bool?
+    let voiceControlProgressEnabled: Bool?
     let isTranscriptionCleanupEnabled: Bool?
     let transcriptionRetentionMinutes: Int?
     let isAudioCleanupEnabled: Bool?

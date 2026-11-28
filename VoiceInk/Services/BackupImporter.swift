@@ -161,6 +161,9 @@ enum BackupImporter {
         if let outlineEnabled = general.recorderCaptureOutlineEnabled {
             UserDefaults.standard.set(outlineEnabled, forKey: RecorderCaptureOutlinePreference.preferenceKey)
         }
+        if let progressEnabled = general.voiceControlProgressEnabled {
+            UserDefaults.standard.set(progressEnabled, forKey: ChatGPTVoiceControlProgressPreference.key)
+        }
 
         if let transcriptionCleanup = general.isTranscriptionCleanupEnabled {
             UserDefaults.standard.set(transcriptionCleanup, forKey: keyIsTranscriptionCleanupEnabled)

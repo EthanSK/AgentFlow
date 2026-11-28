@@ -24,6 +24,8 @@ struct SettingsView: View {
     // On unless Ethan turns it off (requested 2026-11-24); the recorder cards read the same key. — Claude Opus 5.5
     @AppStorage(RecorderCaptureOutlinePreference.preferenceKey)
     private var recordingOutlineEnabled = RecorderCaptureOutlinePreference.defaultValue
+    @AppStorage(ChatGPTVoiceControlProgressPreference.key)
+    private var voiceControlProgressEnabled = ChatGPTVoiceControlProgressPreference.defaultValue
     @State private var showResetOnboardingAlert = false
     @State private var hasCancelRecordingShortcut = ShortcutStore.shortcut(for: .cancelRecorder) != nil
 
@@ -231,6 +233,9 @@ struct SettingsView: View {
                 }
 
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
+                Toggle("Voice Control Progress", isOn: $voiceControlProgressEnabled)
+                Text("Show attempts and results when Agent Flow mutes or restores Codex Voice for recording.")
+                    .settingsDescription()
             }
 
             Section("General") {

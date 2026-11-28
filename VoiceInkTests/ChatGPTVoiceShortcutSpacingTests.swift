@@ -481,7 +481,8 @@ private struct BackgroundResolutionHarness {
     let gap: ShortcutTestGap
     let transport: BackgroundResolutionTransport
     let coordinator: ChatGPTVoiceCaptureMuteCoordinator
-    init(speakerEnabled: Bool = true, events: BackgroundEventSender? = nil) {
+    init(speakerEnabled: Bool = true, events: BackgroundEventSender? = nil,
+         progress: @escaping @Sendable (ChatGPTVoiceControlProgressUpdate) -> Void = { _ in }) {
         let clock = self.clock
         gap = ShortcutTestGap(clock: clock)
         transport = BackgroundResolutionTransport(clock: clock)
@@ -490,11 +491,61 @@ private struct BackgroundResolutionHarness {
             speaker: .init(transport: transport, automaticControlEnabled: speakerEnabled),
             events: events,
             backgroundStateResolution: true,
+            progress: progress,
             shortcutUptime: { clock.now() }, waitForShortcutGap: { try await gap.wait($0) })
     }
 }
 
+private final class BackgroundProgressRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var updates: [ChatGPTVoiceControlProgressUpdate] = []
+    func receive(_ update: ChatGPTVoiceControlProgressUpdate) {
+        lock.lock(); defer { lock.unlock() }; updates.append(update)
+    }
+    func recorded() -> [ChatGPTVoiceControlProgressUpdate] {
+        lock.lock(); defer { lock.unlock() }; return updates
+    }
+}
+
 struct ChatGPTVoiceBackgroundResolutionTests {
+    @Test func progressShowsActualAttemptsAndOnlyConfirmedSuccess() async throws {
+        let recorder = BackgroundProgressRecorder()
+        let h = BackgroundResolutionHarness(progress: recorder.receive)
+        await h.transport.configure(unknownMic: 2, unknownSpeaker: 2)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let updates = recorder.recorded().filter { $0.phase != .dismissed }
+        #expect(updates.first?.attempt == 1)
+        let checks = updates.filter { $0.phase == .checking }
+        try #require(!checks.isEmpty)
+        #expect(checks.map(\.attempt) == Array(1...checks.count))
+        #expect(updates.last?.phase == .confirmed)
+        #expect(updates.allSatisfy(\.muting))
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let restored = try #require(recorder.recorded().last)
+        #expect(restored.phase == .confirmed && !restored.muting)
+        #expect(restored.operationID > (try #require(updates.last)).operationID)
+        #expect(await h.transport.recorded().map(\.command)
+            == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
+    }
+
+    @Test func unreadableProgressEndsUnconfirmedWithoutInventedSuccessOrPosts() async {
+        let recorder = BackgroundProgressRecorder()
+        let h = BackgroundResolutionHarness(progress: recorder.receive)
+        await h.transport.configure(unknownMic: 100, unknownSpeaker: 100)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let updates = recorder.recorded()
+        #expect(updates.last?.phase == .unconfirmed)
+        #expect(updates.last?.attempt == 10)
+        #expect(!updates.contains { $0.phase == .confirmed })
+        #expect(await h.transport.recorded().isEmpty)
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(recorder.recorded().last?.phase == .dismissed)
+    }
+
     @Test func unreadableThenReadableGetsFastEarlyChecksWithoutBlindPosts() async throws {
         let h = BackgroundResolutionHarness(speakerEnabled: false)
         await h.transport.configure(unknownMic: 2)
