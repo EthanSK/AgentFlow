@@ -39,6 +39,25 @@ undo it. Reads cannot attribute an unseen external change, so this is not atomic
 ownership. A Stop that never becomes readable within 5 s can leave Voice muted.
 The start sound no longer waits for the first mute attempt.
 
+### Recording-control progress (build 574)
+
+`ChatGPTVoiceControlProgressPresenter` displays the actual local Start/owned Stop
+attempt number without awaiting UI work from the retry actor. Its one nonactivating,
+non-key, mouse-transparent panel reports confirmation only after fresh expected
+channel observations. Unknown, changed-call or held outcomes are not success.
+Operation identity protects a newer capture from old checks, results and dismissal
+timers. Settings → Interface → Voice Control Progress is on by default; switching
+it off hides presentation only and must never disable the retry/ownership mechanism.
+The optional backup field preserves an older backup's omission. This app owns the
+recording mic/speaker actions, not H Chat's independent speed or manual commands.
+
+Read counts are a maximum, not a promise to complete ten checks: real AX read and
+final-dispatch validation time counts toward five seconds. The installed 573 natural
+Stop at 20:26 UTC completed six checks but repeated final reads were unreadable and
+no restoration post was observed. That confirms Stop retry execution, not audio
+restoration or a proven host-lag cause. A visible progress window does not repair
+the underlying availability limit. Preserve that distinction in future reports.
+
 ## Earlier 572 recording policy — 2026-11-28 (one attempt, superseded by the bounded retries above)
 
 Ethan asks recording to preserve the current state: if H Chat or Ethan already
