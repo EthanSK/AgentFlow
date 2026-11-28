@@ -119,7 +119,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
             speaker: ChatGPTVoiceCaptureSpeaker(transport: transport, automaticControlEnabled: true),
             events: CodexVoiceCaptureEventSender.shared,
             backgroundStateResolution: true,
-            progress: ChatGPTVoiceControlProgressPresenter.publish
+            progress: { ChatGPTVoiceControlProgressPresenter.publish($0) }
         )
     }()
 

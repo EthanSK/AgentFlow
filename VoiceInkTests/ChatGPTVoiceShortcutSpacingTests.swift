@@ -510,7 +510,7 @@ private final class BackgroundProgressRecorder: @unchecked Sendable {
 struct ChatGPTVoiceBackgroundResolutionTests {
     @Test func progressShowsActualAttemptsAndOnlyConfirmedSuccess() async throws {
         let recorder = BackgroundProgressRecorder()
-        let h = BackgroundResolutionHarness(progress: recorder.receive)
+        let h = BackgroundResolutionHarness(progress: { recorder.receive($0) })
         await h.transport.configure(unknownMic: 2, unknownSpeaker: 2)
         let lease = await h.coordinator.prepareForCapture()
         await h.coordinator.waitForPendingTransitionsForTesting()
@@ -520,7 +520,8 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         try #require(!checks.isEmpty)
         #expect(checks.map(\.attempt) == Array(1...checks.count))
         #expect(updates.last?.phase == .confirmed)
-        #expect(updates.allSatisfy(\.muting))
+        let allMuting = updates.allSatisfy { $0.muting }
+        #expect(allMuting)
         await h.coordinator.releaseCapture(lease)
         await h.coordinator.waitForPendingTransitionsForTesting()
         let restored = try #require(recorder.recorded().last)
@@ -533,7 +534,7 @@ struct ChatGPTVoiceBackgroundResolutionTests {
 
     @Test func unreadableProgressEndsUnconfirmedWithoutInventedSuccessOrPosts() async {
         let recorder = BackgroundProgressRecorder()
-        let h = BackgroundResolutionHarness(progress: recorder.receive)
+        let h = BackgroundResolutionHarness(progress: { recorder.receive($0) })
         await h.transport.configure(unknownMic: 100, unknownSpeaker: 100)
         let lease = await h.coordinator.prepareForCapture()
         await h.coordinator.waitForPendingTransitionsForTesting()
