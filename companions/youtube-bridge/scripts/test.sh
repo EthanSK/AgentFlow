@@ -13,5 +13,7 @@ python3 -m json.tool extension/manifest.json >/dev/null
 # Decode the real native H Chat envelope without posting notifications or running audio.
 contract_dir="$(mktemp -d "${TMPDIR:-/tmp}/hchat-volume-contract.XXXXXX")"
 trap 'rm -rf "$contract_dir"' EXIT
-swiftc -parse-as-library shared/AgentFlowBridgeShared.swift tests/HelloChatYouTubeVolumeContractTests.swift -o "$contract_dir/contract"
-"$contract_dir/contract"
+for contract_source in tests/HelloChatYouTubeVolumeContractTests.swift tests/HelloChatReplyVideoHoldContractTests.swift; do
+  swiftc -parse-as-library shared/AgentFlowBridgeShared.swift "$contract_source" -o "$contract_dir/contract"
+  "$contract_dir/contract"
+done

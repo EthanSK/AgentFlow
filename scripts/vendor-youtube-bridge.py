@@ -14,8 +14,8 @@ COMPONENTS = {"extension": {".js", ".json", ".html", ".css", ".png"},
               "shared": {".swift"}, "menu-bar": {".swift"},
               "native-host": {".swift"}, "tests": {".mjs"}}
 EXTRA = "scripts/package-extension.sh"
-# Ethan's "YouTube volume" envelope fixture is public; arbitrary Swift tests remain private. — GPT-6.1 Sol
-APPROVED_TEST_FIXTURES = {"tests/HelloChatYouTubeVolumeContractTests.swift"}
+# Ethan's volume and Reply-hold envelope fixtures are public; arbitrary Swift tests remain private. — GPT-6.1 Sol
+APPROVED_TEST_FIXTURES = {"tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift"}
 
 
 def digest(path):

@@ -129,14 +129,14 @@ assert.match(backgroundSource, /actionAt >= dictationStartedAt/);
 assert.match(backgroundSource, /dictationPlaybackRelinquished = true;\s+dictationPausedTabId = null;/);
 assert.match(backgroundSource, /if \(!wasIdle && dictationPlaybackRelinquished\)/);
 
-const resumeStart = backgroundSource.indexOf('const resumeYouTubeForDictation = async (reason) => {');
+const resumeStart = backgroundSource.indexOf('const resumeYouTubeForDictation = async (reason, replyLeaseId = null, emit = postResumeResult) => {');
 const resumeEnd = backgroundSource.indexOf('\n};', resumeStart);
 const resumeBody = backgroundSource.slice(resumeStart, resumeEnd);
 const relinquishedGuard = resumeBody.indexOf('if (dictationPlaybackRelinquished)');
 const playbackActuation = resumeBody.indexOf('resumeTabWithConfirmation');
 assert.ok(relinquishedGuard >= 0 && relinquishedGuard < playbackActuation, 'manual takeover must be checked before any resume actuation');
 assert.match(resumeBody, /resetDictationSession\('resume-playback-control-relinquished'\)/);
-assert.match(resumeBody, /postResumeResult\(null, false, 'playback-control-relinquished'\)/);
+assert.match(resumeBody, /emit\(null, false, 'playback-control-relinquished'\)/);
 
 assert.match(backgroundSource, /ts <= dictationStartedAt && dictationStartedAt - ts <= MANUAL_PAUSE_ADOPT_WINDOW_MS/);
 assert.doesNotMatch(backgroundSource, /Math\.abs\(ts - dictationStartedAt\)/);

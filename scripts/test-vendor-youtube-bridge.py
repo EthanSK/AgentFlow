@@ -49,13 +49,14 @@ class BridgeSnapshotTests(unittest.TestCase):
         self.assertEqual(actual, manifest["files"])
         self.assertTrue(manifest["sourceIncludesUncommittedChanges"])
 
-    def test_named_native_volume_envelope_fixture_is_exported(self):
+    def test_named_native_envelope_fixtures_are_exported(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.fixture(root)
-            name = "tests/HelloChatYouTubeVolumeContractTests.swift"
-            (root / name).write_text("// Inert public notification decoder fixture\n")
-            self.assertIn(name, vendor.source_files(root))
+            for name in ("tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift"):
+                with self.subTest(name=name):
+                    (root / name).write_text("// Inert public notification decoder fixture\n")
+                    self.assertIn(name, vendor.source_files(root))
 
     def test_arbitrary_swift_tests_still_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:

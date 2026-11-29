@@ -327,3 +327,21 @@ for (const targetUrl of ['https://www.youtube.com/watch?v=background', 'https://
   }
 }
 console.log('PASS background Pause, PiP, all-paused fallback, expiry and no uncertain cross-tab retry for YouTube/generic routes');
+
+// Named Reply ownership traverses the production generic adapter and same-document lease. — GPT-6.1 Sol
+const composing = setup();
+const composingId = '00000000-0000-4000-8000-000000009000';
+const replyHold = async (action, number) => {
+  composing.native({type:'hellochat-video-command',requestId:`00000000-0000-4000-8000-${String(number).padStart(12,'0')}`,
+    videoAction:action,replyLeaseId:composingId,issuedAt:Date.now()});
+  await idle(composing); return replies(composing).at(-1);
+};
+assert.equal((await replyHold('replyHoldAcquire',9001)).paused,true);
+await composing.start(); await composing.stop();
+assert.equal(composing.commands.filter(x=>x.message.command==='resume-youtube').length,0);
+assert.equal((await replyHold('replyHoldRenew',9002)).leaseActive,true);
+const finishedReply=await replyHold('replyHoldRelease',9003);
+assert.equal(finishedReply.leaseReleased,true); assert.equal(finishedReply.leaseConfirmed,true);
+assert.equal(composing.commands.filter(x=>x.message.command==='resume-youtube').length,1);
+assert.ok(composing.commands.filter(x=>x.message.type==='generic-video-command').every(x=>x.options.documentId==='embed-document'));
+console.log('PASS Reply shares use exact generic video ownership across recording overlap');

@@ -196,8 +196,19 @@ let dictationPlaybackRelinquished = false; // Only a genuine manual Play/Pause a
 let dictationAutoPauseSuppressed = false;
 
 // Derived convenience: is a dictation session currently in progress? (Replaces the old standalone
-// `dictationActive` boolean — same meaning, single source of truth = the ref count.)
-const isDictationActive = () => dictationDepth > 0;
+// `dictationActive` boolean). Anonymous depth and named Reply shares form one pause cohort. — GPT-6.1 Sol
+// Named Reply shares live beside anonymous recording/TTS depth, so a duplicate recording Stop
+// cannot consume a Reply's ownership. Only its matching UUID can renew/release it. — GPT-6.1 Sol
+const REPLY_HOLD_LEASE_MS = 15_000;
+const REPLY_HOLD_CLOSED_MS = 5 * 60_000;
+const MAX_REPLY_HOLDS = 32;
+const MAX_CLOSED_REPLY_HOLDS = 512;
+/** @type {Map<string, number>} Reply UUID -> expiry (ms). — GPT-6.1 Sol */
+let replyVideoHolds = new Map();
+/** @type {Map<string, number>} Closed UUID -> terminal observation (ms). — GPT-6.1 Sol */
+let closedReplyVideoHolds = new Map();
+let replyVideoHoldsHydrated = false;
+const isDictationActive = () => dictationDepth > 0 || replyVideoHolds.size > 0;
 
 /** @type {Map<number, number>} tabId -> wall-clock ms of the last MANUAL (user-initiated) pause. */
 let recentManualPauses = new Map();
@@ -232,6 +243,15 @@ const enqueueAgenticMouseSpeedHoldOp = (label, op) => {
 // A new start can arrive while the preceding stop is still awaiting resume confirmation. Keeping this
 // arrival-time signal lets that resume abort before it plays the video underneath the new recording.
 let pendingPauseCommandCount = 0;
+// Arrival metadata only: a later Acquire of an ending owner must not abort a valid final resume.
+const pendingReplyEndIds = new Set();
+/** @type {Map<string, {id: string, issuedAt: number}>} Arrival hints, never owners. — GPT-6.1 Sol */
+const pendingReplyAcquires = new Map();
+// Only a still-fresh Acquire can supersede a final resume. An expired/ended queued request cannot
+// leave the player re-paused without a live owner. — GPT-6.1 Sol
+const pendingPauseCount = () => pendingPauseCommandCount + [...pendingReplyAcquires.values()].filter(
+  owner => isFreshHelloChatVideoRequest(owner.issuedAt) && !pendingReplyEndIds.has(owner.id) &&
+    !closedReplyVideoHolds.has(owner.id)).length;
 
 /**
  * Enqueue a dictation operation to run strictly after all previously-enqueued ones complete.
@@ -265,6 +285,8 @@ const enqueueDictationOp = (label, op) => {
 const resetDictationSession = (why) => {
   void genericVideoRouter?.clearPause();
   dictationDepth = 0;
+  for (const id of replyVideoHolds.keys()) closedReplyVideoHolds.set(id, Date.now());
+  replyVideoHolds.clear();
   dictationStartedAt = null;
   dictationLastActivityAt = 0;
   dictationPausedTabId = null;
@@ -300,9 +322,11 @@ const persistDictationPausedTabId = () => {
 
 const persistDictationState = () => {
   try {
-    chrome.storage.local.set({
+    return Promise.resolve(chrome.storage.local.set({
       [DICTATION_STATE_STORAGE_KEY]: {
         depth: dictationDepth,
+        replyHolds: Object.fromEntries(replyVideoHolds),
+        closedReplyHolds: Object.fromEntries(closedReplyVideoHolds),
         startedAt: dictationStartedAt,
         lastActivityAt: dictationLastActivityAt,
         // Persist the token too so a woken worker doesn't reuse an id an old retry still holds.
@@ -310,9 +334,10 @@ const persistDictationState = () => {
         playbackRelinquished: dictationPlaybackRelinquished,
         autoPauseSuppressed: dictationAutoPauseSuppressed,
       },
-    });
+    })).then(() => true, () => false);
   } catch {
-    // Best-effort durability across MV3 worker sleep; never break pause/resume control flow.
+    // Existing recording control is best-effort; named Reply receipts require a durable true below.
+    return Promise.resolve(false);
   }
 };
 
@@ -356,6 +381,8 @@ const setAutoPausePreference = async (enabled) => {
     [DICTATION_PAUSED_TAB_STORAGE_KEY]: target,
     [DICTATION_STATE_STORAGE_KEY]: {
       depth: dictationDepth,
+      replyHolds: Object.fromEntries(replyVideoHolds),
+      closedReplyHolds: Object.fromEntries(closedReplyVideoHolds),
       startedAt: dictationStartedAt,
       lastActivityAt: dictationLastActivityAt,
       token: dictationSessionToken,
@@ -428,12 +455,26 @@ const hydrateFromStorage = async () => {
     // This is what lets the resume command, running on a freshly-woken worker, know a session is in
     // flight and which tab to restore.
     const storedDictationState = stored[DICTATION_STATE_STORAGE_KEY];
+    const activeBeforeHydration = isDictationActive();
+    if (!replyVideoHoldsHydrated) {
+      for (const [id, expiresAt] of Object.entries(storedDictationState?.replyHolds || {})) {
+        if (isHelloChatVideoRequestId(id) && Number.isSafeInteger(expiresAt) && replyVideoHolds.size < MAX_REPLY_HOLDS) {
+          replyVideoHolds.set(id, expiresAt);
+        }
+      }
+      for (const [id, closedAt] of Object.entries(storedDictationState?.closedReplyHolds || {})) {
+        if (isHelloChatVideoRequestId(id) && Number.isSafeInteger(closedAt) && closedAt >= Date.now() - REPLY_HOLD_CLOSED_MS && closedReplyVideoHolds.size < MAX_CLOSED_REPLY_HOLDS + MAX_REPLY_HOLDS) {
+          closedReplyVideoHolds.set(id, closedAt);
+        }
+      }
+      replyVideoHoldsHydrated = true;
+    }
     if (
-      dictationDepth === 0 &&
+      !activeBeforeHydration &&
       storedDictationState &&
       typeof storedDictationState === 'object' &&
       typeof storedDictationState.depth === 'number' &&
-      storedDictationState.depth > 0
+      (storedDictationState.depth > 0 || replyVideoHolds.size > 0)
     ) {
       dictationDepth = storedDictationState.depth;
       dictationStartedAt =
@@ -698,7 +739,8 @@ const recordManualPause = (tabId, timestamp) => {
 const maybeAdoptManualPause = async () => {
   if (voiceInkAutoPauseEnabled !== true || dictationAutoPauseSuppressed) return false;
   // (b) No active dictation → these are ordinary manual pauses Ethan wants to keep paused. Leave them.
-  if (!isDictationActive() || typeof dictationStartedAt !== 'number') {
+  // Reply-only ownership must not adopt a prior manual pause. Found and fixed by GPT-6.1 Sol.
+  if (dictationDepth === 0 || typeof dictationStartedAt !== 'number') {
     return false;
   }
 
@@ -1153,6 +1195,90 @@ const postNativeMessage = (message) => {
   }
 };
 
+// The Reply caller receives owner identity AND request identity. Lease acceptance is separate from
+// playback confirmation; expiry only abandons ownership and never starts a video. — GPT-6.1 Sol
+const postReplyHoldResult = (requestId, videoAction, replyLeaseId, outcome) => postNativeMessage({
+  type: 'hellochat-video-result', requestId, videoAction, replyLeaseId,
+  protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
+  leaseActive: replyVideoHolds.has(replyLeaseId),
+  leaseReleased: !replyVideoHolds.has(replyLeaseId) && closedReplyVideoHolds.has(replyLeaseId),
+  leaseExpiresAt: replyVideoHolds.get(replyLeaseId) ?? null,
+  confirmed: false, leaseConfirmed: false, ...outcome, extensionTimestamp: Date.now(),
+});
+
+// Watchdog and commands share this cleanup. No timeout/manual pause implies permission to play. — GPT-6.1 Sol
+const expireReplyVideoHolds = async () => {
+  const now = Date.now();
+  let changed = false;
+  let expiredOwner = false;
+  for (const [id, expiresAt] of replyVideoHolds) {
+    if (expiresAt <= now) {
+      replyVideoHolds.delete(id); closedReplyVideoHolds.set(id, now); changed = true; expiredOwner = true;
+    }
+  }
+  for (const [id, closedAt] of closedReplyVideoHolds) {
+    if (closedAt < now - REPLY_HOLD_CLOSED_MS) { closedReplyVideoHolds.delete(id); changed = true; }
+  }
+  if (!changed) return;
+  // Tombstone pruning is housekeeping, not a cohort end. Found and fixed by GPT-6.1 Sol.
+  if (expiredOwner && !isDictationActive()) {
+    resetDictationSession('reply-owner-expired-without-playback');
+    clearDictationWatchdog();
+  }
+  await persistDictationState();
+};
+
+const persistReplyVideoState = async () => {
+  if (await persistDictationState() !== true) throw new Error('reply-state-not-persisted');
+};
+
+const controlReplyVideoHold = async (requestId, action, rawLeaseId, issuedAt) => {
+  const id = rawLeaseId.toUpperCase();
+  // Recheck after waiting for earlier recording/Reply operations; never replay a queued old request.
+  if (!isFreshHelloChatVideoRequest(issuedAt)) {
+    postReplyHoldResult(requestId, action, id, { reason: 'stale-request' }); return;
+  }
+  await hydrateFromStorage();
+  if (!replyVideoHoldsHydrated) throw new Error('reply-hold-storage-unavailable');
+  await expireReplyVideoHolds();
+  const reply = async (outcome) => {
+    await persistReplyVideoState();
+    postReplyHoldResult(requestId, action, id, { ...outcome, leaseConfirmed: true });
+  };
+  const active = replyVideoHolds.has(id);
+  if (action === 'replyHoldAcquire') {
+    if (active || closedReplyVideoHolds.has(id) || replyVideoHolds.size >= MAX_REPLY_HOLDS || closedReplyVideoHolds.size >= MAX_CLOSED_REPLY_HOLDS) {
+      await reply({ reason: active ? 'already-owned' : 'closed-or-capacity' }); return;
+    }
+    let outcome;
+    await pauseYouTubeForDictation('hellochat-reply', id, (tabId, lastPlayedAt, paused, reason) => {
+      outcome = { tabId, paused, confirmed: paused, reason };
+    });
+    await reply(outcome ?? { reason: 'pause-unconfirmed' });
+  } else if (action === 'replyHoldRenew') {
+    if (active) {
+      replyVideoHolds.set(id, Date.now() + REPLY_HOLD_LEASE_MS);
+      armDictationWatchdog();
+    }
+    // Renewal confirms ownership only. Surface an observed takeover so the caller can retire
+    // its historical pause indicator without treating this as a fresh player read. — GPT-6.1 Sol
+    await reply({ reason: active ? (dictationPlaybackRelinquished ? 'playback-control-relinquished' : 'renewed') : 'owner-not-active' });
+  } else {
+    if (!active) {
+      // A genuine End may overtake its delayed Acquire. Tombstone that UUID even if unseen;
+      // new requests with another UUID remain independent. This never resumes anything.
+      if (closedReplyVideoHolds.size < MAX_CLOSED_REPLY_HOLDS) closedReplyVideoHolds.set(id, Date.now());
+      await reply({ reason: 'owner-closed-without-playback' }); return;
+    }
+    // The shared resume balances this named share before awaiting playback confirmation.
+    let outcome;
+    await resumeYouTubeForDictation('hellochat-reply-ended', id, (tabId, resumed, reason) => {
+      outcome = { tabId, resumed, confirmed: resumed, reason };
+    });
+    await reply(outcome ?? { reason: 'resume-unconfirmed' });
+  }
+};
+
 /**
  * @param {unknown} message
  */
@@ -1329,7 +1455,7 @@ const handleNativeMessage = (message) => {
         type: 'hellochat-video-status',
         requestId,
         protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
-        capabilities: ['youtubeAbsoluteVolume'],
+        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1'],
         extensionTimestamp: Date.now(),
       });
       return;
@@ -1347,6 +1473,28 @@ const handleNativeMessage = (message) => {
         return;
       }
       rememberHelloChatVideoRequest(requestId);
+      if (['replyHoldAcquire', 'replyHoldRenew', 'replyHoldRelease'].includes(videoAction)) {
+        if (!isHelloChatVideoRequestId(message.replyLeaseId) || !isFreshHelloChatVideoRequest(issuedAt)) {
+          postReplyHoldResult(requestId, videoAction, message.replyLeaseId, { reason: 'invalid-or-stale-request' });
+          return;
+        }
+        const ownerId = message.replyLeaseId.toUpperCase();
+        const acquire = videoAction === 'replyHoldAcquire';
+        const ending = videoAction === 'replyHoldRelease';
+        const protectsResume = acquire && !pendingReplyEndIds.has(ownerId) &&
+          !closedReplyVideoHolds.has(ownerId) && !replyVideoHolds.has(ownerId);
+        if (ending) pendingReplyEndIds.add(ownerId);
+        if (protectsResume) pendingReplyAcquires.set(requestId, { id: ownerId, issuedAt });
+        void enqueueDictationOp(`hellochat-${videoAction}`, async () => {
+          try { await controlReplyVideoHold(requestId, videoAction, message.replyLeaseId, issuedAt); }
+          catch { postReplyHoldResult(requestId, videoAction, message.replyLeaseId, { reason: 'reply-hold-unconfirmed' }); }
+          finally {
+            if (protectsResume) pendingReplyAcquires.delete(requestId);
+            if (ending) pendingReplyEndIds.delete(ownerId);
+          }
+        });
+        return;
+      }
       if (videoAction === 'setVolume') {
         if (!Number.isSafeInteger(message.volumePercent) || message.volumePercent < 0 || message.volumePercent > 100 || !isFreshHelloChatVideoRequest(issuedAt)) {
           postHelloChatVideoResult(requestId, videoAction, false, 'invalid-or-stale-request'); return;
@@ -1943,6 +2091,7 @@ const armDictationWatchdog = () => {
   try {
     chrome.alarms.create(DICTATION_WATCHDOG_ALARM, {
       periodInMinutes: DICTATION_WATCHDOG_PERIOD_MINUTES,
+      ...(replyVideoHolds.size ? { when: Math.max(Date.now() + 1, Math.min(...replyVideoHolds.values())) } : {}),
     });
   } catch {
     // Missing 'alarms' permission or API unavailable — the start-time self-heal still covers the
@@ -2000,10 +2149,10 @@ const resumeTabWithConfirmation = async (tabId, sessionToken, reason) => {
     // Rapid stop→start: the new start is queued behind this serialized resume. Abort before actuating
     // play; otherwise the old resume can make the video audible during the new recording for the full
     // retry window before the queued pause gets a turn.
-    if (pendingPauseCommandCount > 0) {
+    if (pendingPauseCount() > 0) {
       clog(
         'background',
-        `resume ABORT tab=${tabId} attempt=${attempt + 1} — ${pendingPauseCommandCount} newer pause command(s) queued`,
+        `resume ABORT tab=${tabId} attempt=${attempt + 1} — ${pendingPauseCount()} newer pause command(s) queued`,
       );
       return { resumed: false, reason: 'superseded-by-queued-recording-start', attempts: attempt };
     }
@@ -2014,10 +2163,10 @@ const resumeTabWithConfirmation = async (tabId, sessionToken, reason) => {
     }
 
     // A new recording can arrive during the backoff itself, so check once more immediately before play.
-    if (pendingPauseCommandCount > 0) {
+    if (pendingPauseCount() > 0) {
       clog(
         'background',
-        `resume ABORT tab=${tabId} after backoff — ${pendingPauseCommandCount} newer pause command(s) queued`,
+        `resume ABORT tab=${tabId} after backoff — ${pendingPauseCount()} newer pause command(s) queued`,
       );
       return { resumed: false, reason: 'superseded-by-queued-recording-start', attempts: attempt };
     }
@@ -2028,7 +2177,7 @@ const resumeTabWithConfirmation = async (tabId, sessionToken, reason) => {
 
     // Recheck after asynchronous injection/adapter reads too, not just before them.
     const result = await sendDirectionalToTab(tabId, 'resume-youtube', () =>
-      sessionToken === dictationSessionToken && pendingPauseCommandCount === 0 && !dictationPlaybackRelinquished);
+      sessionToken === dictationSessionToken && pendingPauseCount() === 0 && !dictationPlaybackRelinquished);
     const resumed = result.response?.resumed === true;
     const responseReason = result.response?.reason ?? result.reason ?? '';
     const alreadyPlaying = responseReason === 'already-playing';
@@ -2149,8 +2298,9 @@ const suppressRecordingPlaybackForMusic = () => {
   postPauseResult(null, null, false, 'music-title-exempt');
 };
 
-const pauseYouTubeForDictation = async (reason) => {
+const pauseYouTubeForDictation = async (reason, replyLeaseId = null, emit = postPauseResult) => {
   await hydrateFromStorage(); // MV3 worker may have slept since the last report — restore the map + session.
+  await expireReplyVideoHolds();
   await loadAutoPausePreference();
   // Notification speech retains its normal pause. Only fresh recording targets get the music
   // exemption; an existing notification owner must survive the handoff into recording.
@@ -2159,7 +2309,7 @@ const pauseYouTubeForDictation = async (reason) => {
   // Self-heal: if we still think a session is active but it started implausibly long ago, the previous
   // recordingStopped was almost certainly dropped — reset before starting fresh so its stale target /
   // adopt-window can't corrupt THIS dictation (the exact 3-min-stale bug seen in the live log).
-  if (isDictationActive() && dictationStartedAt !== null && Date.now() - dictationStartedAt > MAX_DICTATION_MS) {
+  if (replyVideoHolds.size === 0 && isDictationActive() && dictationStartedAt !== null && Date.now() - dictationStartedAt > MAX_DICTATION_MS) {
     clog('background', `pause: prior session stale (${Date.now() - dictationStartedAt}ms old) — self-healing before new dictation`);
     resetDictationSession('stale-prior-session-on-new-start');
   }
@@ -2167,8 +2317,9 @@ const pauseYouTubeForDictation = async (reason) => {
   // Ref-count this dictation. Only the 0→1 edge starts a NEW session (fresh start time + token via
   // reset-on-idle); a 1→2 edge (overlap: 2nd dictation while 1st transcribes) keeps the existing
   // session so we don't re-pause a different tab or reset the adopt window.
-  const wasIdle = dictationDepth === 0;
-  dictationDepth += 1;
+  const wasIdle = !isDictationActive();
+  if (replyLeaseId) replyVideoHolds.set(replyLeaseId, Date.now() + REPLY_HOLD_LEASE_MS);
+  else dictationDepth += 1;
   const now = Date.now();
   if (wasIdle) {
     dictationStartedAt = now;
@@ -2180,7 +2331,7 @@ const pauseYouTubeForDictation = async (reason) => {
   armDictationWatchdog(); // Ensure the stranded-session force-heal timer is running for this session.
 
   if (!voiceInkAutoPauseEnabled || dictationAutoPauseSuppressed) {
-    postPauseResult(null, null, false, 'auto-pause-disabled-for-recording');
+    emit(null, null, false, 'auto-pause-disabled-for-recording');
     return;
   }
 
@@ -2191,7 +2342,7 @@ const pauseYouTubeForDictation = async (reason) => {
 
   if (!wasIdle && dictationPlaybackRelinquished) {
     clog('background', `pause overlap NO-OP depth=${dictationDepth}: manual playback control already relinquished this session`);
-    postPauseResult(null, null, false, 'playback-control-relinquished');
+    emit(null, null, false, 'playback-control-relinquished');
     return;
   }
 
@@ -2209,7 +2360,7 @@ const pauseYouTubeForDictation = async (reason) => {
       'background',
       `pause overlap target-only tab=${targetTabId} depth=${dictationDepth} delivered=${result.delivered} pausedNow=${result.response?.paused} reason="${responseReason}" — never pausing another tab`,
     );
-    postPauseResult(
+    emit(
       targetTabId,
       null,
       targetStillPaused,
@@ -2247,7 +2398,7 @@ const pauseYouTubeForDictation = async (reason) => {
       dictationPausedTabId = candidate.tabId;
       persistDictationPausedTabId();
       clog('background', `pause CHOSE tab=${candidate.tabId} why=${candidate.why} — remembered as dictation target`);
-      postPauseResult(candidate.tabId, candidate.lastPlayedAt, true, `paused-${candidate.why}`);
+      emit(candidate.tabId, candidate.lastPlayedAt, true, `paused-${candidate.why}`);
       return;
     }
   }
@@ -2263,22 +2414,22 @@ const pauseYouTubeForDictation = async (reason) => {
     dictationPausedTabId = fallbackTabId;
     persistDictationPausedTabId();
     clog('background', `pause CHOSE (live fallback) tab=${fallbackTabId} — remembered as dictation target`);
-    postPauseResult(fallbackTabId, null, true, 'paused-live-fallback');
+    emit(fallbackTabId, null, true, 'paused-live-fallback');
     return;
   }
 
   // Still nothing playing → this is the accidental-manual-pause case: Ethan may have paused the video
   // himself a moment ago. Adopt that near-simultaneous manual pause as our target so the resume plays it.
-  const adopted = await maybeAdoptManualPause();
+  const adopted = !replyLeaseId && await maybeAdoptManualPause();
   if (adopted && typeof dictationPausedTabId === 'number') {
-    postPauseResult(dictationPausedTabId, null, true, 'adopted-manual-pause');
+    emit(dictationPausedTabId, null, true, 'adopted-manual-pause');
     return;
   }
 
   // Genuinely nothing to pause and nothing to adopt. Deliberately do NOT set a target (resume will
   // no-op). The ref count still stands so the matching stop balances it.
   clog('background', `pause NO-OP: no currently-playing YouTube tab to pause (reason="${reason}", depth=${dictationDepth})`);
-  postPauseResult(null, null, false, 'no-youtube-tab-paused');
+  emit(null, null, false, 'no-youtube-tab-paused');
 };
 
 /**
@@ -2289,14 +2440,18 @@ const pauseYouTubeForDictation = async (reason) => {
  * @param {string} reason
  * @returns {Promise<void>}
  */
-const resumeYouTubeForDictation = async (reason) => {
+const resumeYouTubeForDictation = async (reason, replyLeaseId = null, emit = postResumeResult) => {
   await hydrateFromStorage(); // The worker may have slept between pause and resume — restore the session + target.
+  await expireReplyVideoHolds();
   await loadAutoPausePreference();
 
   // Balance the ref count. Floor at 0 so a stray/duplicate stop (or a stop whose start was dropped)
   // can't drive it negative and defer a real resume forever.
   const previousDepth = dictationDepth;
-  dictationDepth = Math.max(0, dictationDepth - 1);
+  if (replyLeaseId) {
+    replyVideoHolds.delete(replyLeaseId);
+    closedReplyVideoHolds.set(replyLeaseId, Date.now());
+  } else dictationDepth = Math.max(0, dictationDepth - 1);
   dictationLastActivityAt = Date.now();
   persistDictationState();
 
@@ -2307,19 +2462,19 @@ const resumeYouTubeForDictation = async (reason) => {
   );
 
   if (!voiceInkAutoPauseEnabled || dictationAutoPauseSuppressed) {
-    if (dictationDepth === 0) {
+    if (!isDictationActive()) {
       resetDictationSession('auto-pause-disabled-for-recording');
       clearDictationWatchdog();
     }
-    postResumeResult(null, false, 'auto-pause-disabled-for-recording');
+    emit(null, false, 'auto-pause-disabled-for-recording');
     return;
   }
 
   // Overlap: another dictation is still recording → keep the video paused, defer resume until it ends.
-  if (dictationDepth > 0) {
+  if (isDictationActive()) {
     clog('background', `resume DEFERRED: ${dictationDepth} dictation(s) still active — keeping video paused`);
     armDictationWatchdog(); // Re-arm so a dropped stop on the remaining session still force-heals.
-    postResumeResult(tabId, false, 'deferred-overlapping-dictation');
+    emit(tabId, false, 'deferred-overlapping-dictation');
     return;
   }
 
@@ -2328,7 +2483,7 @@ const resumeYouTubeForDictation = async (reason) => {
     clog('background', 'resume NO-OP: Ethan manually changed playback after recording started');
     resetDictationSession('resume-playback-control-relinquished');
     clearDictationWatchdog();
-    postResumeResult(null, false, 'playback-control-relinquished');
+    emit(null, false, 'playback-control-relinquished');
     return;
   }
 
@@ -2337,7 +2492,7 @@ const resumeYouTubeForDictation = async (reason) => {
     clog('background', 'resume NO-OP: no remembered dictation target');
     resetDictationSession('resume-no-target');
     clearDictationWatchdog();
-    postResumeResult(null, false, 'no-dictation-target');
+    emit(null, false, 'no-dictation-target');
     return;
   }
 
@@ -2354,14 +2509,14 @@ const resumeYouTubeForDictation = async (reason) => {
   // remembered target and put it back into the paused state before yielding to that queued start.
   // Crucially, do NOT reset the session here: the queued pause adopts this same target and the later
   // matching stop remains responsible for resuming it.
-  if (pendingPauseCommandCount > 0) {
+  if (pendingPauseCount() > 0) {
     const repause = await sendDirectionalWithReinject(tabId, 'pause-youtube');
     const repauseReason = repause.response?.reason ?? repause.reason ?? '';
     clog(
       'background',
-      `resume SUPERSEDED by ${pendingPauseCommandCount} queued start(s): target=${tabId} repauseDelivered=${repause.delivered} repaused=${repause.response?.paused} reason="${repauseReason}" — keeping target for rapid restart`,
+      `resume SUPERSEDED by ${pendingPauseCount()} queued start(s): target=${tabId} repauseDelivered=${repause.delivered} repaused=${repause.response?.paused} reason="${repauseReason}" — keeping target for rapid restart`,
     );
-    postResumeResult(tabId, false, 'deferred-rapid-restart');
+    emit(tabId, false, 'deferred-rapid-restart');
     return;
   }
 
@@ -2374,7 +2529,7 @@ const resumeYouTubeForDictation = async (reason) => {
     clog('background', `resume: session superseded during resume — leaving newer session intact`);
   }
 
-  postResumeResult(tabId, outcome.resumed, outcome.reason);
+  emit(tabId, outcome.resumed, outcome.reason);
 };
 
 /**
@@ -2387,6 +2542,7 @@ const resumeYouTubeForDictation = async (reason) => {
  */
 const finishDictationPreservingPlayback = async (reason) => {
   await hydrateFromStorage();
+  await expireReplyVideoHolds();
 
   const previousDepth = dictationDepth;
   dictationDepth = Math.max(0, dictationDepth - 1);
@@ -2399,7 +2555,7 @@ const finishDictationPreservingPlayback = async (reason) => {
     `finish-preserving-playback reason="${reason}" depthWas=${previousDepth} depthNow=${dictationDepth} target=${tabId ?? 'nil'} playbackCommand=none`,
   );
 
-  if (dictationDepth > 0) {
+  if (isDictationActive()) {
     armDictationWatchdog();
     postResumeResult(tabId, false, 'preserved-overlapping-dictation');
     return;
@@ -2686,12 +2842,17 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
   void enqueueDictationOp('watchdog', async () => {
     await hydrateFromStorage();
+    await expireReplyVideoHolds();
 
     if (!isDictationActive()) {
       clearDictationWatchdog(); // No session in flight → stop the timer.
       return;
     }
 
+    if (replyVideoHolds.size > 0) {
+      armDictationWatchdog();
+      return; // A current named heartbeat owns this cohort beyond the legacy stale timer.
+    }
     const startedAt = dictationStartedAt ?? Date.now();
     const sessionMs = Date.now() - startedAt;
     if (sessionMs <= MAX_DICTATION_MS) {

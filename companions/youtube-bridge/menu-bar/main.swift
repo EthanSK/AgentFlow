@@ -342,6 +342,7 @@ private final class MenuBarMediaKeyController {
         action: request.action.rawValue,
         state: .rejected,
         reason: "stale-request",
+        replyLeaseId: request.replyLeaseId,
       )
       return
     }
@@ -353,6 +354,7 @@ private final class MenuBarMediaKeyController {
         action: request.action.rawValue,
         state: .unavailable,
         reason: "chrome-bridge-disconnected",
+        replyLeaseId: request.replyLeaseId,
       )
       return
     }
@@ -365,6 +367,7 @@ private final class MenuBarMediaKeyController {
     message.videoAction = request.action == .status ? nil : request.action.rawValue
     message.issuedAt = request.issuedAt
     message.volumePercent = request.volumePercent
+    message.replyLeaseId = request.replyLeaseId
     message.reason = "hellochat-video-\(request.action.rawValue)"
     message.nativeTimestamp = BridgeNotification.now()
     BridgeNotification.post(message, name: BridgeNotification.appToBridge)
@@ -401,11 +404,14 @@ private final class MenuBarMediaKeyController {
       requestId: requestId,
       action: action.rawValue,
       state: message.reason == "stale-request" || message.reason == "invalid-request" ? .rejected : .done,
-      changed: message.changed == true,
+      changed: action.isReplyHold ? nil : message.changed == true,
       reason: message.reason,
       protocolVersion: message.protocolVersion,
       volumePercent: message.volumePercent,
       playing: message.playing, paused: message.paused, muted: message.muted, confirmed: message.confirmed,
+      replyLeaseId: message.replyLeaseId, leaseActive: message.leaseActive,
+      leaseReleased: message.leaseReleased, leaseExpiresAt: message.leaseExpiresAt,
+      resumed: message.resumed, leaseConfirmed: message.leaseConfirmed,
     )
   }
 

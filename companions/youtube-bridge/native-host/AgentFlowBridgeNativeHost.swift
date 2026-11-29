@@ -1,3 +1,4 @@
+// Relays the narrow Agent Flow/Chrome wire protocol; scripts/build.sh builds this native messaging host. — GPT-6.1 Sol
 import Foundation
 
 private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKeyNativeHost.swift; this is the Agent Flow Bridge Host.
@@ -249,7 +250,7 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
         sendNativeMessage(message)
 
       // H Chat's explicit browser-video control. Status is a version check only; a command is exactly
-      // pause or play. Both need a UUID request id and an issue time so Chrome can drop late copies.
+      // a fixed supported action. Named Reply actions also require their exact owner UUID. — GPT-6.1 Sol
       case "hellochat-video-status-request", "hellochat-video-command":
         let isCommand = message.type == "hellochat-video-command"
         guard let rawId = message.requestId, UUID(uuidString: rawId) != nil,
@@ -261,6 +262,12 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
         }
         if message.videoAction == "setVolume" {
           guard let volume = message.volumePercent, (0 ... 100).contains(volume) else { return }
+        }
+        if message.videoAction.flatMap(HelloChatVideoNotification.Action.init(rawValue:))?.isReplyHold == true {
+          guard let lease = message.replyLeaseId, UUID(uuidString: lease) != nil,
+                let issuedAt = message.issuedAt, issuedAt >= 0,
+                HelloChatVideoNotification.isFresh(issuedAt: issuedAt, now: BridgeNotification.now())
+          else { return }
         }
         if isCommand {
           log("app→Chrome hellochat-video-command action=\(message.videoAction ?? "nil")")

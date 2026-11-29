@@ -1,3 +1,4 @@
+// Shared native bridge wire types and notification envelopes; helpers and inert contract tests use this source. — GPT-6.1 Sol
 import Foundation
 import Darwin
 
@@ -78,7 +79,7 @@ struct BridgeMessage: Codable {
   var nativeTimestamp: Int?
   // H Chat browser-video control. `requestId` correlates one request with its one reply; `issuedAt`
   // lets every layer reject a delayed command instead of acting on it late. `videoAction` is only
-  // "pause", "play" or capability-gated "setVolume"; status carries no action and has no media effect.
+  // explicit playback, capability-gated volume, or the named Reply lifecycle; status has no media effect. — GPT-6.1 Sol
   var requestId: String?
   var videoAction: String?
   var issuedAt: Int?
@@ -87,6 +88,12 @@ struct BridgeMessage: Codable {
   var capabilities: [String]?
   var volumePercent: Int?
   var confirmed: Bool?
+  // A Reply owns a separate pause share, never an anonymous recording stop. — GPT-6.1 Sol
+  var replyLeaseId: String?
+  var leaseActive: Bool?
+  var leaseReleased: Bool?
+  var leaseConfirmed: Bool?
+  var leaseExpiresAt: Int?
 
   init(type: String) {
     self.type = type
@@ -241,6 +248,11 @@ enum HelloChatVideoNotification {
 
   enum Action: String {
     case status
+    case replyHoldAcquire, replyHoldRenew, replyHoldRelease
+
+    var isReplyHold: Bool {
+      self == .replyHoldAcquire || self == .replyHoldRenew || self == .replyHoldRelease
+    }
     case pause
     case play
     case setVolume
@@ -258,6 +270,7 @@ enum HelloChatVideoNotification {
     let action: Action
     let issuedAt: Int
     let volumePercent: Int?
+    let replyLeaseId: String?
   }
 
   static func decodeRequest(_ notification: Notification) -> Request? {
@@ -268,6 +281,16 @@ enum HelloChatVideoNotification {
           let action = Action(rawValue: rawAction),
           let issuedAt = (notification.userInfo?[issuedAtKey] as? NSNumber)?.intValue
     else { return nil }
+    var replyLeaseId: String?
+    if action.isReplyHold {
+      guard let clock = notification.userInfo?[issuedAtKey] as? NSNumber,
+            CFGetTypeID(clock) != CFBooleanGetTypeID(), clock.doubleValue.isFinite,
+            clock.doubleValue.rounded() == clock.doubleValue, issuedAt >= 0,
+            let rawLease = notification.userInfo?["replyLeaseId"] as? String,
+            let lease = UUID(uuidString: rawLease)?.uuidString
+      else { return nil }
+      replyLeaseId = lease
+    }
     let volume = notification.userInfo?["volumePercent"] as? NSNumber
     if action == .setVolume {
       guard let clock = notification.userInfo?[issuedAtKey] as? NSNumber,
@@ -276,7 +299,7 @@ enum HelloChatVideoNotification {
             let volume, CFGetTypeID(volume) != CFBooleanGetTypeID(), volume.doubleValue.isFinite,
             volume.doubleValue.rounded() == volume.doubleValue, (0...100).contains(volume.doubleValue) else { return nil }
     }
-    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil)
+    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil, replyLeaseId: replyLeaseId)
   }
 
   static func isFresh(issuedAt: Int, now: Int) -> Bool {
@@ -293,7 +316,9 @@ enum HelloChatVideoNotification {
     protocolVersion: Int? = nil,
     capabilities: [String]? = nil,
     volumePercent: Int? = nil,
-    playing: Bool? = nil, paused: Bool? = nil, muted: Bool? = nil, confirmed: Bool? = nil
+    playing: Bool? = nil, paused: Bool? = nil, muted: Bool? = nil, confirmed: Bool? = nil,
+    replyLeaseId: String? = nil, leaseActive: Bool? = nil, leaseReleased: Bool? = nil,
+    leaseExpiresAt: Int? = nil, resumed: Bool? = nil, leaseConfirmed: Bool? = nil
   ) {
     var userInfo: [String: Any] = [
       requestIdKey: requestId,
@@ -309,6 +334,12 @@ enum HelloChatVideoNotification {
     if let paused { userInfo["paused"] = paused }
     if let muted { userInfo["muted"] = muted }
     if let confirmed { userInfo["confirmed"] = confirmed }
+    if let replyLeaseId { userInfo["replyLeaseId"] = replyLeaseId }
+    if let leaseActive { userInfo["leaseActive"] = leaseActive }
+    if let leaseReleased { userInfo["leaseReleased"] = leaseReleased }
+    if let leaseConfirmed { userInfo["leaseConfirmed"] = leaseConfirmed }
+    if let leaseExpiresAt { userInfo["leaseExpiresAt"] = leaseExpiresAt }
+    if let resumed { userInfo["resumed"] = resumed }
     DistributedNotificationCenter.default().postNotificationName(
       reply,
       object: nil,
