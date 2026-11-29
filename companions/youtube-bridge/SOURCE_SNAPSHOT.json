@@ -25,11 +25,18 @@
       "kind": "hellochat-composing-pause-owner",
       "protocolVersion": 1,
       "unrelatedPrivateChangesExcluded": true
+    },
+    {
+      "capability": "explicitPlayShowsTargetV1",
+      "kind": "explicit-play-reveals-confirmed-target",
+      "privateSourceAfterSHA256": "4abb091aef749510f84cf3bef0d1493c426c03d2abec8508623e689c1d62982f",
+      "privateSourceBeforeSHA256": "8f4a37b991348738bc9bda73dda189b7eac1355bdb1f17aafbe4ead4654552eb",
+      "unrelatedPrivateChangesExcluded": true
     }
   ],
   "component": "Agent Flow video bridge",
   "files": {
-    "extension/background.js": "cc92d2af7b80c0cbca43384521e799fc238fd060b2eaecf4ef4fe31aaf475d9a",
+    "extension/background.js": "761711931957aae7027be4bbe2f8ce6d27489063b53e03cb92ec6968fef49c2e",
     "extension/content-script.js": "65322696cbc628471aeec9c4af8889642070e61361aaafed489877f4f4fa03f3",
     "extension/generic-rate-bridge.js": "ffce57fb379503d93ed2c61622bc899411876f398a96b1aa8420c9e2fc16e937",
     "extension/generic-video-router.js": "c1b4af432372aa1658b20074de6288ad30db9b5d50ccad0b1e02fc00ee32be79",
@@ -37,7 +44,7 @@
     "extension/icons/icon-128.png": "82f3c384fd984083c08f7b850bd7503c471322c48dd08f45e73477bfe5e48fff",
     "extension/icons/icon-16.png": "7599a943a464e04f3bb50804e8ba29dc31321dc1ba9f8139e885d5716f1ba803",
     "extension/icons/icon-32.png": "bd946eb000878d5630d26a6daf3939adab0c9a508109f081bb463aecca2c50b0",
-    "extension/manifest.json": "34263bcabf9d617ec748293e1e32ee2abeb74fd3dd9cfd2ab4b5b84402b223ec",
+    "extension/manifest.json": "5266b4fa70bee9f81918cffa9500fd974a1120d0f6da32ef1c68ee847d851ca4",
     "extension/seek-history.js": "3690690df95646e597f62bfd808847ff2783fefc8c96946f5b97ca34b9c38178",
     "extension/status.css": "739dc597a68f590a3bdb0a68448d67239ea5957de4d432f70cbf94adf7d0f85c",
     "extension/status.html": "050d6f90404cab79e3ff4a10e777a17caf67e3aa56bb40d84284e8ece859dc9f",
@@ -60,8 +67,9 @@
     "tests/test-generic-rate-bridge.mjs": "69abb4238733d80dbc87fe3080cb947faf0d06597c5a8b4b40d5671a92d84fe6",
     "tests/test-generic-video-background.mjs": "195a9b4630814cae4e365e957b2f6822963254e8cc42f7064b5cd63aa3e7862b",
     "tests/test-generic-video.mjs": "f19a9b8ed22b54cae650f41e62670989eb2d9fe6cf2413a1fb677a7c6a3ddccf",
+    "tests/test-hellochat-play-reveal.mjs": "a58fb063d894067fe8b6c6347c2ca3458d080eaac0fb839ffae87d8e02986f3d",
     "tests/test-hellochat-reply-video-hold.mjs": "74a6b153d309365509501fa823daf2afd2939eb15e42bd2fbe71852a808c271f",
-    "tests/test-hellochat-youtube-volume-background.mjs": "372e0ede399a1c67e5b0154cba6ffc02a4b948700925193efced0f66f4be371f",
+    "tests/test-hellochat-youtube-volume-background.mjs": "8e7582ce7f45285808ac432dad6a9ef10ebc1dcd0507365ff61980e878f96fe8",
     "tests/test-hellochat-youtube-volume.mjs": "2084c53d54b95ba424f814edd46bb6d274efd1e4d42ed855e3d438ee4eb2e2ef",
     "tests/test-log-retention.mjs": "e1420616f0ef721e8ff6c40aab52a1fb35730ae0dd762fb0cc686af468d8c0ce",
     "tests/test-manual-playback-takeover.mjs": "0a84babcaad7d62aa0fb2869e14b2536940e6e0848047bc9ca3192d356951728",

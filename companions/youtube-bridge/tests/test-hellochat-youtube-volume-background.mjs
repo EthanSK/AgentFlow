@@ -125,7 +125,7 @@ function fixture(tabs=[tab(7,{active:true})], options={}) {
 const writes=f=>f.commands.filter(c=>c.message.type==='set-youtube-volume');
 const f=fixture();
 f.native({type:'hellochat-video-status-request',requestId:uuid(0),issuedAt:Date.now()});
-assert.deepEqual(Array.from(f.nativeReplies.find(m=>m.requestId===uuid(0)).capabilities),['youtubeAbsoluteVolume','replyVideoPauseLeaseV1']);
+assert.deepEqual(Array.from(f.nativeReplies.find(m=>m.requestId===uuid(0)).capabilities),['youtubeAbsoluteVolume','replyVideoPauseLeaseV1','explicitPlayShowsTargetV1']);
 request(f,1,30);request(f,1,30);await idle(f);
 assert.equal(writes(f).length,1);assert.equal(results(f).length,1);assert.equal(results(f)[0].confirmed,true);
 assert.equal(results(f)[0].volumePercent,30);assert.equal(results(f)[0].paused,true);assert.equal(results(f)[0].muted,true);

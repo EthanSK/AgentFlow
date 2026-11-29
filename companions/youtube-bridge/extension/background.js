@@ -1,6 +1,6 @@
 /* global chrome, createChromeTabHistoryController, createChromeWebsiteOpener */
-// Routes recording and spoken video commands in the manifest's background worker,
-// without focusing a tab or changing unrelated playback. — GPT-6.1 Sol
+// Routes recording and spoken video commands; only explicit H Chat Play reveals its chosen tab.
+// Automatic playback and other commands never focus Chrome. — GPT-6.1 Sol
 
 importScripts('tab-history.js', 'website-opener.js', 'generic-video-router.js');
 
@@ -557,7 +557,7 @@ const recordTabPlayState = (tabId, playing, title, url, isPiP, reason, contentTi
  * marking it "paused"), a PiP tab stays eligible even when the cache says not-playing AND even beyond
  * RECENT_PLAY_FALLBACK_MS — the content script re-checks the live <video> before actually pausing, so
  * targeting a genuinely-paused PiP tab is a safe reported no-op.
- * @returns {Promise<Array<{ tabId: number, lastPlayedAt: number, why: string }>>}
+ * @returns {Promise<Array<{ tabId: number, lastPlayedAt: number, lastAccessed: number, url?: string, why: string }>>}
  */
 const orderedDictationCandidates = async (includeViewed = false) => {
   const now = Date.now();
@@ -614,6 +614,7 @@ const orderedDictationCandidates = async (includeViewed = false) => {
     tabId: entry.tabId,
     lastPlayedAt: entry.lastPlayedAt,
     lastAccessed: entry.liveTab?.lastAccessed ?? 0,
+    url: entry.liveTab?.url ?? entry.url,
     why,
   });
   const byRecency = (a, b) => b.lastPlayedAt - a.lastPlayedAt;
@@ -835,6 +836,8 @@ const handleManualPlaybackControl = (tabId, action, contentTimestamp) => {
 // cannot reverse the explicit choice. While idle it changes no ownership state, and an explicit
 // pause is never recorded as an adoptable manual pause. A status request is a version reply only.
 const HELLO_CHAT_VIDEO_PROTOCOL_VERSION = 1;
+let helloChatPlayAttentionEpoch = 0;
+let helloChatPlayRevealTask = Promise.resolve();
 // Matches the menu bar app's bound; re-checked when the serial queue finally runs the command.
 const HELLO_CHAT_VIDEO_MAX_AGE_MS = 2500;
 const HELLO_CHAT_VIDEO_REQUEST_ID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i;
@@ -912,7 +915,7 @@ const sendHelloChatVideoCommand = (tabId, action, expiresAt) => sendDirectionalW
  * @param {'pause' | 'play'} action
  * @param {number} issuedAt
  */
-const controlVideoForHelloChat = async (requestId, action, issuedAt) => {
+const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEpoch = helloChatPlayAttentionEpoch) => {
   if (!isFreshHelloChatVideoRequest(issuedAt)) {
     clog('background', `hellochat-${action} dropped: request went stale while queued`);
     postHelloChatVideoResult(requestId, action, false, 'stale-request');
@@ -939,6 +942,7 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt) => {
     if (Date.now() >= expiresAt) break;
     if (tried.has(candidate.tabId)) continue;
     tried.add(candidate.tabId);
+    const intendedUrl = candidate.url ?? tabPlayState.get(candidate.tabId)?.url;
     const result = await sendHelloChatVideoCommand(candidate.tabId, action, expiresAt);
     const response = result.response ?? {};
     const reason = response.reason ?? result.reason ?? '';
@@ -958,6 +962,13 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt) => {
       else if (helloChatPausedTarget?.tabId === candidate.tabId) helloChatPausedTarget = null;
       const outcome = action === 'pause' ? (changed ? 'paused' : 'already-paused') : (changed ? 'played' : 'already-playing');
       postHelloChatVideoResult(requestId, action, changed, outcome, candidate.tabId);
+      if (action === 'play') {
+        // Ethan's explicit "Play video" also means show that same video. Keep attention outside
+        // the capture queue: slow Chrome UI replies must not stall recording/media ownership.
+        // Found and fixed by GPT-6.1 Sol.
+        helloChatPlayRevealTask = revealHelloChatPlayedTab(candidate.tabId, intendedUrl, expiresAt,
+          attentionEpoch, dictationSessionToken);
+      }
       return;
     }
     // This player accepted the command, or delivery could have reached it. Do
@@ -975,6 +986,43 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt) => {
     return;
   }
   postHelloChatVideoResult(requestId, action, false, Date.now() >= expiresAt ? 'stale-request' : 'no-video');
+};
+
+// Reveal only the confirmed Play target, never discover another tab or replay playback.
+// Chrome tab activation alone does not focus its window. Preserve geometry/fullscreen and
+// restore only a minimized window; stop on expiry, newer Play/Pause, navigation or capture.
+// https://developer.chrome.com/docs/extensions/reference/api/tabs#method-update
+// https://developer.chrome.com/docs/extensions/reference/api/windows#method-update — GPT-6.1 Sol
+const revealHelloChatPlayedTab = async (tabId, expectedUrl, expiresAt, attentionEpoch, captureToken) => {
+  const current = () => Date.now() < expiresAt && attentionEpoch === helloChatPlayAttentionEpoch &&
+    captureToken === dictationSessionToken && pendingPauseCount() === 0;
+  const matches = (tab, windowId) => tab?.id === tabId && tab.url === expectedUrl &&
+    /^https?:\/\//.test(expectedUrl ?? '') && !tab.pendingUrl &&
+    Number.isInteger(tab.windowId) && (windowId === undefined || tab.windowId === windowId);
+  const finish = reason => { clog('background', `hellochat-play reveal tab=${tabId} reason=${reason}`); return reason; };
+  try {
+    if (!current()) return finish('superseded-or-expired');
+    const original = await browserCall(() => chrome.tabs.get(tabId), 'play-reveal-tab');
+    if (!current() || !matches(original)) return finish('target-changed');
+    const windowId = original.windowId;
+    const window = await browserCall(() => chrome.windows.get(windowId), 'play-reveal-window');
+    if (!current()) return finish('superseded-or-expired');
+    const live = await browserCall(() => chrome.tabs.get(tabId), 'play-reveal-recheck');
+    if (!current() || window?.id !== windowId || !matches(live, windowId)) return finish('target-changed');
+    const selected = live.active === true ? live :
+      await browserCall(() => chrome.tabs.update(tabId, { active: true }), 'play-reveal-select');
+    if (!current() || !matches(selected, windowId) || selected.active !== true) return finish('selection-unconfirmed');
+    const liveWindow = await browserCall(() => chrome.windows.get(windowId), 'play-reveal-focus-window');
+    if (!current()) return finish('superseded-or-expired');
+    const selectedNow = await browserCall(() => chrome.tabs.get(tabId), 'play-reveal-focus-tab');
+    if (!current() || liveWindow?.id !== windowId || !matches(selectedNow, windowId) || selectedNow.active !== true) return finish('selection-changed');
+    const focused = await browserCall(() => chrome.windows.update(windowId,
+      { focused: true, ...(liveWindow.state === 'minimized' ? { state: 'normal' } : {}) }), 'play-reveal-focus');
+    const finalTab = await browserCall(() => chrome.tabs.get(tabId), 'play-reveal-confirm');
+    return finish(current() && matches(finalTab, windowId) && finalTab.active === true &&
+      focused?.id === windowId && focused.focused === true && focused.state !== 'minimized'
+      ? 'shown-confirmed' : 'attention-unconfirmed');
+  } catch { return finish('attention-unconfirmed'); }
 };
 
 // -- Persistent log funnel -----------------------------------------------------------------------
@@ -1455,7 +1503,7 @@ const handleNativeMessage = (message) => {
         type: 'hellochat-video-status',
         requestId,
         protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
-        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1'],
+        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1'],
         extensionTimestamp: Date.now(),
       });
       return;
@@ -1511,9 +1559,11 @@ const handleNativeMessage = (message) => {
         postHelloChatVideoResult(requestId, videoAction, false, 'stale-request');
         return;
       }
+      const attentionEpoch = ['play', 'pause'].includes(videoAction)
+        ? ++helloChatPlayAttentionEpoch : helloChatPlayAttentionEpoch;
       void enqueueDictationOp(`hellochat-video-${videoAction}`, async () => {
         try {
-          await controlVideoForHelloChat(requestId, videoAction, issuedAt);
+          await controlVideoForHelloChat(requestId, videoAction, issuedAt, attentionEpoch);
         } catch (error) {
           clog('background', `hellochat-${videoAction} failed: ${String(error)}`);
           postHelloChatVideoResult(requestId, videoAction, false, 'playback-command-failed');
