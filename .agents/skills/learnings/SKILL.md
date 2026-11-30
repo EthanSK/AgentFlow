@@ -37,13 +37,15 @@ For both speech and typing, consult him before adding or increasing deliberate w
 
 ## Start with prior evidence
 
-Agent Flow must use Ethan's Scarlett 18i8 microphone. Warn him if another input
-is selected or used, and ask for his approval before changing it or accepting a
-changed input. Do not silently switch back to Scarlett either. Verify both the
-saved input choice and the actual recording-device metadata; the system output
-or a saved preference alone does not prove which microphone captured the audio.
-This is an agent operating rule, not a continuously running microphone monitor.
-User-requested, destination approved — 2026-10-17.
+Follow the user's configured microphone priorities or saved input choice; do not
+force a particular headset/interface. The floating recorder shows the confirmed
+capture input and lets the user select another for the remainder of that recording.
+With priorities enabled, keep them enabled and apply them again next recording;
+otherwise remember the successful selection as the saved custom input. Verify actual
+recorder-device metadata when diagnosing routing: a system default or saved preference
+alone does not prove which microphone captured the audio. Agent-driven changes still
+require task authorization; the user's menu selection is their explicit choice.
+User-requested — 2026-11-30; supersedes the 2026-10-17 Scarlett-only preference.
 
 Never stop, quit, terminate, or restart Ethan's running Agent Flow while he is
 mid-speech or in a recording session. Wait until his current session ends before

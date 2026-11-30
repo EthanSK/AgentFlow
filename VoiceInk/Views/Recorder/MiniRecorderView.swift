@@ -51,7 +51,9 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
         if stateProvider.recordingState.isProcessing { return MiniRecorderLayoutMetrics.processingCardWidth }
         // Leave room for Pause/Play and the current app. Ethan removed the secondary
         // app icon because its unused destination warning was mostly visual noise.
-        if stateProvider.recordingState.isRecordingOrPaused { return 324 }
+        if stateProvider.recordingState.isRecordingOrPaused {
+            return stateProvider.captureFinishRequested ? 324 : 480
+        }
         return stateProvider.recordingState == .starting ? 254 : compactWidth
     }
 
@@ -120,8 +122,9 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     if stateProvider.recordingState.isRecordingOrPaused && !stateProvider.captureFinishRequested {
                         RecorderPauseButton(stateProvider: stateProvider)
                     }
-                    if stateProvider.canTypeInHUD && !stateProvider.captureFinishRequested {
-                        RecorderMicrophoneButton(stateProvider: stateProvider)
+                    if (stateProvider.canTypeInHUD || stateProvider.recordingState.isRecordingOrPaused)
+                        && !stateProvider.captureFinishRequested {
+                        RecorderMicrophoneControls(stateProvider: stateProvider, recorder: recorder)
                     }
                 }
             }

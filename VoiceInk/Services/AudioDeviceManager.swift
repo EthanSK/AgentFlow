@@ -1,3 +1,4 @@
+// Owns saved input preferences and the temporary choice for an open recording. — GPT-6.1 Sol
 import Foundation
 import CoreAudio
 import AVFoundation
@@ -46,24 +47,43 @@ enum AudioInputMode: String, CaseIterable {
 }
 
 class AudioDeviceManager: ObservableObject {
+    typealias InputDevice = (id: AudioDeviceID, uid: String, name: String)
+    private let preferences: UserDefaults
+    private let notificationCenter: NotificationCenter
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AudioDeviceManager")
-    @Published var availableDevices: [(id: AudioDeviceID, uid: String, name: String)] = []
+    @Published var availableDevices: [InputDevice] = []
     @Published var selectedDeviceID: AudioDeviceID?
     @Published var inputMode: AudioInputMode = .custom
     @Published var prioritizedDevices: [PrioritizedDevice] = []
 
-    var isRecordingActive: Bool = false
+    var isRecordingActive: Bool = false {
+        didSet {
+            if !isRecordingActive { recordingInputOverrideUID = nil }
+        }
+    }
+    private var recordingInputOverrideUID: String?
+    private var observesDeviceChanges = false
 
     static let shared = AudioDeviceManager()
 
-    init() {
+    /// The optional device list keeps isolated preference tests off the real audio
+    /// registry; normal construction retains the existing hardware listeners. — GPT-6.1 Sol
+    init(preferences: UserDefaults = .standard, inputDevices: [InputDevice]? = nil,
+         notificationCenter: NotificationCenter = .default) {
+        self.preferences = preferences
+        self.notificationCenter = notificationCenter
         loadPrioritizedDevices()
 
-        if let savedMode = UserDefaults.standard.audioInputModeRawValue,
+        if let savedMode = preferences.audioInputModeRawValue,
            let mode = AudioInputMode(rawValue: savedMode) {
             inputMode = mode
         } else {
             inputMode = .systemDefault
+        }
+
+        if let inputDevices {
+            availableDevices = inputDevices
+            return
         }
 
         loadAvailableDevices { [weak self] in
@@ -110,8 +130,8 @@ class AudioDeviceManager: ObservableObject {
         case .prioritized:
             selectHighestPriorityAvailableDevice()
         case .custom:
-            if let savedUID = UserDefaults.standard.selectedAudioDeviceUID {
-                let savedModelUID = UserDefaults.standard.selectedAudioDeviceModelUID
+            if let savedUID = preferences.selectedAudioDeviceUID {
+                let savedModelUID = preferences.selectedAudioDeviceModelUID
                 if let found = findAvailableDevice(uid: savedUID, modelUID: savedModelUID) {
                     selectedDeviceID = found.id
                     if found.uid != savedUID || savedModelUID == nil {
@@ -205,6 +225,10 @@ class AudioDeviceManager: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.availableDevices = devices.map { ($0.id, $0.uid, $0.name) }
+            if let override = self.recordingInputOverrideUID,
+               !devices.contains(where: { $0.uid == override }) {
+                self.recordingInputOverrideUID = nil
+            }
             if let currentID = self.selectedDeviceID, !devices.contains(where: { $0.id == currentID }) {
                 if !self.isRecordingActive {
                     if self.inputMode == .prioritized {
@@ -288,7 +312,7 @@ class AudioDeviceManager: ObservableObject {
             DispatchQueue.main.async {
                 self.inputMode = .custom
                 self.selectedDeviceID = id
-                UserDefaults.standard.audioInputModeRawValue = AudioInputMode.custom.rawValue
+                self.preferences.audioInputModeRawValue = AudioInputMode.custom.rawValue
                 self.updateCustomDeviceHints(deviceID: id, uid: uid, modelUID: modelUID)
                 self.notifyDeviceChange()
             }
@@ -298,9 +322,36 @@ class AudioDeviceManager: ObservableObject {
         }
     }
 
+    /// A confirmed HUD choice owns only this recording when priorities are enabled.
+    /// Otherwise it becomes the existing saved custom choice. Never rewrite the
+    /// priority list or the system-wide input device. — GPT-6.1 Sol
+    func rememberRecordingInputDevice(id: AudioDeviceID) {
+        guard isRecordingActive,
+              let device = availableDevices.first(where: { $0.id == id }) else { return }
+        recordingInputOverrideUID = device.uid
+        selectedDeviceID = id
+        if inputMode != .prioritized {
+            inputMode = .custom
+            preferences.audioInputModeRawValue = AudioInputMode.custom.rawValue
+            updateCustomDeviceHints(deviceID: id, uid: device.uid)
+        }
+    }
+
+    /// A successor can start before an older stop finishes its Voice restoration.
+    /// Begin a new input choice scope without inheriting the older override. — GPT-6.1 Sol
+    @discardableResult
+    func beginRecordingInputSelection() -> AudioDeviceID {
+        recordingInputOverrideUID = nil
+        isRecordingActive = true
+        let device = getCurrentDevice()
+        selectedDeviceID = device
+        return device
+    }
+
     func selectInputMode(_ mode: AudioInputMode) {
+        recordingInputOverrideUID = nil
         inputMode = mode
-        UserDefaults.standard.audioInputModeRawValue = mode.rawValue
+        preferences.audioInputModeRawValue = mode.rawValue
 
         switch mode {
         case .systemDefault:
@@ -321,6 +372,10 @@ class AudioDeviceManager: ObservableObject {
     }
     
     func getCurrentDevice() -> AudioDeviceID {
+        if isRecordingActive, let recordingInputOverrideUID,
+           let device = availableDevices.first(where: { $0.uid == recordingInputOverrideUID }) {
+            return device.id
+        }
         switch inputMode {
         case .systemDefault:
             return getSystemDefaultDevice() ?? findBestAvailableDevice() ?? 0
@@ -358,7 +413,7 @@ class AudioDeviceManager: ObservableObject {
     }
     
     private func loadPrioritizedDevices() {
-        if let data = UserDefaults.standard.prioritizedDevicesData,
+        if let data = preferences.prioritizedDevicesData,
            let devices = try? JSONDecoder().decode([PrioritizedDevice].self, from: data) {
             prioritizedDevices = devices
         }
@@ -366,7 +421,7 @@ class AudioDeviceManager: ObservableObject {
     
     func savePrioritizedDevices() {
         if let data = try? JSONEncoder().encode(prioritizedDevices) {
-            UserDefaults.standard.prioritizedDevicesData = data
+            preferences.prioritizedDevicesData = data
         }
     }
     
@@ -449,6 +504,8 @@ class AudioDeviceManager: ObservableObject {
         
         if status != noErr {
             logger.error("Failed to add device change listener: \(status, privacy: .public)")
+        } else {
+            observesDeviceChanges = true
         }
     }
     
@@ -485,7 +542,7 @@ class AudioDeviceManager: ObservableObject {
 
                     if let deviceID = newDeviceID {
                         self.selectedDeviceID = deviceID
-                        NotificationCenter.default.post(
+                        self.notificationCenter.post(
                             name: .audioDeviceSwitchRequired,
                             object: nil,
                             userInfo: ["newDeviceID": deviceID]
@@ -495,7 +552,7 @@ class AudioDeviceManager: ObservableObject {
                         // Preserve normal stop/transcribe/deliver semantics, but send an
                         // explicit one-way intent. A delayed generic toggle can arrive
                         // after teardown and accidentally start a deviceless recording.
-                        NotificationCenter.default.post(
+                        self.notificationCenter.post(
                             name: .stopRecorderForAudioDeviceLoss,
                             object: nil
                         )
@@ -545,13 +602,13 @@ class AudioDeviceManager: ObservableObject {
     }
 
     private func updateCustomDeviceHints(deviceID: AudioDeviceID, uid: String, modelUID: String? = nil) {
-        UserDefaults.standard.selectedAudioDeviceUID = uid
-        UserDefaults.standard.selectedAudioDeviceModelUID = modelUID ?? getDeviceModelUID(deviceID: deviceID)
+        preferences.selectedAudioDeviceUID = uid
+        preferences.selectedAudioDeviceModelUID = modelUID ?? getDeviceModelUID(deviceID: deviceID)
     }
 
     private func reconcileCustomDeviceAfterListChange() {
-        let savedUID = UserDefaults.standard.selectedAudioDeviceUID ?? ""
-        let savedModelUID = UserDefaults.standard.selectedAudioDeviceModelUID
+        let savedUID = preferences.selectedAudioDeviceUID ?? ""
+        let savedModelUID = preferences.selectedAudioDeviceModelUID
 
         if let desired = findAvailableDevice(uid: savedUID, modelUID: savedModelUID) {
             if selectedDeviceID != desired.id {
@@ -569,6 +626,7 @@ class AudioDeviceManager: ObservableObject {
     }
     
     deinit {
+        guard observesDeviceChanges else { return }
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -622,6 +680,6 @@ class AudioDeviceManager: ObservableObject {
     }
     
     private func notifyDeviceChange() {
-        NotificationCenter.default.post(name: NSNotification.Name("AudioDeviceChanged"), object: nil)
+        notificationCenter.post(name: NSNotification.Name("AudioDeviceChanged"), object: nil)
     }
 } 

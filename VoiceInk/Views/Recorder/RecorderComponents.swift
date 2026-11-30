@@ -628,6 +628,90 @@ struct RecorderMicrophoneButton<S: RecorderStateProvider & ObservableObject>: Vi
     }
 }
 
+// MARK: - Recording Input
+
+/// Keep the existing microphone-off button separate from input selection. Only
+/// confirmed recorder metadata labels the active device; opening this native menu
+/// uses the standard menu instead of custom keyboard-focus handling. — GPT-6.1 Sol
+struct RecorderMicrophoneControls<S: RecorderStateProvider & ObservableObject>: View {
+    @ObservedObject var stateProvider: S
+    let recorder: Recorder
+    @ObservedObject var input: RecorderInputDeviceState
+    @ObservedObject private var devices = AudioDeviceManager.shared
+    var inputNameWidth: CGFloat
+
+    init(stateProvider: S, recorder: Recorder, inputNameWidth: CGFloat = 144) {
+        self.stateProvider = stateProvider
+        self.recorder = recorder
+        self.input = recorder.inputDeviceState
+        self.inputNameWidth = inputNameWidth
+    }
+
+    var body: some View {
+        let selectionCaptureID = input.captureID
+        HStack(spacing: 2) {
+            if stateProvider.canTypeInHUD {
+                RecorderMicrophoneButton(stateProvider: stateProvider)
+            } else {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
+                    .frame(width: 24, height: 24)
+            }
+            RecorderMicrophoneInputMenu(
+                selectedDevice: input.device,
+                devices: devices.availableDevices.compactMap {
+                    RecordingInputDeviceSnapshot(name: $0.name, uid: $0.uid)
+                },
+                labelWidth: inputNameWidth,
+                disabled: input.isSwitching || stateProvider.microphoneTransitionPending
+                    || stateProvider.recordingState == .starting
+            ) { uid in
+                Task { @MainActor in
+                    guard stateProvider.recordingState.isRecordingOrPaused,
+                          !stateProvider.captureFinishRequested,
+                          !stateProvider.microphoneTransitionPending else { return }
+                    await recorder.selectInputDevice(uid: uid, for: selectionCaptureID)
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// Device names are supplied by the existing input list. The label changes only
+/// after AUHAL accepts the choice, never optimistically on a menu click. — GPT-6.1 Sol
+struct RecorderMicrophoneInputMenu: View {
+    let selectedDevice: RecordingInputDeviceSnapshot?
+    let devices: [RecordingInputDeviceSnapshot]
+    var labelWidth: CGFloat = 144
+    var disabled = false
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(devices, id: \.uid) { device in
+                Button { onSelect(device.uid) } label: {
+                    if device.uid == selectedDevice?.uid {
+                        Label(device.name, systemImage: "checkmark")
+                    } else {
+                        Text(device.name)
+                    }
+                }
+            }
+        } label: {
+            Text(selectedDevice?.name ?? String(localized: "Microphone"))
+                .lineLimit(1).truncationMode(.middle)
+        }
+        .menuStyle(.borderlessButton)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white.opacity(0.8))
+        .frame(width: labelWidth, height: 24, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(disabled || devices.isEmpty)
+        .accessibilityIdentifier("recorder-microphone-input")
+    }
+}
+
 // MARK: - Current App + Paste Destination
 
 /// A short, deliberate confirmation effect for destination actions. The app icon

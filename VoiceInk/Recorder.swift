@@ -49,6 +49,7 @@ class Recorder: NSObject, ObservableObject {
     // Re-prepares the AUHAL after a system wake. See setupWakeObserver for the why.
     private var wakeObserver: NSObjectProtocol?
     private var isReconfiguring = false
+    let inputDeviceState = RecorderInputDeviceState()
     private let mediaController = MediaController.shared
     private let playbackController = PlaybackController.shared
     @Published var audioMeter = AudioMeter.silent
@@ -166,18 +167,40 @@ class Recorder: NSObject, ObservableObject {
         }
     }
 
-    private func handleDeviceSwitchRequired(_ notification: Notification) async {
-        guard !isReconfiguring else { return }
-        guard let recorder = recorder else { return }
+    /// The HUD's input selector uses the existing serial, file-preserving hardware
+    /// switch. Save the choice only after that exact capture confirms it; an old
+    /// switch completion cannot change a newer recording's preferences. — GPT-6.1 Sol
+    func selectInputDevice(uid: String, for captureID: UUID?) async {
+        guard let captureID, inputDeviceState.captureID == captureID,
+              inputDeviceState.isReady, !isReconfiguring,
+              let device = deviceManager.availableDevices.first(where: { $0.uid == uid }) else { return }
+        let switched = await handleDeviceSwitchRequired(Notification(
+            name: .audioDeviceSwitchRequired, object: nil,
+            userInfo: ["newDeviceID": device.id, "expectedDeviceUID": uid]
+        ))
+        guard switched, inputDeviceState.captureID == captureID else { return }
+        deviceManager.rememberRecordingInputDevice(id: device.id)
+    }
+
+    @discardableResult
+    private func handleDeviceSwitchRequired(_ notification: Notification) async -> Bool {
+        guard !isReconfiguring else { return false }
+        guard let recorder = recorder else { return false }
         guard let userInfo = notification.userInfo,
               let newDeviceID = userInfo["newDeviceID"] as? AudioDeviceID else {
             logger.error("Device switch notification missing newDeviceID")
-            return
+            return false
         }
+        let captureID = inputDeviceState.captureID
+        let expectedDeviceUID = userInfo["expectedDeviceUID"] as? String
 
         // Prevent concurrent device switches and handleDeviceChange() interference
         isReconfiguring = true
-        defer { isReconfiguring = false }
+        inputDeviceState.beginSwitch(for: captureID)
+        defer {
+            isReconfiguring = false
+            inputDeviceState.finishSwitch(for: captureID)
+        }
 
         logger.notice("🎙️ Device switch required: switching to device \(newDeviceID, privacy: .public)")
 
@@ -185,13 +208,17 @@ class Recorder: NSObject, ObservableObject {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 audioSetupQueue.async {
                     do {
-                        try recorder.switchDevice(to: newDeviceID)
+                        try recorder.switchDevice(to: newDeviceID, expectedUID: expectedDeviceUID)
                         continuation.resume()
                     } catch {
                         continuation.resume(throwing: error)
                     }
                 }
             }
+
+            guard inputDeviceState.confirmDevice(
+                deviceManager.recordingInputDeviceSnapshot(for: newDeviceID), for: captureID
+            ) else { return false }
 
             // Notify user about the switch
             if let deviceName = deviceManager.availableDevices.first(where: { $0.id == newDeviceID })?.name {
@@ -204,28 +231,43 @@ class Recorder: NSObject, ObservableObject {
             }
 
             logger.notice("🎙️ Successfully switched recording to device \(newDeviceID, privacy: .public)")
+            return true
         } catch {
             logger.error("❌ Failed to switch device: \(error, privacy: .public)")
 
-            // If switch fails, stop recording and notify user
-            await handleRecordingError(error)
+            // A hardware reconfiguration failure still takes the existing safe stop;
+            // the pre-write UID rejection below leaves the old input untouched. — GPT-6.1 Sol
+            if captureID != nil, inputDeviceState.captureID == captureID {
+                if expectedDeviceUID != nil,
+                   let deviceError = error as? CoreAudioRecorderError,
+                   case .deviceNotAvailable = deviceError {
+                    // This UID guard runs before any hardware write. An expired menu
+                    // choice must not stop the microphone that is still working.
+                    // — GPT-6.1 Sol
+                    NotificationManager.shared.showNotification(title: error.localizedDescription, type: .error)
+                } else {
+                    await handleRecordingError(error)
+                }
+            }
+            return false
         }
     }
 
     func startRecording(toOutputFile url: URL, initiallyPaused: Bool = false) async throws -> RecordingInputDeviceSnapshot? {
+        let inputSelectionCaptureID = inputDeviceState.beginCapture()
         // The idle refresh delay coalesces hardware notifications, never a user's Start press.
         // Invalidation already reached CoreAudioRecorder, so prepare() below rebuilds immediately
         // if Start beats the warm-refresh timer.
         captureRefreshTask?.cancel()
         captureRefreshTask = nil
-        deviceManager.isRecordingActive = true
+        let currentDeviceID = deviceManager.beginRecordingInputSelection()
 
         if initiallyPaused {
             stopAudioMeter()
             resetAudioMeter()
             let core = recorder ?? makeCoreAudioRecorder()
             recorder = core
-            let deviceID = deviceManager.getCurrentDevice()
+            let deviceID = currentDeviceID
             let callback = onAudioChunk
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 audioSetupQueue.async(qos: RecorderWorkPriority.captureInteraction, flags: RecorderWorkPriority.interactionFlags) {
@@ -237,12 +279,13 @@ class Recorder: NSObject, ObservableObject {
                 }
             }
             keyboardStartAwaitingCapture = true
+            inputDeviceState.confirmDevice(deviceManager.recordingInputDeviceSnapshot(for: deviceID),
+                for: inputSelectionCaptureID)
             // No chime, output mute, media lease or YouTube notification before
             // explicit microphone enable. A typed finish must not resume media.
             return nil
         }
 
-        let currentDeviceID = deviceManager.getCurrentDevice()
         // Bind History metadata to the same numeric device ID passed to AUHAL. Never read the
         // system default again after startup: it may change while this recording transcribes.
         let inputDeviceSnapshot = deviceManager.recordingInputDeviceSnapshot(for: currentDeviceID)
@@ -337,6 +380,7 @@ class Recorder: NSObject, ObservableObject {
             // stopRecording) won't emit a started without a matching real recording.
             RecordingActivityNotifier.postRecordingStarted()
             recordingActivityStarted = true
+            inputDeviceState.confirmDevice(inputDeviceSnapshot, for: inputSelectionCaptureID)
             if let inputDeviceSnapshot {
                 logger.notice("Recording input captured name=\(inputDeviceSnapshot.name, privacy: .public) uid=\(inputDeviceSnapshot.uid, privacy: .public) file=\(url.lastPathComponent, privacy: .public)")
             } else {
@@ -484,6 +528,7 @@ class Recorder: NSObject, ObservableObject {
     func stopRecording(
         playbackDisposition: RecordingStopPlaybackDisposition = .restoreOwnedPlayback
     ) async {
+        inputDeviceState.endCapture()
         audioMuteTask?.cancel()
         audioMuteTask = nil
         let pendingMediaPause = mediaPauseTask
@@ -591,7 +636,10 @@ class Recorder: NSObject, ObservableObject {
             await ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture(muteLease)
         }
 
-        deviceManager.isRecordingActive = false
+        // An older stop can still be awaiting Voice restoration after a new capture
+        // starts. Do not clear that successor's temporary microphone choice.
+        // Found and fixed by GPT-6.1 Sol.
+        if inputDeviceState.captureID == nil { deviceManager.isRecordingActive = false }
         if captureRefreshTask != nil {
             scheduleCaptureRefresh(reason: "deferred-audio-route-change", invalidate: false)
         }
@@ -760,5 +808,51 @@ class Recorder: NSObject, ObservableObject {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         recorder?.teardown()
+    }
+}
+
+/// Device-only HUD state is separate from the recorder's high-frequency meter.
+/// A switch keeps the previous confirmed name until hardware succeeds, and its
+/// capture token prevents a delayed completion from relabelling a newer card.
+/// This owns no audio, media, Voice mute, or delivery action. — GPT-6.1 Sol
+@MainActor
+final class RecorderInputDeviceState: ObservableObject {
+    @Published private(set) var device: RecordingInputDeviceSnapshot?
+    @Published private(set) var isSwitching = false
+    private(set) var captureID: UUID?
+    private(set) var isReady = false
+
+    @discardableResult
+    func beginCapture() -> UUID {
+        let id = UUID()
+        captureID = id
+        device = nil
+        isReady = false
+        isSwitching = false
+        return id
+    }
+
+    @discardableResult
+    func confirmDevice(_ device: RecordingInputDeviceSnapshot?, for id: UUID?) -> Bool {
+        guard let id, captureID == id else { return false }
+        self.device = device
+        isReady = true
+        return true
+    }
+
+    func beginSwitch(for id: UUID?) {
+        guard let id, captureID == id else { return }
+        isSwitching = true
+    }
+
+    func finishSwitch(for id: UUID?) {
+        guard let id, captureID == id else { return }
+        isSwitching = false
+    }
+
+    func endCapture() {
+        captureID = nil
+        isReady = false
+        isSwitching = false
     }
 }

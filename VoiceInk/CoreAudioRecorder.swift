@@ -429,10 +429,16 @@ final class CoreAudioRecorder: @unchecked Sendable {
         isRecording && !isPaused
     }
 
-    /// Switches to a new input device mid-recording without stopping the file write
-    func switchDevice(to newDeviceID: AudioDeviceID) throws {
+    /// Switches inputs without closing the WAV. A HUD selection binds the stable
+    /// UID again on the hardware queue, since numeric IDs can be reused after a
+    /// disconnect. Automatic loss recovery retains its existing contract. — GPT-6.1 Sol
+    func switchDevice(to newDeviceID: AudioDeviceID, expectedUID: String? = nil) throws {
         guard isRecording, let unit = audioUnit else {
             throw CoreAudioRecorderError.audioUnitNotInitialized
+        }
+        if let expectedUID,
+           getDeviceStringProperty(deviceID: newDeviceID, selector: kAudioDevicePropertyDeviceUID) != expectedUID {
+            throw CoreAudioRecorderError.deviceNotAvailable
         }
 
         // Don't switch if it's the same device

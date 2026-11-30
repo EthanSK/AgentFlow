@@ -59,7 +59,9 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     // MARK: - Layout Constants
 
     // Pause/Play adds one 24pt control plus the row's 14pt spacing.
-    private let recordingSideExpansion: CGFloat = 240
+    private var recordingSideExpansion: CGFloat {
+        stateProvider.recordingState.isRecordingOrPaused && !stateProvider.captureFinishRequested ? 390 : 240
+    }
     private var transcriptSideExpansion: CGFloat { max(0, (liveTranscriptWidth - notchWidth) / 2) }
     private let assistantSideExpansion: CGFloat = 230
     private let activeHeightBonus: CGFloat = 6
@@ -231,8 +233,10 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     if stateProvider.recordingState.isRecordingOrPaused && !stateProvider.captureFinishRequested {
                         RecorderPauseButton(stateProvider: stateProvider)
                     }
-                    if stateProvider.canTypeInHUD && !stateProvider.captureFinishRequested {
-                        RecorderMicrophoneButton(stateProvider: stateProvider)
+                    if (stateProvider.canTypeInHUD || stateProvider.recordingState.isRecordingOrPaused)
+                        && !stateProvider.captureFinishRequested {
+                        RecorderMicrophoneControls(stateProvider: stateProvider, recorder: recorder,
+                            inputNameWidth: min(144, max(24, sideExpansion - 220)))
                     }
                 }
 
