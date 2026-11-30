@@ -83,7 +83,9 @@
     "Only the same confirmed Play reply plus fresh status capability can authorize the caller to consider a music policy.",
     "Freeze the pre-resume video context before Play; a fresh post-Play observation must not replace it with an invented previous preference.",
     "The bridge can request one bounded fresh provider snapshot per enabled Play, without repeating Play or adding a poller.",
-    "Newer recording, manual/unattributed provider changes, document/player/source replacement or supersession makes the old context unknown.",
+    "While the exact video is paused, same-fingerprint playing/paused changes update current provider evidence but retain its pre-pause co-play choice; they invalidate any already-issued Play snapshot.",
+    "While the exact video is playing, a fresh observed music state establishes its next co-play preference.",
+    "Newer recording, unknown facts, observation gaps, observer/process/track replacement, document/player/source replacement or supersession makes an old issued context unknown.",
     "Persistent history is invalidated by actual evidence changes, not by a guessed resume timer.",
     "No raw track identifiers, transcript text, delayed action replay or automatic consent."
   ],
