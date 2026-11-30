@@ -174,6 +174,16 @@ the self-health check can also see actual disabled/unavailable state. A missing
 tap retries without prompting, backing off to at most once per minute. Queued
 callbacks from an older listener generation are ignored.
 
+The same five-second health timer also checks the native connection's validity
+and compares macOS's hardware left-click counter with this listener's callbacks.
+If macOS records clicks but no callback arrives by the next health check, it reconnects
+the existing listener automatically, normally within 5–10 seconds of the missed
+click. A delayed callback cancels the suspected stall; an idle Mac, a counter reset
+and a new/re-enabled listener do not count as a failure. It never replays a missed
+click or focuses an input during recovery. No extra timer, worker, permissions,
+message reads or normal-click delay is added. This covers silent disconnection;
+it does not prove the cause of Ethan's 30 November report.
+
 A five-second timer checks only this helper's own listener and distributed-control
 self-ping. One missed reply rearms sources; a second missed reply exits the helper
 with failure so the existing LaunchAgent starts one clean instance. A lightweight

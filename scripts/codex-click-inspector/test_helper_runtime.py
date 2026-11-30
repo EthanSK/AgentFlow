@@ -331,6 +331,7 @@ class LifecycleTests(unittest.TestCase):
         owner.health = Mock(); owner.health.main_tick.return_value = (None, "health:1")
         owner.callback_error_streak, owner.monitor = 0, Mock()
         owner.monitor.tap = object()
+        owner.monitor.clicks_stalled.return_value = False
         owner.monitor.enabled.side_effect = [False, True]
         with patch.object(inspector, "NSDistributedNotificationCenter", Mock()), \
                 patch.object(inspector, "OPTIONS", SimpleNamespace(demo=False)), \
@@ -340,6 +341,21 @@ class LifecycleTests(unittest.TestCase):
         owner.monitor.enable.assert_called_once()
         self.assertEqual(owner.sequence, 5)
         self.assertIsNone(owner.mouse_down_point)
+
+    def test_silent_monitor_reconnects_through_existing_health_tick(self):
+        owner = inspector.Inspector.alloc().init()
+        owner.health = Mock(); owner.health.main_tick.return_value = (None, "health:1")
+        owner.callback_error_streak, owner.monitor = 0, Mock()
+        owner.monitor.tap = object()
+        owner.monitor.enabled.return_value = True
+        owner.monitor.clicks_stalled.return_value = True
+        with patch.object(inspector, "NSDistributedNotificationCenter", Mock()), \
+                patch.object(inspector, "OPTIONS", SimpleNamespace(demo=False)), \
+                patch.object(inspector.Inspector, "reconnect_event_sources") as reconnect, \
+                patch.object(inspector.threading, "Thread") as thread:
+            owner.healthTick_(None)
+        reconnect.assert_called_once_with("mouse clicks stopped arriving")
+        thread.assert_not_called()
 
     def test_missing_monitor_obeys_retry_backoff(self):
         owner = inspector.Inspector.alloc().init()

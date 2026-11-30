@@ -479,6 +479,8 @@ class Inspector(NSObject):
             self.monitor.enable()
             if not self.monitor.enabled():
                 self.reconnect_event_sources("mouse listener disabled")
+        if self.monitor is not None and self.monitor.tap is not None and self.monitor.clicks_stalled():
+            self.reconnect_event_sources("mouse clicks stopped arriving")  # An enabled flag alone missed silent listener failures; reuse this timer and one listener. Found and fixed by GPT-6.1 Sol.
         NSDistributedNotificationCenter.defaultCenter().postNotificationName_object_userInfo_deliverImmediately_(
             CONTROL_NAME, control_object(OPTIONS.demo), {"command": "health", "request": token}, True)
 
