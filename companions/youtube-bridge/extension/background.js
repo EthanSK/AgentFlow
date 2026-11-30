@@ -1503,7 +1503,7 @@ const handleNativeMessage = (message) => {
         type: 'hellochat-video-status',
         requestId,
         protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
-        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1'],
+        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume'],
         extensionTimestamp: Date.now(),
       });
       return;
@@ -1548,6 +1548,14 @@ const handleNativeMessage = (message) => {
           postHelloChatVideoResult(requestId, videoAction, false, 'invalid-or-stale-request'); return;
         }
         void enqueueDictationOp('hellochat-video-setVolume', () => setYouTubeVolumeForHelloChat(requestId, issuedAt, message.volumePercent));
+        return;
+      }
+      if (videoAction === 'adjustVolume') {
+        if (!Number.isSafeInteger(message.volumeDeltaPercent) || message.volumeDeltaPercent < -100 || message.volumeDeltaPercent > 100 ||
+            (message.volumePercent !== undefined && message.volumePercent !== null) || !isFreshHelloChatVideoRequest(issuedAt)) {
+          postHelloChatVideoResult(requestId, videoAction, false, 'invalid-or-stale-request'); return;
+        }
+        void enqueueDictationOp('hellochat-video-adjustVolume', () => setYouTubeVolumeForHelloChat(requestId, issuedAt, undefined, message.volumeDeltaPercent));
         return;
       }
       if (videoAction !== 'pause' && videoAction !== 'play') {
@@ -1723,7 +1731,8 @@ const inspectYouTubeVolumeTarget = async (candidate, requestId, expiresAt) => {
   if (!result.delivered || response?.eligible !== true || typeof response.playerToken !== 'string' ||
       !/^[0-9a-f-]{36}$/i.test(response.playerToken) || typeof response.playing !== 'boolean' ||
       typeof response.paused !== 'boolean' || typeof response.isPiP !== 'boolean' || response.playing === response.paused || Date.now() >= expiresAt) throw new Error('player-unconfirmed');
-  return { ...target, playerToken: response.playerToken, playing: response.playing, paused: response.paused, isPiP: response.isPiP };
+  return { ...target, playerToken: response.playerToken, playing: response.playing, paused: response.paused, isPiP: response.isPiP,
+    relativeVolume: response.relativeVolume === true };
 };
 
 // Keep only the current automatic pause owner; old recency alone cannot qualify a lease. — GPT-6.1 Sol
@@ -1754,12 +1763,18 @@ const chooseYouTubeVolumeTarget = (targets, automaticTarget) => {
   return attention.length ? unique(attention) : unique(targets);
 };
 
-const setYouTubeVolumeForHelloChat = async (requestId, issuedAt, volumePercent) => {
+// Absolute (volumePercent) and relative (volumeDeltaPercent) share discovery, selection, guards and the
+// single bound write. Relative replies add the bound player's previous level for H Chat's readback check.
+// Before the one-shot write every failure is a definite refusal; after it, only the page's answer counts. — Claude Opus 5.5
+const setYouTubeVolumeForHelloChat = async (requestId, issuedAt, volumePercent, volumeDeltaPercent) => {
   const expiresAt = issuedAt + HELLO_CHAT_VIDEO_MAX_AGE_MS;
+  const relative = volumeDeltaPercent !== undefined;
+  let dispatched = false;
   const reply = (response = {}, reason = '') => postNativeMessage({
-    type: 'hellochat-video-result', requestId, videoAction: 'setVolume', protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
+    type: 'hellochat-video-result', requestId, videoAction: relative ? 'adjustVolume' : 'setVolume', protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
     changed: response.changed === true, confirmed: response.confirmed === true,
     volumePercent: response.volumePercent, playing: response.playing, paused: response.paused, muted: response.muted,
+    ...(relative ? { previousVolumePercent: response.previousVolumePercent } : {}),
     reason: response.reason || reason || 'volume-unconfirmed',
   });
   try {
@@ -1782,11 +1797,18 @@ const setYouTubeVolumeForHelloChat = async (requestId, issuedAt, volumePercent) 
     if (!target) { reply({}, targets.length ? 'ambiguous-youtube-target' : 'no-youtube-target'); return; }
     if (Date.now() >= expiresAt) { reply({}, 'stale-request'); return; }
     if (target.tabId === automaticTarget && (currentYouTubeVolumeAutomaticTarget() !== automaticTarget || dictationSessionToken !== automaticToken)) { reply({}, 'pause-owner-changed'); return; }
+    // The chosen player's page script predates relative volume: refuse rather than pick a runner-up.
+    if (relative && target.relativeVolume !== true) { reply({}, 'volume-unsupported'); return; }
     // Never inject, retry or select another player after this exact one-shot boundary.
+    dispatched = true;
     const result = await sendYouTubeVolumeBound(target, { type: 'set-youtube-volume', requestId,
-      playerToken: target.playerToken, volumePercent, expiresAt });
+      playerToken: target.playerToken, ...(relative ? { volumeDeltaPercent } : { volumePercent }), expiresAt });
     reply(result.response || {}, result.reason);
-  } catch (_error) { reply({}, 'volume-unconfirmed'); }
+  } catch (_error) {
+    // Discovery is read-only, so a failure before dispatch changed nothing.
+    if (!dispatched) reply({}, 'discovery-unconfirmed');
+    else reply({}, 'volume-unconfirmed');
+  }
 };
 
 /**

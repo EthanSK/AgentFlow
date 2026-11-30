@@ -88,6 +88,10 @@ struct BridgeMessage: Codable {
   var capabilities: [String]?
   var volumePercent: Int?
   var confirmed: Bool?
+  // Additive H Chat relative volume: an integer percentage-point change and the bound player's level
+  // read before the write. Older peers ignore both; capability tokens gate their use. — Claude Opus 5.5
+  var volumeDeltaPercent: Int?
+  var previousVolumePercent: Int?
   // A Reply owns a separate pause share, never an anonymous recording stop. — GPT-6.1 Sol
   var replyLeaseId: String?
   var leaseActive: Bool?
@@ -245,6 +249,12 @@ enum HelloChatVideoNotification {
   // A command older than this is dropped rather than relayed. The extension re-checks the same
   // bound when its serial queue finally runs the command.
   static let maximumRequestAgeMilliseconds = 2_500
+  // Both native hops advertise their ability to carry the delta and previous player level.
+  // H Chat requires the extension and the final relay to agree before sending adjustVolume. — GPT-6.1 Sol
+  static let hostRelativeVolumeCapability = "hostYouTubeRelativeVolume"
+  static let relayRelativeVolumeCapability = "relayYouTubeRelativeVolume"
+  static let relativeVolumeRange = -100 ... 100
+
 
   enum Action: String {
     case status
@@ -255,7 +265,7 @@ enum HelloChatVideoNotification {
     }
     case pause
     case play
-    case setVolume
+    case setVolume, adjustVolume
   }
 
   enum ReplyState: String {
@@ -271,6 +281,7 @@ enum HelloChatVideoNotification {
     let issuedAt: Int
     let volumePercent: Int?
     let replyLeaseId: String?
+    var volumeDeltaPercent: Int? = nil
   }
 
   static func decodeRequest(_ notification: Notification) -> Request? {
@@ -299,7 +310,20 @@ enum HelloChatVideoNotification {
             let volume, CFGetTypeID(volume) != CFBooleanGetTypeID(), volume.doubleValue.isFinite,
             volume.doubleValue.rounded() == volume.doubleValue, (0...100).contains(volume.doubleValue) else { return nil }
     }
-    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil, replyLeaseId: replyLeaseId)
+    var delta: Int?
+    if action == .adjustVolume {
+      guard let clock = notification.userInfo?[issuedAtKey] as? NSNumber,
+            CFGetTypeID(clock) != CFBooleanGetTypeID(), clock.doubleValue.isFinite,
+            clock.doubleValue.rounded() == clock.doubleValue, issuedAt >= 0,
+            notification.userInfo?["volumePercent"] == nil,
+            let number = notification.userInfo?["volumeDeltaPercent"] as? NSNumber,
+            CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite,
+            number.doubleValue.rounded() == number.doubleValue,
+            relativeVolumeRange.contains(Int(exactly: number.doubleValue) ?? .min)
+      else { return nil }
+      delta = number.intValue
+    }
+    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil, replyLeaseId: replyLeaseId, volumeDeltaPercent: delta)
   }
 
   static func isFresh(issuedAt: Int, now: Int) -> Bool {
@@ -318,7 +342,8 @@ enum HelloChatVideoNotification {
     volumePercent: Int? = nil,
     playing: Bool? = nil, paused: Bool? = nil, muted: Bool? = nil, confirmed: Bool? = nil,
     replyLeaseId: String? = nil, leaseActive: Bool? = nil, leaseReleased: Bool? = nil,
-    leaseExpiresAt: Int? = nil, resumed: Bool? = nil, leaseConfirmed: Bool? = nil
+    leaseExpiresAt: Int? = nil, resumed: Bool? = nil, leaseConfirmed: Bool? = nil,
+    previousVolumePercent: Int? = nil
   ) {
     var userInfo: [String: Any] = [
       requestIdKey: requestId,
@@ -340,6 +365,7 @@ enum HelloChatVideoNotification {
     if let leaseConfirmed { userInfo["leaseConfirmed"] = leaseConfirmed }
     if let leaseExpiresAt { userInfo["leaseExpiresAt"] = leaseExpiresAt }
     if let resumed { userInfo["resumed"] = resumed }
+    if let previousVolumePercent { userInfo["previousVolumePercent"] = previousVolumePercent }
     DistributedNotificationCenter.default().postNotificationName(
       reply,
       object: nil,

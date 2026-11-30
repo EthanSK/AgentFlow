@@ -866,29 +866,48 @@
         youtubeVolumePlayers.set(playerToken, { video, source: video.currentSrc, videoId: currentVideoId(),
           url: location.href, requestId: message.requestId, expiresAt: message.expiresAt });
         while (youtubeVolumePlayers.size > 8) youtubeVolumePlayers.delete(youtubeVolumePlayers.keys().next().value);
+        // relativeVolume tells the worker this page script understands volumeDeltaPercent; an older
+        // page script never receives a relative change. — Claude Opus 5.5
         sendResponse({ eligible: true, playerToken, playing: isVideoPlaying(video), paused: video.paused,
-          isPiP: getPictureInPictureVideo() === video });
+          isPiP: getPictureInPictureVideo() === video, relativeVolume: true });
         return false;
       }
 
+      // One bound player, one write. Absolute carries volumePercent; relative carries only
+      // volumeDeltaPercent and is computed from this exact player's level read here. This never
+      // dispatches Up/Down keys, focuses, scrolls or types: those follow page focus and YouTube's
+      // fixed 5% step, and can unmute. Mute and play/pause are preserved, never changed. — Claude Opus 5.5
       case 'set-youtube-volume': {
         const binding = youtubeVolumePlayers.get(message.playerToken);
         youtubeVolumePlayers.delete(message.playerToken);
-        if (!binding || binding.requestId !== message.requestId || !Number.isSafeInteger(message.volumePercent) ||
-            message.volumePercent < 0 || message.volumePercent > 100 || !Number.isFinite(message.expiresAt) ||
+        const absolute = message.volumePercent !== undefined, relative = message.volumeDeltaPercent !== undefined;
+        const validVolume = absolute !== relative && (absolute
+          ? Number.isSafeInteger(message.volumePercent) && message.volumePercent >= 0 && message.volumePercent <= 100
+          : Number.isSafeInteger(message.volumeDeltaPercent) && message.volumeDeltaPercent >= -100 && message.volumeDeltaPercent <= 100);
+        if (!binding || binding.requestId !== message.requestId || !validVolume || !Number.isFinite(message.expiresAt) ||
             Date.now() >= Math.min(message.expiresAt, binding.expiresAt) || binding.video !== getActiveVideo() ||
             binding.source !== binding.video.currentSrc || binding.videoId !== currentVideoId() || binding.url !== location.href || binding.video.ended) {
           sendResponse({ confirmed: false, changed: false, reason: 'stale-player-or-volume' }); return false;
         }
         const video = binding.video;
-        const before = { playing: isVideoPlaying(video), paused: video.paused, muted: video.muted, volume: video.volume };
+        let before;
+        try { before = { playing: isVideoPlaying(video), paused: video.paused, muted: video.muted, volume: video.volume }; }
+        catch (_error) { sendResponse({ confirmed: false, changed: false, reason: 'volume-unreadable' }); return false; }
+        // An unreadable current level never becomes a guessed relative target.
+        if (relative && !(typeof before.volume === 'number' && Number.isFinite(before.volume) && before.volume >= 0 && before.volume <= 1)) {
+          sendResponse({ confirmed: false, changed: false, reason: 'volume-unreadable' }); return false;
+        }
+        const previousVolumePercent = relative ? Math.round(before.volume * 100) : undefined;
         try {
-          const requested = message.volumePercent / 100;
+          const targetPercent = absolute ? message.volumePercent
+            : Math.min(100, Math.max(0, previousVolumePercent + message.volumeDeltaPercent));
+          const requested = targetPercent / 100;
           if (Math.abs(video.volume - requested) > 1e-7) video.volume = requested;
           const playing = isVideoPlaying(video), paused = video.paused, muted = video.muted;
           const confirmed = video === getActiveVideo() && binding.source === video.currentSrc && Number.isFinite(video.volume) &&
             Math.abs(video.volume - requested) <= 1e-7 && playing === before.playing && paused === before.paused && muted === before.muted;
           sendResponse({ confirmed, changed: video.volume !== before.volume, volumePercent: Math.round(video.volume * 100),
+            ...(relative ? { previousVolumePercent } : {}),
             playing, paused, muted, reason: confirmed ? (video.volume === before.volume ? 'already-volume' : 'volume-set') : 'volume-unconfirmed' });
         } catch (_error) { sendResponse({ confirmed: false, changed: false, reason: 'volume-unconfirmed' }); }
         return false;

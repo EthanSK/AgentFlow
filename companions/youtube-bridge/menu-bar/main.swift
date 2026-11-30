@@ -367,6 +367,7 @@ private final class MenuBarMediaKeyController {
     message.videoAction = request.action == .status ? nil : request.action.rawValue
     message.issuedAt = request.issuedAt
     message.volumePercent = request.volumePercent
+    message.volumeDeltaPercent = request.volumeDeltaPercent
     message.replyLeaseId = request.replyLeaseId
     message.reason = "hellochat-video-\(request.action.rawValue)"
     message.nativeTimestamp = BridgeNotification.now()
@@ -384,12 +385,18 @@ private final class MenuBarMediaKeyController {
       return
     }
     if message.type == "hellochat-video-status" {
+      // Relay relative volume only through a native host that carried it here. — Claude Opus 5.5
+      var capabilities = message.capabilities
+      if let current = capabilities, current.contains(HelloChatVideoNotification.hostRelativeVolumeCapability),
+         !current.contains(HelloChatVideoNotification.relayRelativeVolumeCapability) {
+        capabilities = current + [HelloChatVideoNotification.relayRelativeVolumeCapability]
+      }
       HelloChatVideoNotification.postReply(
         requestId: requestId,
         action: HelloChatVideoNotification.Action.status.rawValue,
         state: .available,
         protocolVersion: message.protocolVersion,
-        capabilities: message.capabilities,
+        capabilities: capabilities,
       )
       return
     }
@@ -412,6 +419,7 @@ private final class MenuBarMediaKeyController {
       replyLeaseId: message.replyLeaseId, leaseActive: message.leaseActive,
       leaseReleased: message.leaseReleased, leaseExpiresAt: message.leaseExpiresAt,
       resumed: message.resumed, leaseConfirmed: message.leaseConfirmed,
+      previousVolumePercent: message.previousVolumePercent,
     )
   }
 

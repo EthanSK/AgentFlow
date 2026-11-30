@@ -20,6 +20,29 @@ import Foundation
   check(decoded.volumePercent==30 && decoded.confirmed==true && decoded.muted==true,"Exact result fields survive native Codable relay")
   check(HelloChatVideoNotification.isFresh(issuedAt:now-2500,now:now),"Existing inclusive native window")
   check(!HelloChatVideoNotification.isFresh(issuedAt:now-2501,now:now),"No enlarged request lifetime")
-  print("Actual shared YouTube absolute-volume contract: \(checks) checks passed")
+  // Relative volume: one exact integer delta, never combined with an absolute level. — Claude Opus 5.5
+  func relative(_ fields:[String:Any])->HelloChatVideoNotification.Request? {
+   HelloChatVideoNotification.decodeRequest(Notification(name:HelloChatVideoNotification.request,userInfo:["requestId":id,"action":"adjustVolume","issuedAt":now].merging(fields){$1}))
+  }
+  for delta in -100...100 {
+   let request=relative(["volumeDeltaPercent":delta])
+   check(request?.action == .adjustVolume && request?.volumeDeltaPercent==delta && request?.volumePercent==nil,"Integer delta")
+  }
+  for value:Any in [-101,101,10.5,true,"10",NSNull(),Double.nan,Double.infinity,-Double.infinity,Int.max,Int.min] { check(relative(["volumeDeltaPercent":value])==nil,"Invalid delta refused") }
+  check(relative([:])==nil,"Missing delta refused")
+  check(relative(["volumeDeltaPercent":10,"volumePercent":30])==nil,"Absolute and relative together refused")
+  check(relative(["volumeDeltaPercent":10,"issuedAt":true])==nil,"Boolean clock refused")
+  check(decode(30)?.volumeDeltaPercent==nil,"Absolute envelope carries no delta")
+  check(HelloChatVideoNotification.decodeRequest(Notification(name:HelloChatVideoNotification.request,userInfo:["requestId":id,"action":"setVolume","issuedAt":now,"volumePercent":30,"volumeDeltaPercent":10]))?.volumeDeltaPercent==nil,"A stray delta never rides on setVolume")
+  var adjust=BridgeMessage(type:"hellochat-video-command");adjust.requestId=id;adjust.videoAction="adjustVolume";adjust.volumeDeltaPercent = -10
+  let adjusted=try JSONDecoder().decode(BridgeMessage.self,from:JSONEncoder().encode(adjust))
+  check(adjusted.volumeDeltaPercent == -10 && adjusted.volumePercent==nil,"Delta survives native Codable relay")
+  var result=BridgeMessage(type:"hellochat-video-result");result.requestId=id;result.videoAction="adjustVolume";result.previousVolumePercent=40;result.volumePercent=30
+  let relayed=try JSONDecoder().decode(BridgeMessage.self,from:JSONEncoder().encode(result))
+  check(relayed.previousVolumePercent==40 && relayed.volumePercent==30,"Previous level survives native Codable relay")
+  let old=try JSONDecoder().decode(BridgeMessage.self,from:Data(#"{"type":"hellochat-video-result","videoAction":"setVolume","volumePercent":30}"#.utf8))
+  check(old.previousVolumePercent==nil && old.volumeDeltaPercent==nil,"Old payloads decode unchanged")
+  check(HelloChatVideoNotification.hostRelativeVolumeCapability != HelloChatVideoNotification.relayRelativeVolumeCapability,"Host and relay advertise separately")
+  print("Actual shared YouTube absolute/relative volume contract: \(checks) checks passed")
  }
 }

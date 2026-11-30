@@ -114,10 +114,15 @@ function fixture(tabs=[tab(7,{active:true})], options={}) {
   }
   if(m.type==='youtube-volume-discover'){
    discovered++;if(options.afterDiscovery)options.afterDiscovery(t,f);
-   cb(options.discoveryFailure || (t.noVideo?{eligible:false,reason:'no-video'}:{eligible:true,playerToken:uuid(id),playing:t.playing,paused:t.paused,isPiP:t.pip}));return;
+   cb(options.discoveryFailure || (t.noVideo?{eligible:false,reason:'no-video'}:{eligible:true,playerToken:uuid(id),playing:t.playing,paused:t.paused,isPiP:t.pip,
+    ...(t.oldPage?{}:{relativeVolume:true})}));return;
   }
   mutations++;
   assert.equal(m.playerToken,uuid(id));
+  if(m.volumeDeltaPercent!==undefined){
+   const previous=t.level??50,after=Math.min(100,Math.max(0,previous+m.volumeDeltaPercent));
+   cb(options.mutationFailure || {changed:after!==previous,confirmed:true,volumePercent:after,previousVolumePercent:previous,playing:t.playing,paused:t.paused,muted:true,reason:'volume-set'});return;
+  }
   cb(options.mutationFailure || {changed:true,confirmed:true,volumePercent:m.volumePercent,playing:t.playing,paused:t.paused,muted:true,reason:'volume-set'});
  };
  return Object.assign(f,{map,discovered:()=>discovered,mutations:()=>mutations});
@@ -125,7 +130,7 @@ function fixture(tabs=[tab(7,{active:true})], options={}) {
 const writes=f=>f.commands.filter(c=>c.message.type==='set-youtube-volume');
 const f=fixture();
 f.native({type:'hellochat-video-status-request',requestId:uuid(0),issuedAt:Date.now()});
-assert.deepEqual(Array.from(f.nativeReplies.find(m=>m.requestId===uuid(0)).capabilities),['youtubeAbsoluteVolume','replyVideoPauseLeaseV1','explicitPlayShowsTargetV1']);
+assert.deepEqual(Array.from(f.nativeReplies.find(m=>m.requestId===uuid(0)).capabilities),['youtubeAbsoluteVolume','replyVideoPauseLeaseV1','explicitPlayShowsTargetV1','youtubeRelativeVolume']);
 request(f,1,30);request(f,1,30);await idle(f);
 assert.equal(writes(f).length,1);assert.equal(results(f).length,1);assert.equal(results(f)[0].confirmed,true);
 assert.equal(results(f)[0].volumePercent,30);assert.equal(results(f)[0].paused,true);assert.equal(results(f)[0].muted,true);
@@ -186,5 +191,47 @@ const lostDuringDiscovery=fixture([tab(7,{active:true}),tab(8)],{afterDiscovery:
 request(lostDuringDiscovery,114,10);await idle(lostDuringDiscovery);assert.equal(writes(lostDuringDiscovery).length,0,'later manual takeover invalidates the same lease');
 const restored=fixture([tab(7,{active:true}),tab(8)],{stored:{dictationPausedTabId:8,dictationState:{depth:1,startedAt:Date.now(),lastActivityAt:Date.now(),token:7,playbackRelinquished:false,autoPauseSuppressed:false}}});
 request(restored,115,10);await idle(restored);assert.equal(writes(restored)[0].id,8);assert.equal(restored.run('dictationDepth'),1);
+
+// Relative volume shares discovery, selection and the one bound write; only the delta travels. — Claude Opus 5.5
+const adjust=(f,n,delta,issuedAt=Date.now(),extra={})=>f.native({type:'hellochat-video-command',requestId:uuid(n),videoAction:'adjustVolume',volumeDeltaPercent:delta,issuedAt,...extra});
+const rel=fixture([tab(7,{active:true,level:40})]);
+adjust(rel,200,10);adjust(rel,200,10);await idle(rel);
+assert.equal(writes(rel).length,1,'duplicate request id never writes twice');
+assert.equal(writes(rel)[0].message.volumeDeltaPercent,10);assert.equal('volumePercent' in writes(rel)[0].message,false,'only the delta reaches the page');
+assert.equal(writes(rel)[0].options.documentId,'document-7','bound to the discovered document');
+let last=results(rel).at(-1);
+assert.equal(last.videoAction,'adjustVolume');assert.equal(last.confirmed,true);assert.equal(last.previousVolumePercent,40);assert.equal(last.volumePercent,50);
+assert.equal(last.muted,true,'mute is reported, never changed');
+for(const [i,invalid] of [-101,101,1.5,true,'10',null,undefined,NaN,Infinity].entries()){adjust(rel,210+i,invalid);await idle(rel);
+ assert.equal(results(rel).at(-1).reason,'invalid-or-stale-request');assert.equal(results(rel).at(-1).videoAction,'adjustVolume');}
+adjust(rel,220,10,Date.now(),{volumePercent:30});await idle(rel);assert.equal(results(rel).at(-1).reason,'invalid-or-stale-request','absolute and relative together refused');
+adjust(rel,221,10,Date.now()-3000);await idle(rel);assert.equal(results(rel).at(-1).reason,'invalid-or-stale-request');
+assert.equal(writes(rel).length,1,'no invalid or stale relative request writes');
+assert.equal(rel.injections.filter(v=>v.files).length,0,'relative discovery never injects');
+const oldPage=fixture([tab(7,{active:true,oldPage:true})]);adjust(oldPage,230,10);await idle(oldPage);
+assert.equal(writes(oldPage).length,0);assert.equal(results(oldPage).at(-1).reason,'volume-unsupported','an older page script never receives a delta');
+request(oldPage,231,30);await idle(oldPage);assert.equal(writes(oldPage).length,1,'the same older page still takes absolute');
+// The chosen player predates relative support: refuse rather than adjust a runner-up that does support it.
+const mixed=fixture([tab(7,{active:true}),tab(8,{playing:true,paused:false,audible:true,oldPage:true})]);adjust(mixed,232,10);await idle(mixed);
+assert.equal(writes(mixed).length,0);assert.equal(results(mixed).at(-1).reason,'volume-unsupported');
+const relAmbiguous=fixture([tab(7,{playing:true,paused:false,audible:true}),tab(8,{playing:true,paused:false,audible:true})]);
+adjust(relAmbiguous,233,10);await idle(relAmbiguous);assert.equal(writes(relAmbiguous).length,0);assert.equal(results(relAmbiguous).at(-1).reason,'ambiguous-youtube-target');
+const relUnknown=fixture(undefined,{discoveryFailure:{eligible:true,playing:true,paused:false,isPiP:false}});
+adjust(relUnknown,234,10);await idle(relUnknown);assert.equal(writes(relUnknown).length,0);
+assert.equal(results(relUnknown).at(-1).reason,'discovery-unconfirmed','read-only discovery failure is a definite refusal');
+const relLost=fixture(undefined,{missingReceiver:true});adjust(relLost,235,10);await idle(relLost);
+assert.equal(writes(relLost).length,1);assert.equal(results(relLost).at(-1).confirmed,false);
+assert.equal(results(relLost).at(-1).reason !== 'discovery-unconfirmed',true,'after the one-shot write boundary the result stays unknown');
+assert.equal(relLost.injections.filter(v=>v.files).length,0,'no reinjection or retry after an unknown write');
+const relUncertain=fixture([tab(7,{active:true,playing:true,paused:false}),tab(8)],{mutationFailure:{reason:'uncertain'}});
+adjust(relUncertain,236,10);await idle(relUncertain);assert.equal(writes(relUncertain).length,1);assert.equal(results(relUncertain).at(-1).confirmed,false);
+for(const [level,delta,after] of [[95,10,100],[3,-10,0],[100,10,100],[0,-10,0]]){
+ const edge=fixture([tab(7,{active:true,level})]);adjust(edge,240,delta);await idle(edge);
+ assert.equal(results(edge).at(-1).volumePercent,after);assert.equal(results(edge).at(-1).previousVolumePercent,level);
+}
+const relOwned=fixture();relOwned.run('dictationDepth=2;dictationPlaybackRelinquished=false');adjust(relOwned,250,-10);await idle(relOwned);
+assert.equal(relOwned.run('dictationDepth'),2);assert.equal(relOwned.run('dictationPlaybackRelinquished'),false,'relative volume leaves recording ownership untouched');
+const absoluteReply=fixture();request(absoluteReply,260,30);await idle(absoluteReply);
+assert.equal('previousVolumePercent' in results(absoluteReply).at(-1),false,'absolute reply shape unchanged');assert.equal(results(absoluteReply).at(-1).videoAction,'setVolume');
 
 console.log('H Chat absolute YouTube volume production worker/document/selection cases: PASS');

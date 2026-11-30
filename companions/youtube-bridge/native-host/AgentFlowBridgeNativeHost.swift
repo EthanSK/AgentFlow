@@ -153,7 +153,14 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
 
       // H Chat browser-video replies. The menu bar app relays them to H Chat by request id.
       case "hellochat-video-status":
-        postBridgeMessage(message)
+        // This host decodes and forwards volumeDeltaPercent/previousVolumePercent. An older host
+        // never adds the token, so H Chat never sends it a relative change. — Claude Opus 5.5
+        var status = message
+        if var capabilities = status.capabilities, !capabilities.contains(HelloChatVideoNotification.hostRelativeVolumeCapability) {
+          capabilities.append(HelloChatVideoNotification.hostRelativeVolumeCapability)
+          status.capabilities = capabilities
+        }
+        postBridgeMessage(status)
 
       case "hellochat-video-result":
         log("Chrome→app hellochat-video-result action=\(message.videoAction ?? "nil") changed=\(message.changed.map { String($0) } ?? "nil") tab=\(message.tabId.map { String($0) } ?? "nil") reason=\(message.reason ?? "")")
@@ -262,6 +269,10 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
         }
         if message.videoAction == "setVolume" {
           guard let volume = message.volumePercent, (0 ... 100).contains(volume) else { return }
+        }
+        if message.videoAction == HelloChatVideoNotification.Action.adjustVolume.rawValue {
+          guard message.volumePercent == nil, let delta = message.volumeDeltaPercent,
+                HelloChatVideoNotification.relativeVolumeRange.contains(delta) else { return }
         }
         if message.videoAction.flatMap(HelloChatVideoNotification.Action.init(rawValue:))?.isReplyHold == true {
           guard let lease = message.replyLeaseId, UUID(uuidString: lease) != nil,
