@@ -3883,9 +3883,15 @@ struct VoiceInkTests {
         #expect(!body.contains("teardown()"))
         let start = try #require(source.range(of: "    func startRecording(toOutputFile"))
         let active = try #require(source.range(
-            of: "deviceManager.isRecordingActive = true", range: start.upperBound..<source.endIndex
+            of: "deviceManager.beginRecordingInputSelection()", range: start.upperBound..<source.endIndex
         ))
         #expect(source[start.lowerBound..<active.lowerBound].contains("captureRefreshTask?.cancel()"))
+        let manager = try repositorySource("VoiceInk/Services/AudioDeviceManager.swift")
+        let selection = try #require(manager.range(of: "    func beginRecordingInputSelection()"))
+        let next = try #require(manager.range(of: "    func selectInputMode(", range: selection.upperBound..<manager.endIndex))
+        let selectionBody = manager[selection.lowerBound..<next.lowerBound]
+        #expect(selectionBody.contains("isRecordingActive = true"))
+        #expect(!selectionBody.contains("Task.sleep("))
     }
 
     @Test func emptyCaptureFailsLocallyBeforeReportingSuccessfulStart() throws {

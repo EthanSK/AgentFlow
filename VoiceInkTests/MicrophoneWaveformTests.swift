@@ -337,7 +337,7 @@ struct MicrophoneWaveformTests {
 
         // Microphone-off typing never starts the meter, so its waveform stays flat.
         let typingStart = try body(of: "        if initiallyPaused {", in: recorder,
-                                   until: "        let currentDeviceID = deviceManager.getCurrentDevice()")
+                                   until: "        // Bind History metadata")
         #expect(typingStart.contains("return nil"))
         #expect(!typingStart.contains("startAudioMeterTimer()"))
         #expect(typingStart.contains("stopAudioMeter()") && typingStart.contains("resetAudioMeter()"))
@@ -531,6 +531,45 @@ struct MicrophoneWaveformTests {
         recorder.audioMeter = .silent
     }
 
+    @Test @MainActor func pixelExtentResolvesAOnePixelEdgeAtFractionalHUDScale() throws {
+        func image(sound: Bool = false, edge: UInt8 = 38) throws -> NSBitmapImageRep {
+            let pixels: [UInt8] = (0..<24).flatMap { pixel in
+                let x = pixel % 8
+                let level: UInt8 = sound ? (x < 4 ? 255 : (x == 4 ? edge : 0)) : 0
+                return [level, level, level, 255]
+            }
+            let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let image = try #require(CGImage(width: 8, height: 3, bitsPerComponent: 8,
+                bitsPerPixel: 32, bytesPerRow: 32, space: space,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+            return NSBitmapImageRep(cgImage: image)
+        }
+        let quiet = try image()
+        let background = try #require(quiet.colorAt(x: 4, y: 1)?.usingColorSpace(.sRGB))
+        var calibrated: NSBitmapImageRep?
+        // Choose the edge between the observer's two contrast thresholds after
+        // native colour conversion; raw byte gamma is not this geometry test.
+        for byte in UInt8(1)...UInt8(254) {
+            let candidate = try image(sound: true, edge: byte)
+            let color = try #require(candidate.colorAt(x: 4, y: 1)?.usingColorSpace(.sRGB))
+            let difference = abs(color.redComponent - background.redComponent)
+                + abs(color.greenComponent - background.greenComponent)
+                + abs(color.blueComponent - background.blueComponent)
+            if difference > 0.35 && difference < 0.45 { calibrated = candidate; break }
+        }
+        let sound = try #require(calibrated)
+        // The two brightness thresholds differ by exactly one backing pixel. A
+        // stride of two misses the bright edge at x=3 and falsely doubles it.
+        // This is the CI fixture's observation, not waveform or app tuning. — GPT-6.1 Sol
+        let size = CGSize(width: 8, height: 3)
+        let all = changedRegion(quiet, sound, hostSize: size).scaled(by: 1 / 0.85)
+        let bright = changedRegion(quiet, sound, hostSize: size, minimumDifference: 0.5).scaled(by: 1 / 0.85)
+        #expect(abs(all.maxX - bright.maxX - 1 / 0.85) < 1e-9)
+        #expect(abs(all.maxX - bright.maxX) <= 2)
+    }
+
     // MARK: Helpers
 
     /// Uses an optional measured, content-free envelope for the private Mini replay;
@@ -596,14 +635,17 @@ struct MicrophoneWaveformTests {
     }
 
     /// Bounding box, in host points, of pixels that differ between two renders. Each
-    /// render is sampled every other backing pixel. — Claude Opus 5.5
+    /// Sample every backing pixel: a two-pixel stride becomes 2.35 recorder points
+    /// at 0.85 HUD scale on a 1x CI display and cannot resolve a two-point bound.
+    /// Keep the original geometry assertions; improve the observation instead.
+    /// Found and fixed by GPT-6.1 Sol.
     private func changedRegion(_ first: NSBitmapImageRep, _ second: NSBitmapImageRep,
                                hostSize: CGSize, minimumDifference: CGFloat = 0.3) -> PixelRegion {
         var region = PixelRegion()
         let scaleX = CGFloat(first.pixelsWide) / hostSize.width
         let scaleY = CGFloat(first.pixelsHigh) / hostSize.height
-        for y in stride(from: 0, to: min(first.pixelsHigh, second.pixelsHigh), by: 2) {
-            for x in stride(from: 0, to: min(first.pixelsWide, second.pixelsWide), by: 2) {
+        for y in 0..<min(first.pixelsHigh, second.pixelsHigh) {
+            for x in 0..<min(first.pixelsWide, second.pixelsWide) {
                 guard let a = first.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                       let b = second.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 let difference = abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent)

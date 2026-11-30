@@ -163,15 +163,26 @@ struct RecorderInputDeviceTests {
         #expect(host.fittingSize.width == 324)
     }
 
-    @Test @MainActor func nativeInputMenuRendersHeadsetAndLongDeviceNamesAtReadableSize() throws {
+    @Test @MainActor func nativeInputMenuRendersHeadsetAndLongDeviceNamesAtReadableSize() async throws {
         let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] ?? "/tmp/AgentFlow-input-menu.noindex")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (index, name) in ["JLab GO Work Pop", "Scarlett 18i8 USB", "A very long microphone device name with a USB receiver"].enumerated() {
             let device = try #require(RecordingInputDeviceSnapshot(name: name, uid: "fixture-\(index)"))
             let host = NSHostingView(rootView: RecorderMicrophoneInputMenu(selectedDevice: device, devices: [device]) { _ in }
                 .padding(8).background(Color.black))
-            host.frame = NSRect(x: 0, y: 0, width: 160, height: 40)
+            // A native Menu must be mounted in a real AppKit hierarchy before its
+            // label paints on the hosted runner. No user input or audio is sent.
+            // Found and fixed by GPT-6.1 Sol.
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 160, height: 40),
+                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.contentView = host
+            panel.orderFrontRegardless()
+            defer { panel.orderOut(nil); panel.close() }
             host.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+            host.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
             let data = try #require(bitmap.representation(using: .png, properties: [:]))
