@@ -21,6 +21,7 @@ final class VideoMusicResumeRelay {
   private var workerID: String?
   private var statusAttemptedForProcess: String?
   private var ownershipSynchronized = false
+  private var seededBinding: String?
   private struct PendingAF {
     let pid: Int
     let expiresAt: Int
@@ -82,6 +83,7 @@ final class VideoMusicResumeRelay {
       self.workerID = workerID
       ownershipSynchronized = false
       statusAttemptedForProcess = nil
+      seededBinding = nil
     }
     guard var caps = source else { workerSupportsMusic = false; return nil }
     workerSupportsMusic = caps.contains(VideoMusicWire.capability) && caps.contains(VideoMusicWire.hostCapability)
@@ -113,7 +115,19 @@ final class VideoMusicResumeRelay {
         }
       }
     }
+    seedIfEligible()
     return caps
+  }
+
+  // H Chat may have booted while the old bridge lacked this capability. Ask for
+  // one initial observation only after the actual worker/AF binding is usable;
+  // the caller still verifies fresh status, its setting and native permission.
+  private func seedIfEligible() {
+    guard canAdvertise, let workerID, pendingSnapshots.count < 8 else { return }
+    let binding = workerID + ":" + (afStatus?.instance ?? "no-agent-flow")
+    guard seededBinding != binding else { return }
+    seededBinding = binding
+    requestSnapshot(issuedAt: clock(), playID: nil) { _ in }
   }
 
   var canAdvertise: Bool {
@@ -185,16 +199,17 @@ final class VideoMusicResumeRelay {
     emit(result)
   }
 
-  private func requestSnapshot(issuedAt: Int, playID: String,
+  private func requestSnapshot(issuedAt: Int, playID: String?,
                                complete: @escaping (VideoMusicProviderObservation?) -> Void) {
     let id = UUID().uuidString
     let expiresAt = issuedAt + 2_500
     guard pendingSnapshots.count < 8, clock() < expiresAt else { complete(nil); return }
     pendingSnapshots[id] = PendingSnapshot(issuedAt: issuedAt, expiresAt: expiresAt, complete: complete)
-    post(VideoMusicWire.snapshotRequest,
-      ["protocolVersion": 1, "requestId": id, "bridgeInstanceId": instanceID,
-       "bridgePid": Int(getpid()), "issuedAt": issuedAt, "expiresAt": expiresAt,
-       "purpose": "play", "playRequestId": playID])
+    var fields: [String: Any] = ["protocolVersion": 1, "requestId": id, "bridgeInstanceId": instanceID,
+      "bridgePid": Int(getpid()), "issuedAt": issuedAt, "expiresAt": expiresAt,
+      "purpose": playID == nil ? "seed" : "play"]
+    if let playID { fields["playRequestId"] = playID }
+    post(VideoMusicWire.snapshotRequest, fields)
     DispatchQueue.main.asyncAfter(deadline: .now() + Double(max(0, expiresAt - clock())) / 1_000) { [weak self] in
       self?.pendingSnapshots.removeValue(forKey: id)?.complete(nil)
     }
@@ -241,6 +256,7 @@ final class VideoMusicResumeRelay {
       agentFlowPid: pid, eventSequence: sequence, observedAt: time, phase: phase,
       leaseId: lease, spotifyFingerprint: fingerprint, suppressionActive: active)
     emit(message)
+    if phase == "ownershipSnapshot" { seedIfEligible() }
   }
 
   private func requestAgentFlow(action: String, fingerprint: String?, issuedAt: Int,
@@ -288,6 +304,7 @@ final class VideoMusicResumeRelay {
       }
     }
     pending.complete(confirmed.boolValue)
+    seedIfEligible()
   }
 
   private func rememberAgentFlow(pid: Int, instance: String) {

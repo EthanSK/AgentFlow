@@ -12,9 +12,11 @@ import Foundation
     check(!first.contains(VideoMusicWire.capability), "Do not advertise before ownership synchronization")
     check(fixture.status().contains(VideoMusicWire.capability), "Actual worker+host+AF proof enables capability")
     check(fixture.afStatusRequests == 1, "No provider/AF timer or status-loop polling")
+    check(fixture.seedRequests == 1, "Verified new support asks for the missing initial observation")
     fixture.now += 10_000
     check(fixture.status().contains(VideoMusicWire.capability), "Same live process capability remains valid")
     check(fixture.afStatusRequests == 1, "Ordinary status reuses exact process-lifetime support")
+    check(fixture.seedRequests == 1, "Ordinary status never starts a recurring provider reader")
 
     func request(_ value: Any?, action: String = "play", time: Any = 10_000) -> HelloChatVideoNotification.Request? {
       var info: [String: Any] = ["requestId": id, "action": action, "issuedAt": time]
@@ -70,7 +72,7 @@ import Foundation
     }
     let off = MusicRelayFixture(); _ = off.status(); _ = off.status()
     let offID = off.play(enabled: false); off.prepare(offID)
-    check(off.snapshotRequests == 0 && off.afRetireRequests == 0, "Off never reads provider or retires AF ownership")
+    check(off.snapshotRequests == 0 && off.afRetireRequests == 0, "Disabled Play never requests a Play snapshot or retires AF ownership")
     let expired = MusicRelayFixture(); _ = expired.status(); _ = expired.status()
     let old = expired.play(); expired.now += 2_501; expired.prepare(old)
     check(expired.snapshotRequests == 0 && expired.afRetireRequests == 0, "Original expired Play never creates a new window")
@@ -79,6 +81,7 @@ import Foundation
     check(superseded.snapshotRequests == 0, "Newer Play retires the old preparation")
     let unavailable = MusicRelayFixture(); unavailable.supportsAF = false
     check(!unavailable.status().contains(VideoMusicWire.capability), "Older AF process cannot become supported from worker token")
+    check(unavailable.seedRequests == 0, "No seed is sent while actual AF support is unconfirmed")
     let recovered = MusicRelayFixture(); recovered.supportsAF = false
     check(!recovered.status().contains(VideoMusicWire.capability), "Lost initial reply stays unconfirmed")
     _ = recovered.status()
@@ -88,14 +91,21 @@ import Foundation
     check(recovered.afStatusRequests == 2, "A later ordinary status retries the expired request")
     check(recovered.status().contains(VideoMusicWire.capability), "Recovered exact process support is advertised")
     check(recovered.afStatusRequests == 2, "Successful recovery resumes process-lifetime caching")
+    check(recovered.seedRequests == 1, "A recovered binding seeds only after support is confirmed")
     let incomplete = MusicRelayFixture()
     check(!incomplete.relay.capabilities([VideoMusicWire.capability], issuedAt: incomplete.now, workerID: id)!.contains(VideoMusicWire.capability),
       "Older native host cannot advertise end-to-end support")
     let replaced = MusicRelayFixture(); _ = replaced.status(); _ = replaced.status()
     replaced.launch = Date(timeIntervalSince1970: 2)
     check(!replaced.relay.canAdvertise, "Reused PID with a different launch is a different AF owner")
+    let beforeEnd = replaced.sent.count
     replaced.afRunning = false; _ = replaced.status()
-    check(replaced.sent.last?.spotifySuppression?.phase == "ownerEnded", "Process end invalidates old recording evidence")
+    check(replaced.sent.dropFirst(beforeEnd).first?.spotifySuppression?.phase == "ownerEnded",
+      "Process end invalidates old recording evidence before any fresh seed")
+    let reconnected = MusicRelayFixture(); _ = reconnected.status(); _ = reconnected.status()
+    _ = reconnected.relay.capabilities([VideoMusicWire.capability, VideoMusicWire.hostCapability],
+      issuedAt: reconnected.now, workerID: UUID().uuidString)
+    check(reconnected.seedRequests == 2, "A genuinely new worker binding gets its own initial observation")
     print("Actual video/music native contract and relay: \(checks) checks passed")
   }
 }
@@ -106,7 +116,7 @@ private final class MusicRelayFixture {
   var afRunning = true
   var supportsAF = true
   var mismatch: String?
-  var afStatusRequests = 0, afRetireRequests = 0, snapshotRequests = 0
+  var afStatusRequests = 0, afRetireRequests = 0, snapshotRequests = 0, seedRequests = 0
   var sent: [BridgeMessage] = []
   private var issueTimes: [String: Int] = [:]
   private let observer = UUID().uuidString
@@ -150,7 +160,7 @@ private final class MusicRelayFixture {
       reply["spotifySuppressionActive"] = false; reply["confirmed"] = status || mismatch != "unconfirmedAF"
       relay.agentFlowReply(reply)
     } else if name == VideoMusicWire.snapshotRequest {
-      snapshotRequests += 1
+      if info["purpose"] as? String == "seed" { seedRequests += 1 } else { snapshotRequests += 1 }
       var reply: [AnyHashable: Any] = ["protocolVersion": 1, "bridgeInstanceId": relay.instanceID,
         "requestId": info["requestId"]!, "observerInstanceId": observer, "observerPid": 30,
         "observationSequence": 0, "observedAt": now, "state": "playing", "spotifyFingerprint": fingerprint]
