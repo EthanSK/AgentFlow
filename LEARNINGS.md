@@ -1,5 +1,16 @@
 # Learnings
 
+---
+**Date:** 2026-11-30T22:25:14Z
+**Trigger:** Ethan requested auto-reconnect in Codex chat 01a22e62-e89e-71f1-b7a6-f552b1abf66b on 2026-11-30.
+**Symptom:** A pane-click listener can report enabled while its callback stream is silent; Ethan requested automatic reconnection after the manual reconnect.
+**Root cause:** The health timer checked enabled state and control/worker liveness but not native port validity or physical clicks missing from the callback stream. This gap was reproduced with fake Quartz; the exact trigger of the live 30 November report remains unknown.
+**Fix:** Commit da1520a7 checks native port validity and compares hardware left-click counts with received callbacks on the existing five-second timer. A second tick confirms a silent stall before reusing the existing reconnect path. Failed enables close their retained tap so the existing retry backoff applies. Re-enable and replacement reset evidence; no idle restart, replayed click, extra worker, AX read or focus write is introduced.
+**Commit:** da1520a7
+**Guard:** 216 named helper tests passed on the Mac Mini through The Fleet, including silent-stall, delayed-callback, idle, counter-reset, port-invalidity, replacement and re-enable cases. Native listen-only start/close passed locally; the reviewed five-file helper update was installed with rollback, a fresh ready/Accessibility-enabled status and one worker/watchdog. Physical future-failure recovery remains unverified.
+---
+
+
 ## 2026-11-30 — Preserve each video's prior music choice without another Spotify owner
 
 Keep the co-play choice on the exact browser document/player/source. A same-track music change while that video is paused updates fresh evidence and invalidates an in-flight command, but does not rewrite what played together before the video pause. While the video is playing, observed music can establish its new choice. Process/track replacement, observer gaps, replaced documents and unknown evidence remain conservative invalidations. “Allow” leaves current music alone; it never restarts an old track.
