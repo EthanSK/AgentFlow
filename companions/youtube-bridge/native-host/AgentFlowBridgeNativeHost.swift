@@ -160,11 +160,25 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
           capabilities.append(HelloChatVideoNotification.hostRelativeVolumeCapability)
           status.capabilities = capabilities
         }
+        if var capabilities = status.capabilities, capabilities.contains(VideoMusicWire.capability),
+           !capabilities.contains(VideoMusicWire.hostCapability) {
+          capabilities.append(VideoMusicWire.hostCapability)
+          status.capabilities = capabilities
+        }
         postBridgeMessage(status)
+
+      case "video-music-prepare":
+        postBridgeMessage(message)
 
       case "hellochat-video-result":
         log("Chrome→app hellochat-video-result action=\(message.videoAction ?? "nil") changed=\(message.changed.map { String($0) } ?? "nil") tab=\(message.tabId.map { String($0) } ?? "nil") reason=\(message.reason ?? "")")
-        postBridgeMessage(message)
+        var result = message
+        if var capabilities = result.capabilities, capabilities.contains(VideoMusicWire.capability),
+           !capabilities.contains(VideoMusicWire.hostCapability) {
+          capabilities.append(VideoMusicWire.hostCapability)
+          result.capabilities = capabilities
+        }
+        postBridgeMessage(result)
 
       // Persistent log funnel for the Chrome extension (background.js + content-script.js). The
       // extension's own console.* logs are ephemeral (they vanish when the MV3 service worker sleeps
@@ -192,6 +206,9 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
     }
 
     switch message.type {
+      case "video-music-prepared", "video-music-provider-observation", "video-music-recording-evidence":
+        sendNativeMessage(message)
+
       case "host-status":
         lastForwardedStatusAt = Date()
         sendNativeMessage(message)

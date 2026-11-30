@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "protocolVersion": 1,
+  "capability": "spotifyRecordingRestoreV1",
+  "notifications": {
+    "request": "com.ethansk.agentflow.spotifySuppression.request.v1",
+    "reply": "com.ethansk.agentflow.spotifySuppression.reply.v1",
+    "event": "com.ethansk.agentflow.spotifySuppression.event.v1"
+  },
+  "actions": ["status", "supersedeRestore"],
+  "producerPhases": ["ownershipSnapshot", "willPause", "paused", "indeterminate", "notPaused", "retiring", "retired", "willResume", "resumed"],
+  "transport": "DistributedNotificationCenter property-list userInfo; no transcript or raw track identifiers",
+  "request": ["protocolVersion", "requestId", "bridgeInstanceId", "bridgePid", "action", "issuedAt", "expiresAt"],
+  "supersedeRequestExtra": ["spotifyFingerprint"],
+  "reply": ["protocolVersion", "requestId", "bridgeInstanceId", "action", "confirmed", "agentFlowInstanceId", "agentFlowPid", "capability", "eventSequence", "spotifySuppressionActive"],
+  "event": ["protocolVersion", "agentFlowInstanceId", "agentFlowPid", "capability", "eventSequence", "phase", "observedAt", "spotifySuppressionActive"],
+  "optionalEventFields": ["leaseId", "spotifyFingerprint"],
+  "rules": [
+    "Status and startup ownership snapshots never initialize a media controller or read a player.",
+    "Reuse the already-required pre-Pause observation; never add a recording-start read or wait.",
+    "Supersede only the named source's old restoration permission; no Spotify command is issued here.",
+    "Join in-flight acquisition/resume within the original Play issue time plus 2500 milliseconds; no deadline extension or replay.",
+    "Newer captures, unknown lifetime facts, generic MediaRemote identity and unconfirmed settlement refuse a known policy.",
+    "A retired restoration is distinct from proof Spotify changed state; H Chat owns the sole fresh directional Pause."
+  ]
+}

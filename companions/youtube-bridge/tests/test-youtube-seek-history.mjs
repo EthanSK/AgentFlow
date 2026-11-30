@@ -131,8 +131,8 @@ test('reinjection preserves only weakly keyed state and reloads the controller c
 });
 test('manifest, reconnect injection and packaging all include the history module first', () => {
   const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-  assert.deepEqual(JSON.parse(read('../extension/manifest.json')).content_scripts[0].js, ['seek-history.js', 'content-script.js']);
-  assert.match(read('../extension/background.js'), /files: \['seek-history\.js', 'content-script\.js'\]/);
+  assert.deepEqual(JSON.parse(read('../extension/manifest.json')).content_scripts[0].js, ['video-music-context.js', 'seek-history.js', 'content-script.js']);
+  assert.match(read('../extension/background.js'), /files: \['video-music-context\.js', 'seek-history\.js', 'content-script\.js'\]/);
   assert.match(read('../scripts/package-extension.sh'), /seek-history\.js content-script\.js/);
   assert.match(read('../extension/content-script.js'), /seekHistory\?\.refresh\(video, currentVideoId\(\)\)/);
 });

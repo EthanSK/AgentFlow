@@ -33,6 +33,12 @@ jobs:
           swift -e 'import AppKit; print("RecorderFadeDiagnostic systemReduceMotion=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")'
       - name: Prepare pinned speech dependency
         run: make check whisper
+      - name: Verify portable video and music contracts
+        run: |
+          python3 scripts/generate-video-music-protocol.py --check
+          python3 scripts/vendor-youtube-bridge.py --check
+          python3 scripts/test-vendor-youtube-bridge.py
+          bash companions/youtube-bridge/scripts/test.sh
       - name: Fetch verified Sparkle tools
         run: |
           curl --fail --location https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz -o "$RUNNER_TEMP/Sparkle.tar.xz"

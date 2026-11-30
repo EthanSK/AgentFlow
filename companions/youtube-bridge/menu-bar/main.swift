@@ -37,6 +37,12 @@ private final class MenuBarMediaKeyController {
   private let mediaKeyTapRetryInterval: TimeInterval = 5
   private var isVoiceInkRecordingActive = false
   private var lastRenderedMenuState: [String]?
+  private lazy var musicResumeRelay = VideoMusicResumeRelay { [weak self] value in
+    guard let self, self.isBridgeConnected else { return }
+    var message = value
+    message.bridgeId = self.connectedBridgeId
+    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+  }
 
   // FIX 3 (2026-07-09) — don't DROP a recording start/stop edge that lands while the Chrome bridge is
   // down. The old code just logged a "bridge-down" no-op and lost the edge forever, so a pause/resume
@@ -75,6 +81,7 @@ private final class MenuBarMediaKeyController {
     observeVoiceInkRecording()
     observeAgenticMouseYouTubeCommands()
     observeHelloChatVideoRequests()
+    musicResumeRelay.start()
     if isHardwareMediaKeyRoutingEnabled {
       observeAppActivation()
     }
@@ -363,12 +370,16 @@ private final class MenuBarMediaKeyController {
       type: request.action == .status ? "hellochat-video-status-request" : "hellochat-video-command"
     )
     message.bridgeId = connectedBridgeId
+    message.bridgeInstanceId = musicResumeRelay.instanceID
+    message.bridgePid = Int(getpid())
     message.requestId = request.requestId
     message.videoAction = request.action == .status ? nil : request.action.rawValue
     message.issuedAt = request.issuedAt
     message.volumePercent = request.volumePercent
     message.volumeDeltaPercent = request.volumeDeltaPercent
     message.replyLeaseId = request.replyLeaseId
+    musicResumeRelay.record(request)
+    if request.action == .play { message.preserveMusicState = request.preserveMusicState && musicResumeRelay.canAdvertise }
     message.reason = "hellochat-video-\(request.action.rawValue)"
     message.nativeTimestamp = BridgeNotification.now()
     BridgeNotification.post(message, name: BridgeNotification.appToBridge)
@@ -391,12 +402,16 @@ private final class MenuBarMediaKeyController {
          !current.contains(HelloChatVideoNotification.relayRelativeVolumeCapability) {
         capabilities = current + [HelloChatVideoNotification.relayRelativeVolumeCapability]
       }
+      capabilities = musicResumeRelay.capabilities(capabilities, issuedAt: message.issuedAt ?? BridgeNotification.now(), workerID: message.bridgeId)
+      let musicSupported = capabilities?.contains(VideoMusicWire.capability) == true
       HelloChatVideoNotification.postReply(
         requestId: requestId,
         action: HelloChatVideoNotification.Action.status.rawValue,
         state: .available,
         protocolVersion: message.protocolVersion,
         capabilities: capabilities,
+        bridgeInstanceId: musicSupported ? musicResumeRelay.instanceID : nil,
+        bridgePid: musicSupported ? Int(getpid()) : nil,
       )
       return
     }
@@ -407,6 +422,13 @@ private final class MenuBarMediaKeyController {
       return
     }
     log("Chrome→app hellochat-video-result action=\(action.rawValue) changed=\(message.changed.map { String($0) } ?? "nil") tab=\(message.tabId.map { String($0) } ?? "nil") reason=\(message.reason ?? "")")
+    let musicSupported = musicResumeRelay.canAdvertise &&
+      message.capabilities?.contains(VideoMusicWire.capability) == true &&
+      message.capabilities?.contains(VideoMusicWire.hostCapability) == true
+    let musicContext = musicSupported ? musicResumeRelay.context(from: message) : nil
+    var capabilities = message.capabilities ?? []
+    capabilities.removeAll { $0 == VideoMusicWire.capability || $0 == VideoMusicWire.hostCapability }
+    if musicSupported { capabilities.append(VideoMusicWire.capability) }
     HelloChatVideoNotification.postReply(
       requestId: requestId,
       action: action.rawValue,
@@ -414,12 +436,16 @@ private final class MenuBarMediaKeyController {
       changed: action.isReplyHold ? nil : message.changed == true,
       reason: message.reason,
       protocolVersion: message.protocolVersion,
+      capabilities: capabilities.isEmpty ? nil : capabilities,
       volumePercent: message.volumePercent,
       playing: message.playing, paused: message.paused, muted: message.muted, confirmed: message.confirmed,
       replyLeaseId: message.replyLeaseId, leaseActive: message.leaseActive,
       leaseReleased: message.leaseReleased, leaseExpiresAt: message.leaseExpiresAt,
       resumed: message.resumed, leaseConfirmed: message.leaseConfirmed,
       previousVolumePercent: message.previousVolumePercent,
+      bridgeInstanceId: musicSupported ? musicResumeRelay.instanceID : nil,
+      bridgePid: musicSupported ? Int(getpid()) : nil,
+      musicResumeContext: musicContext,
     )
   }
 
@@ -799,6 +825,10 @@ private final class MenuBarMediaKeyController {
       case "youtube-tab-closed":
         recordBridge(message)
         handleYouTubeTabClosed(message)
+
+      case "video-music-prepare":
+        recordBridge(message)
+        musicResumeRelay.prepare(message)
 
       case "hellochat-video-status", "hellochat-video-result":
         recordBridge(message)

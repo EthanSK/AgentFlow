@@ -29,7 +29,7 @@ import Foundation
 }
 `);
   const binary = path.join(work, 'check');
-  const built = spawnSync('swiftc', [path.join(work, 'Shared.swift'), path.join(work, 'Main.swift'), '-o', binary], { encoding: 'utf8' });
+  const built = spawnSync('swiftc', [path.join(root, 'shared/GeneratedVideoMusicProtocol.swift'), path.join(work, 'Shared.swift'), path.join(work, 'Main.swift'), '-o', binary], { encoding: 'utf8' });
   assert.equal(built.status, 0, built.stderr);
   const log = path.join(work, 'test.log');
   const old = '2020-01-01T00:00:00.000Z [test] old\n';

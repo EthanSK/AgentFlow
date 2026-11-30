@@ -4236,6 +4236,48 @@ struct VoiceInkTests {
         #expect(!playbackSource.contains("NX_KEYTYPE_PLAY"))
     }
 
+    @Test @MainActor func prePauseEvidenceReusesTheRequiredPlayerRead() async {
+        let source = scriptableMediaSource(pid: 101)
+        let target = scriptableMediaTarget(pid: 101)
+        let transport = ScriptableMediaTransportFake(
+            observations: [.playing(source), .paused(source)],
+            dispatches: [.crossedIrreversibleBoundary]
+        )
+        let controller = PIDAddressedScriptableMediaController(transport: transport,
+            targetResolver: { _ in target })
+        var evidence: [ScriptableMediaSource] = []
+        let result = await controller.pauseIfPlaying(.spotify,
+            deadline: .now.advanced(by: .seconds(2)), cancellation: MediaCommandCancellation(),
+            beforePause: { evidence.append($0) })
+        let snapshot = await transport.snapshot()
+        #expect(result == .paused(source))
+        #expect(evidence == [source])
+        #expect(snapshot.observations == 2)
+        #expect(snapshot.crossedCommands == 1)
+    }
+
+    @Test @MainActor func prePauseEvidenceTracksAChangedCandidateWithoutAnotherRead() async {
+        let original = scriptableMediaSource(pid: 101)
+        let replacement = ScriptableMediaSource(app: .spotify, processIdentifier: 101,
+            trackIdentifier: "spotify:track:syntheticReplacement")
+        let target = scriptableMediaTarget(pid: 101)
+        let transport = ScriptableMediaTransportFake(
+            observations: [.playing(original), .playing(replacement), .paused(replacement)],
+            dispatches: [.notSent(.sourceChangedBeforeDispatch), .crossedIrreversibleBoundary]
+        )
+        let controller = PIDAddressedScriptableMediaController(transport: transport,
+            targetResolver: { _ in target })
+        var evidence: [ScriptableMediaSource] = []
+        let result = await controller.pauseIfPlaying(.spotify,
+            deadline: .now.advanced(by: .seconds(2)), cancellation: MediaCommandCancellation(),
+            beforePause: { evidence.append($0) })
+        let snapshot = await transport.snapshot()
+        #expect(result == .paused(replacement))
+        #expect(evidence == [original, replacement])
+        #expect(snapshot.observations == 3)
+        #expect(snapshot.crossedCommands == 1)
+    }
+
     @Test @MainActor func sourceChangeBeforePauseGetsOneFreshDecision() async {
         let source = ScriptableMediaSource(
             app: .spotify,

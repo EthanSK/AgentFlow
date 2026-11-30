@@ -58,6 +58,7 @@ try {
 
   const binary = path.join(work, 'host');
   const build = spawnSync('swiftc', [
+    path.join(sourceRoot, 'shared/GeneratedVideoMusicProtocol.swift'),
     path.join(work, 'Shared.swift'), path.join(work, 'Host.swift'), '-o', binary,
     '-framework', 'AppKit', '-framework', 'ApplicationServices',
   ], { encoding: 'utf8', timeout: 300_000 });

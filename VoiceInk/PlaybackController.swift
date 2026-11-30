@@ -1,3 +1,4 @@
+// Owns recording-scoped media pause/restore without playback toggles. — GPT-6.1 Sol
 import AppKit
 import Combine
 import Foundation
@@ -58,6 +59,8 @@ struct RecordingMediaPauseOwnership<Source: Equatable> {
     var activePauseLeaseCount: Int {
         requestingLeaseIDs.count
     }
+
+    func contains(_ leaseID: UUID) -> Bool { requestingLeaseIDs.contains(leaseID) }
 
     mutating func beginRecording(
         scope: RecordingMediaPauseScope,
@@ -257,7 +260,14 @@ enum RecordingMediaPausePolicy {
 // its lease with `.preserveCurrentPlayback`, issuing neither play nor pause.
 @MainActor
 final class PlaybackController: ObservableObject {
-    static let shared = PlaybackController()
+    static let shared: PlaybackController = {
+        let controller = PlaybackController()
+        // Only the actual recorder owner can answer restore-retirement requests.
+        // An incidental settings/test controller must not replace that binding.
+        // Found and fixed by GPT-6.1 Sol during implementation.
+        RecordingSpotifyMusicContextBridge.shared.controller = controller
+        return controller
+    }()
 
     private let logger = Logger(
         subsystem: "com.prakashjoshipax.voiceink",
@@ -328,6 +338,7 @@ final class PlaybackController: ObservableObject {
     private struct PendingResumeOperation {
         let id: UUID
         let task: Task<Void, Never>
+        let source: PausedSource
     }
 
     /// Remains published until the operation has fully returned, even after it is
@@ -351,6 +362,16 @@ final class PlaybackController: ObservableObject {
     /// Without this tail, two successors released by the same Play barrier could
     /// both observe `pausedSource == nil` and send duplicate Pause commands.
     private var pendingPauseOperation: PendingPauseOperation?
+    private struct SpotifyLeaseContext {
+        let beganAt: Int
+        var suppressedRestoreFingerprint: String?
+    }
+    private var spotifyLeaseContexts: [UUID: SpotifyLeaseContext] = [:]
+    private var pauseLeaseInFlight: UUID?
+    private var captureSequence: UInt64 = 0
+    private var lastCaptureBeganAt = 0
+    private let spotifyFingerprintProvider: (ScriptableMediaSource) -> String?
+    private let musicEvidenceSink: ((String, UUID?, String?) -> Void)?
 
     /// Global override: pause active media for every output route.
     @Published var isPauseMediaEnabled: Bool {
@@ -392,7 +413,9 @@ final class PlaybackController: ObservableObject {
         },
         initialPauseMediaEnabled: Bool? = nil,
         initialBuiltInSpeakerPauseEnabled: Bool? = nil,
-        persistsSettings: Bool = true
+        persistsSettings: Bool = true,
+        spotifyFingerprintProvider: ((ScriptableMediaSource) -> String?)? = nil,
+        musicEvidenceSink: ((String, UUID?, String?) -> Void)? = nil
     ) {
         mediaController = MediaRemoteAdapter.MediaController()
         // Resolve the MainActor-isolated singleton inside the MainActor-isolated
@@ -402,6 +425,10 @@ final class PlaybackController: ObservableObject {
         self.outputSnapshotProvider = outputSnapshotProvider
         self.audioResumptionDelayProvider = audioResumptionDelayProvider
         self.persistsSettings = persistsSettings
+        self.spotifyFingerprintProvider = spotifyFingerprintProvider ?? { SpotifySourceIdentity.current(for: $0) }
+        self.musicEvidenceSink = musicEvidenceSink ?? (persistsSettings ? { phase, lease, fingerprint in
+            RecordingSpotifyMusicContextBridge.shared.publish(phase: phase, leaseID: lease, fingerprint: fingerprint)
+        } : nil)
         isPauseMediaEnabled = initialPauseMediaEnabled ?? UserDefaults.standard.bool(
             forKey: "isPauseMediaEnabled"
         )
@@ -422,6 +449,12 @@ final class PlaybackController: ObservableObject {
             outputSnapshot: outputSnapshot
         )
         let lease = RecordingMediaPauseLease(id: UUID(), scope: scope)
+        captureSequence &+= 1
+        lastCaptureBeganAt = RecordingSpotifyMusicContextBridge.now()
+        if lease.requestsPause {
+            spotifyLeaseContexts[lease.id] = SpotifyLeaseContext(
+                beganAt: RecordingSpotifyMusicContextBridge.now())
+        }
 
         var waitsForPredecessorResume = false
         if lease.requestsPause, let predecessor = pendingResumeOperation {
@@ -521,19 +554,37 @@ final class PlaybackController: ObservableObject {
               !Task.isCancelled,
               ownedPausedMedia.canAttemptPause(for: lease) else { return }
 
+        pauseLeaseInFlight = lease.id
+        defer {
+            pauseLeaseInFlight = nil
+            if !ownedPausedMedia.contains(lease.id) { spotifyLeaseContexts.removeValue(forKey: lease.id) }
+        }
         guard let acquisition = await pauseActiveSourceIfPlaying(
-            scope: lease.scope
+            scope: lease.scope, leaseID: lease.id
         ) else {
             logger.info("No active media detected on record start; nothing paused")
             return
         }
 
+        if case .appleScript(let source) = acquisition.source, source.app == .spotify,
+           let fingerprint = spotifyFingerprintProvider(source),
+           spotifyLeaseContexts[lease.id]?.suppressedRestoreFingerprint == fingerprint {
+            // Explicit Play video superseded this OLD recording's restore while
+            // its Pause was in flight. Keep the actual pause, but never attach a
+            // later Play obligation or issue a compensating transport command.
+            musicEvidenceSink?("retired", lease.id, fingerprint)
+            return
+        }
         guard ownedPausedMedia.recordPausedSource(acquisition.source, for: lease) else {
             // The lease is revalidated after every bounded async transport. If it
             // stopped owning the episode while that command was in flight, fail
             // closed rather than guessing with another playback command.
             logger.error("Paused media source could not be attached to its recording lease")
             return
+        }
+        if case .appleScript(let source) = acquisition.source, source.app == .spotify {
+            musicEvidenceSink?(acquisition.needsExactRevalidation ? "indeterminate" : "paused",
+                               lease.id, spotifyFingerprintProvider(source))
         }
         if acquisition.needsExactRevalidation,
            case .appleScript(let source) = acquisition.source {
@@ -551,6 +602,9 @@ final class PlaybackController: ObservableObject {
         _ lease: RecordingMediaPauseLease?,
         playbackDisposition: RecordingStopPlaybackDisposition
     ) {
+        defer {
+            if let lease, pauseLeaseInFlight != lease.id { spotifyLeaseContexts.removeValue(forKey: lease.id) }
+        }
         let decision = ownedPausedMedia.finishRecording(
             lease,
             preserveCurrentPlayback: playbackDisposition == .preserveCurrentPlayback
@@ -572,10 +626,89 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    var hasSpotifyMusicSuppression: Bool {
+        if case .appleScript(let source) = ownedPausedMedia.pausedSource, source.app == .spotify { return true }
+        if case .mediaRemote(let source) = ownedPausedMedia.pausedSource,
+           source.bundleId == ScriptableMediaApp.spotify.bundleId { return true }
+        if indeterminateScriptableSource?.app == .spotify || pendingPauseOperation != nil { return true }
+        if let pending = pendingResumeOperation, case .appleScript(let source) = pending.source,
+           source.app == .spotify { return true }
+        return false
+    }
+
+    /// Ethan's previous-music-state policy must not be undone by an old recording
+    /// that resumes Spotify after explicit Play video. Retire only this fingerprint,
+    /// join already admitted work, and refuse a newer capture or an expired request.
+    /// This performs no Spotify read or command and never initializes another reader.
+    func supersedeSpotifyRestore(fingerprint: String, issuedAt: Int, expiresAt: Int) async -> Bool {
+        let now = RecordingSpotifyMusicContextBridge.now()
+        guard RecordingSpotifyMusicContextBridge.isFingerprint(fingerprint),
+              issuedAt <= now + 1_000, expiresAt > now, expiresAt > issuedAt,
+              expiresAt - issuedAt <= 2_500, lastCaptureBeganAt < issuedAt,
+              !spotifyLeaseContexts.values.contains(where: { $0.beganAt >= issuedAt }) else { return false }
+        // Global MediaRemote ownership has no exact Spotify track fingerprint.
+        // Never retire that source on a guessed identity.
+        if case .mediaRemote(let source) = ownedPausedMedia.pausedSource,
+           source.bundleId == ScriptableMediaApp.spotify.bundleId { return false }
+        let sequence = captureSequence
+        if case .appleScript(let source) = ownedPausedMedia.pausedSource, source.app == .spotify {
+            guard let current = spotifyFingerprintProvider(source) else { return false }
+            if current == fingerprint {
+                _ = ownedPausedMedia.clearPausedSource(ifEqual: .appleScript(source))
+                indeterminateScriptableSource = nil
+                musicEvidenceSink?("retired", nil, fingerprint)
+            }
+        }
+        for id in Array(spotifyLeaseContexts.keys) {
+            spotifyLeaseContexts[id]?.suppressedRestoreFingerprint = fingerprint
+        }
+        // This retires restoration permission, never claims a player changed state.
+        musicEvidenceSink?("retiring", nil, fingerprint)
+        // Cancel before joining: an admitted Play cannot be recalled, but the
+        // caller gets no known policy until it has actually returned. A timeout
+        // stays unconfirmed; it never starts a second Spotify command.
+        let resume: Task<Void, Never>?
+        if let pending = pendingResumeOperation,
+           case .appleScript(let source) = pending.source, source.app == .spotify,
+           spotifyFingerprintProvider(source) == fingerprint {
+            resume = pending.task
+            pending.task.cancel()
+        } else { resume = nil }
+        let pause = pendingPauseOperation?.task
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(expiresAt - now))
+        if let resume, !(await awaitSettlement(of: resume, deadline: deadline)) { return false }
+        if let pause, !(await awaitSettlement(of: pause, deadline: deadline)) { return false }
+        guard sequence == captureSequence, RecordingSpotifyMusicContextBridge.now() < expiresAt else { return false }
+        if case .appleScript(let source) = ownedPausedMedia.pausedSource, source.app == .spotify {
+            guard let current = spotifyFingerprintProvider(source), current != fingerprint else { return false }
+        }
+        return true
+    }
+
+    private func awaitSettlement(of task: Task<Void, Never>, deadline: ContinuousClock.Instant) async -> Bool {
+        guard ContinuousClock.now < deadline else { return false }
+        return await withCheckedContinuation { continuation in
+            var finished = false
+            let timeout = Task { @MainActor in
+                try? await Task.sleep(until: deadline, clock: .continuous)
+                guard !Task.isCancelled, !finished else { return }
+                finished = true
+                continuation.resume(returning: false)
+            }
+            Task { @MainActor in
+                await task.value
+                guard !finished else { return }
+                finished = true
+                timeout.cancel()
+                continuation.resume(returning: true)
+            }
+        }
+    }
+
     // MARK: - Explicit transport operations
 
     private func pauseActiveSourceIfPlaying(
-        scope: RecordingMediaPauseScope
+        scope: RecordingMediaPauseScope, leaseID: UUID
     ) async -> PausedSourceAcquisition? {
         let nowPlayingBundle = lastKnownTrackInfo?.payload.bundleIdentifier
         let listenerSaysPlaying = isMediaPlaying &&
@@ -590,9 +723,15 @@ final class PlaybackController: ObservableObject {
             for: scope,
             nowPlayingBundle: nowPlayingBundle
         ) where scriptableMediaControl.isRunning(app) {
+            var observedFingerprint: String?
             switch await scriptableMediaControl.pauseIfPlaying(
                 app,
-                deadline: startupDeadline
+                deadline: startupDeadline,
+                beforePause: { [weak self] source in
+                    guard let self, source.app == .spotify else { return }
+                    observedFingerprint = self.spotifyFingerprintProvider(source)
+                    self.musicEvidenceSink?("willPause", leaseID, observedFingerprint)
+                }
             ) {
             case .paused(let source):
                 logger.info("Paused \(app.rawValue, privacy: .public) with verified exact state")
@@ -607,6 +746,9 @@ final class PlaybackController: ObservableObject {
                     needsExactRevalidation: true
                 )
             case .notPlaying:
+                if app == .spotify, observedFingerprint != nil {
+                    musicEvidenceSink?("notPaused", leaseID, observedFingerprint)
+                }
                 continue
             }
         }
@@ -673,7 +815,8 @@ final class PlaybackController: ObservableObject {
         }
         pendingResumeOperation = PendingResumeOperation(
             id: operationID,
-            task: task
+            task: task,
+            source: request.source
         )
     }
 
@@ -692,6 +835,9 @@ final class PlaybackController: ObservableObject {
         let resolvedOwnership: Bool
         switch request.source {
         case .appleScript(let source):
+            if source.app == .spotify {
+                musicEvidenceSink?("willResume", nil, spotifyFingerprintProvider(source))
+            }
             switch await scriptableMediaControl.playIfPaused(source) {
             case .played:
                 indeterminateScriptableSource = nil
@@ -699,6 +845,9 @@ final class PlaybackController: ObservableObject {
                 logger.info(
                     "Resumed \(source.app.rawValue, privacy: .public) with verified PID/track state"
                 )
+                if source.app == .spotify {
+                    musicEvidenceSink?("resumed", nil, spotifyFingerprintProvider(source))
+                }
             case .noLongerPaused:
                 // The exact process, track, or playback state changed after the
                 // pause. Respect that newer state and never Play by app name alone.

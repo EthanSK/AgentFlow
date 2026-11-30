@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Agent Flow Extension",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -30,6 +30,7 @@
         "*://*.youtube.com/*"
       ],
       "js": [
+        "video-music-context.js",
         "seek-history.js",
         "content-script.js"
       ],
@@ -54,6 +55,7 @@
         "https://*/*"
       ],
       "js": [
+        "video-music-context.js",
         "generic-video.js"
       ],
       "all_frames": true,

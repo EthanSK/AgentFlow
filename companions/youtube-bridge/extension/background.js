@@ -2,7 +2,12 @@
 // Routes recording and spoken video commands; only explicit H Chat Play reveals its chosen tab.
 // Automatic playback and other commands never focus Chrome. — GPT-6.1 Sol
 
-importScripts('tab-history.js', 'website-opener.js', 'generic-video-router.js');
+importScripts('video-music-protocol.js', 'tab-history.js', 'website-opener.js', 'generic-video-router.js', 'video-music-history.js');
+
+const videoMusicHistory = typeof createVideoMusicHistory === 'function' ? createVideoMusicHistory() : null;
+const pendingVideoMusicPreparations = new Map();
+// Reset tokens do not identify each Start; this arrival counter only invalidates issued metadata.
+let videoMusicRecordingEpoch = 0;
 
 const nativeHostName = 'com.ethan.youtube_spotify_media_key';
 // IPC names stay stable for the installed native helper, but the browser owns ordinary HTTP(S)
@@ -799,6 +804,7 @@ const handleManualPlaybackControl = (tabId, action, contentTimestamp) => {
     return;
   }
 
+  videoMusicHistory?.manualVideo(tabId, action);
   void enqueueDictationOp(`manual-${action}`, async () => {
     await hydrateFromStorage(); // The MV3 worker may have slept since a dictation started — restore it.
 
@@ -868,9 +874,11 @@ const rememberHelloChatVideoRequest = (requestId) => {
  * @param {string} reason
  * @param {number | null} tabId
  */
-const postHelloChatVideoResult = (requestId, videoAction, changed, reason, tabId = null) => {
+const postHelloChatVideoResult = (requestId, videoAction, changed, reason, tabId = null, musicResumeContext = null) => {
   postNativeMessage({
     type: 'hellochat-video-result',
+    ...(videoMusicHistory ? { capabilities: [AgentFlowVideoMusicProtocol.capability] } : {}),
+    ...(musicResumeContext ? { musicResumeContext } : {}),
     requestId,
     videoAction,
     changed,
@@ -878,6 +886,23 @@ const postHelloChatVideoResult = (requestId, videoAction, changed, reason, tabId
     tabId,
     protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
     extensionTimestamp: Date.now(),
+  });
+};
+
+// Wait only for required metadata work, outside the recording operation queue.
+// Original Play expiry is the hard bound; never replay Play or ask another video.
+const prepareVideoMusic = (frozen, requestId, issuedAt) => {
+  if (!frozen || Date.now() >= issuedAt + HELLO_CHAT_VIDEO_MAX_AGE_MS) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const timeout = setTimeout(() => {
+      pendingVideoMusicPreparations.delete(requestId); resolve(null);
+    }, Math.max(0, issuedAt + HELLO_CHAT_VIDEO_MAX_AGE_MS - Date.now()));
+    pendingVideoMusicPreparations.set(requestId, result => { clearTimeout(timeout); resolve(result); });
+    postNativeMessage({ type: 'video-music-prepare', requestId, issuedAt,
+      spotifyFingerprint: frozen.spotifyFingerprint,
+      musicRequiresRestoreRetirement: frozen.policy === 'pauseCurrentMusic',
+      musicExpectedObserverInstanceId: frozen.providerObserver, musicExpectedObserverPid: frozen.providerPid,
+      musicExpectedObservationSequence: frozen.providerSequence, musicExpectedProviderState: frozen.providerState });
   });
 };
 
@@ -915,7 +940,7 @@ const sendHelloChatVideoCommand = (tabId, action, expiresAt) => sendDirectionalW
  * @param {'pause' | 'play'} action
  * @param {number} issuedAt
  */
-const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEpoch = helloChatPlayAttentionEpoch) => {
+const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEpoch = helloChatPlayAttentionEpoch, preserveMusicState = false) => {
   if (!isFreshHelloChatVideoRequest(issuedAt)) {
     clog('background', `hellochat-${action} dropped: request went stale while queued`);
     postHelloChatVideoResult(requestId, action, false, 'stale-request');
@@ -943,6 +968,10 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEp
     if (tried.has(candidate.tabId)) continue;
     tried.add(candidate.tabId);
     const intendedUrl = candidate.url ?? tabPlayState.get(candidate.tabId)?.url;
+    // Freeze the exact pre-resume choice, never a newly observed post-Play preference.
+    const frozenMusic = action === 'play' && preserveMusicState ? videoMusicHistory?.freeze(candidate.tabId) : null;
+    const musicCaptureToken = dictationSessionToken;
+    const musicRecordingEpoch = videoMusicRecordingEpoch;
     const result = await sendHelloChatVideoCommand(candidate.tabId, action, expiresAt);
     const response = result.response ?? {};
     const reason = response.reason ?? result.reason ?? '';
@@ -961,7 +990,17 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEp
       if (action === 'pause') helloChatPausedTarget = { tabId: candidate.tabId, why: 'previously-paused' };
       else if (helloChatPausedTarget?.tabId === candidate.tabId) helloChatPausedTarget = null;
       const outcome = action === 'pause' ? (changed ? 'paused' : 'already-paused') : (changed ? 'played' : 'already-playing');
-      postHelloChatVideoResult(requestId, action, changed, outcome, candidate.tabId);
+      if (action === 'play' && preserveMusicState && videoMusicHistory) {
+        const exactBeforeAndAfter = frozenMusic && response.musicContextId === frozenMusic.videoContextId &&
+          response.musicDocumentToken === frozenMusic.documentToken;
+        void prepareVideoMusic(exactBeforeAndAfter ? frozenMusic : null, requestId, issuedAt).then(preparation => {
+          const stillCurrent = attentionEpoch === helloChatPlayAttentionEpoch && musicCaptureToken === dictationSessionToken &&
+            musicRecordingEpoch === videoMusicRecordingEpoch;
+          const context = videoMusicHistory.finish(stillCurrent ? frozenMusic : null, response,
+            stillCurrent ? preparation : null, issuedAt);
+          postHelloChatVideoResult(requestId, action, changed, outcome, candidate.tabId, context);
+        });
+      } else { postHelloChatVideoResult(requestId, action, changed, outcome, candidate.tabId); }
       if (action === 'play') {
         // Ethan's explicit "Play video" also means show that same video. Keep attention outside
         // the capture queue: slow Chrome UI replies must not stall recording/media ownership.
@@ -1147,6 +1186,9 @@ const connectNativeHost = () => {
   nativePort.onDisconnect.addListener(() => {
     const disconnectMessage = chrome.runtime.lastError?.message;
     nativePort = null;
+    videoMusicHistory?.invalidate();
+    for (const complete of pendingVideoMusicPreparations.values()) complete(null);
+    pendingVideoMusicPreparations.clear();
 
     if (disconnectMessage) {
       console.warn('Native media-key host disconnected.', disconnectMessage);
@@ -1350,6 +1392,7 @@ const handleNativeMessage = (message) => {
     // EXTENSION picks the tab from live attention + playback state and remembers it, so the app can't
     // get confused across Ethan's ~5 tabs. See pauseYouTubeForDictation / resumeYouTubeForDictation.
     case 'pause-youtube': {
+      videoMusicRecordingEpoch += 1;
       // Serialized: a pause can never interleave with an in-flight resume/adopt (the async-overlap
       // corruption was a root cause of the flake). Record the arrival BEFORE queueing so an older,
       // slow resume can see that a new recording has already begun and avoid playing underneath it.
@@ -1493,7 +1536,19 @@ const handleNativeMessage = (message) => {
 
     // H Chat availability check: answer with the protocol version only. No storage, tab query,
     // content-script message or ownership change, so a status request can never affect playback.
+    case 'video-music-provider-observation':
+      if (videoMusicHistory?.bindBridge(message.bridgeInstanceId)) videoMusicHistory.observeProvider(message.musicProviderObservation);
+      break;
+    case 'video-music-recording-evidence':
+      if (videoMusicHistory?.bindBridge(message.bridgeInstanceId)) videoMusicHistory.observeSuppression(message.spotifySuppression);
+      break;
+    case 'video-music-prepared': {
+      const complete = pendingVideoMusicPreparations.get(message.requestId);
+      if (complete) { pendingVideoMusicPreparations.delete(message.requestId); complete(message); }
+      break;
+    }
     case 'hellochat-video-status-request': {
+      videoMusicHistory?.bindBridge(message.bridgeInstanceId);
       const { requestId } = /** @type {{ requestId?: unknown }} */ (message);
       if (!isHelloChatVideoRequestId(requestId)) {
         clog('background', 'hellochat-video-status-request dropped: invalid request id');
@@ -1503,13 +1558,14 @@ const handleNativeMessage = (message) => {
         type: 'hellochat-video-status',
         requestId,
         protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
-        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume'],
+        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume', ...(videoMusicHistory ? [AgentFlowVideoMusicProtocol.capability] : [])],
         extensionTimestamp: Date.now(),
       });
       return;
     }
 
     case 'hellochat-video-command': {
+      videoMusicHistory?.bindBridge(message.bridgeInstanceId);
       const { requestId, videoAction, issuedAt } = /** @type {{ requestId?: unknown; videoAction?: unknown; issuedAt?: unknown }} */ (message);
       if (!isHelloChatVideoRequestId(requestId)) {
         clog('background', 'hellochat-video-command dropped: invalid request id');
@@ -1571,7 +1627,7 @@ const handleNativeMessage = (message) => {
         ? ++helloChatPlayAttentionEpoch : helloChatPlayAttentionEpoch;
       void enqueueDictationOp(`hellochat-video-${videoAction}`, async () => {
         try {
-          await controlVideoForHelloChat(requestId, videoAction, issuedAt, attentionEpoch);
+          await controlVideoForHelloChat(requestId, videoAction, issuedAt, attentionEpoch, message.preserveMusicState === true);
         } catch (error) {
           clog('background', `hellochat-${videoAction} failed: ${String(error)}`);
           postHelloChatVideoResult(requestId, videoAction, false, 'playback-command-failed');
@@ -2682,7 +2738,7 @@ const injectContentScript = async (tabId) => {
     }
     await browserCall(() => chrome.scripting.executeScript({
       target: { tabId },
-      files: ['seek-history.js', 'content-script.js'],
+      files: ['video-music-context.js', 'seek-history.js', 'content-script.js'],
     }), 'youtube-content-injection');
   } catch (error) {
     console.debug('Could not inject YouTube media-key content script.', error);
@@ -2756,6 +2812,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Keep one aggregate report per tab for the existing native IPC. The router separately
       // retains per-frame/document identity; a paused root frame must not overwrite a playing embed.
       if (selected) {
+        videoMusicHistory?.observeVideo(sender.tab.id, selected.documentId, selected);
         recordTabPlayState(sender.tab.id, selected.playing, sender.tab.title ?? '', sender.tab.url ?? '',
           selected.isPiP, message.reason, message.contentTimestamp);
         const report = { type: 'youtube-state', tabId: sender.tab.id, playing: selected.playing,
@@ -2852,6 +2909,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Feed the most-recently-played tracker (see the tabPlayState block comment). Transitions update
       // playback recency; heartbeats refresh only the live playing flag so their arbitrary arrival order
       // cannot steal target priority from the active tab.
+      videoMusicHistory?.observeVideo(sender.tab.id, sender.documentId, message);
       recordTabPlayState(
         sender.tab.id,
         typedMessage.playing === true,
@@ -2862,15 +2920,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         typeof typedMessage.contentTimestamp === 'number' ? typedMessage.contentTimestamp : undefined,
       );
 
+      // The exact-player history stays in memory. Do not retain its private binding
+      // tokens in the older diagnostic cache/native playback-state stream. — GPT-6.1 Sol
+      const playbackReport = { ...message };
+      delete playbackReport.musicContextId;
+      delete playbackReport.musicDocumentToken;
       rememberStatus('lastYouTubeState', {
-        ...message,
+        ...playbackReport,
         tabId: sender.tab.id,
         title: sender.tab.title ?? '',
         url: sender.tab.url ?? '',
       });
 
       postNativeMessage({
-        ...message,
+        ...playbackReport,
         type: 'youtube-state',
         tabId: sender.tab.id,
         title: sender.tab.title ?? '',
@@ -2942,6 +3005,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  videoMusicHistory?.remove(tabId);
   if (helloChatPausedTarget?.tabId === tabId) helloChatPausedTarget = null;
   genericVideoRouter?.removed(tabId);
   void chromeTabHistory.removed(tabId);
@@ -2977,6 +3041,7 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 });
 
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+  videoMusicHistory?.remove(removedTabId);
   if (helloChatPausedTarget?.tabId === removedTabId) helloChatPausedTarget = null;
   void chromeTabHistory.replaced(addedTabId, removedTabId);
 });
@@ -2986,6 +3051,7 @@ chrome.windows.onRemoved.addListener((windowId) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url || changeInfo.status === 'loading') videoMusicHistory?.remove(tabId);
   if ((changeInfo.url || changeInfo.status === 'loading') && helloChatPausedTarget?.tabId === tabId) {
     helloChatPausedTarget = null;
   }

@@ -36,6 +36,7 @@ function createGenericVideoRouter(chromeAPI = chrome) {
       previous.mediaId !== target.mediaId || ['play', 'playing', 'native-toggle', 'voiceink-resume'].includes(message.reason));
     frames.set(key, { ...target, playing: message.playing === true, isPiP: message.isPiP === true,
       audible: message.audible === true, area: Math.max(0, Math.min(Number(message.area) || 0, 1e8)),
+      musicContextId: message.musicContextId, musicDocumentToken: message.musicDocumentToken,
       interactedAt: Number(message.interactedAt) || 0,
       lastPlayedAt: didStart ? Date.now() : previous?.lastPlayedAt ?? 0 });
     return aggregate(target.tabId);
@@ -60,7 +61,7 @@ function createGenericVideoRouter(chromeAPI = chrome) {
     // Only initial discovery can inject all frames. A bound resume/renew/end never reinjects:
     // rebuilding page state would discard pause ownership or silently bind another clip.
     await waitForBrowser(() => chromeAPI.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['generic-rate-bridge.js'], world: 'MAIN' }), 'generic-rate-injection');
-    await waitForBrowser(() => chromeAPI.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['generic-video.js'] }), 'generic-video-injection');
+    await waitForBrowser(() => chromeAPI.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['video-music-context.js', 'generic-video.js'] }), 'generic-video-injection');
     return aggregate(tabId);
   };
   const send = async (tabId, message, canSend = () => true) => {

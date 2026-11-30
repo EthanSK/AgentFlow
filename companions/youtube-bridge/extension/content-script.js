@@ -19,6 +19,7 @@
 
   /** @type {string | null} */
   let lastStateKey = null;
+  const musicContext = globalThis.AgentFlowVideoMusicContext?.create();
 
   let lastUrl = location.href;
 
@@ -296,7 +297,8 @@
     // isPiP is part of the dedup key so entering/leaving PiP always forces a fresh report even when the
     // playing flag / url / title didn't change — otherwise the background would never learn this tab is
     // now the PiP tab (and thus the priority pause target) until the next throttled heartbeat.
-    const stateKey = `${location.href}|${document.title}|${playing}|${isPiP}`;
+    const music = musicContext?.snapshot(video, location.href) ?? {};
+    const stateKey = `${location.href}|${document.title}|${playing}|${isPiP}|${music.musicContextId ?? ''}`;
 
     if (lastStateKey === stateKey && reason !== 'heartbeat') {
       return;
@@ -315,6 +317,7 @@
       chrome.runtime.sendMessage(
         {
           type: 'youtube-state',
+          ...music,
           playing,
           isPiP,
           reason,
@@ -822,7 +825,8 @@
 
       case 'explicit-play-video':
         playYouTubeExplicitly(message.expiresAt)
-          .then(sendResponse)
+          .then(response => sendResponse({ ...response,
+            ...(musicContext?.snapshot(getActiveVideo(), location.href) ?? {}) }))
           .catch(() => sendResponse({ ok: false, resumed: false, reason: 'play-blocked' }));
         return true;
 

@@ -98,6 +98,21 @@ struct BridgeMessage: Codable {
   var leaseReleased: Bool?
   var leaseConfirmed: Bool?
   var leaseExpiresAt: Int?
+  // Previous co-play policy is metadata for the SAME confirmed Play, never another command.
+  var preserveMusicState: Bool?
+  var bridgeInstanceId: String?
+  var bridgePid: Int?
+  var musicResumeContext: VideoMusicResumeContext?
+  var musicProviderObservation: VideoMusicProviderObservation?
+  var spotifySuppression: RecordingSpotifySuppressionEvidence?
+  var spotifyFingerprint: String?
+  var expiresAt: Int?
+  var musicRequiresRestoreRetirement: Bool?
+  var musicPreparationConfirmed: Bool?
+  var musicExpectedObserverInstanceId: String?
+  var musicExpectedObserverPid: Int?
+  var musicExpectedObservationSequence: Int?
+  var musicExpectedProviderState: String?
 
   init(type: String) {
     self.type = type
@@ -282,6 +297,7 @@ enum HelloChatVideoNotification {
     let volumePercent: Int?
     let replyLeaseId: String?
     var volumeDeltaPercent: Int? = nil
+    var preserveMusicState: Bool = false
   }
 
   static func decodeRequest(_ notification: Notification) -> Request? {
@@ -323,7 +339,14 @@ enum HelloChatVideoNotification {
       else { return nil }
       delta = number.intValue
     }
-    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil, replyLeaseId: replyLeaseId, volumeDeltaPercent: delta)
+    var preserveMusic = false
+    if let raw = notification.userInfo?["preserveMusicState"] {
+      guard action == .play, let number = raw as? NSNumber,
+        CFGetTypeID(number) == CFBooleanGetTypeID(),
+        VideoMusicWire.integer(notification.userInfo?[issuedAtKey]) == issuedAt else { return nil }
+      preserveMusic = number.boolValue
+    }
+    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil, replyLeaseId: replyLeaseId, volumeDeltaPercent: delta, preserveMusicState: preserveMusic)
   }
 
   static func isFresh(issuedAt: Int, now: Int) -> Bool {
@@ -343,7 +366,9 @@ enum HelloChatVideoNotification {
     playing: Bool? = nil, paused: Bool? = nil, muted: Bool? = nil, confirmed: Bool? = nil,
     replyLeaseId: String? = nil, leaseActive: Bool? = nil, leaseReleased: Bool? = nil,
     leaseExpiresAt: Int? = nil, resumed: Bool? = nil, leaseConfirmed: Bool? = nil,
-    previousVolumePercent: Int? = nil
+    previousVolumePercent: Int? = nil,
+    bridgeInstanceId: String? = nil, bridgePid: Int? = nil,
+    musicResumeContext: VideoMusicResumeContext? = nil
   ) {
     var userInfo: [String: Any] = [
       requestIdKey: requestId,
@@ -366,12 +391,96 @@ enum HelloChatVideoNotification {
     if let leaseExpiresAt { userInfo["leaseExpiresAt"] = leaseExpiresAt }
     if let resumed { userInfo["resumed"] = resumed }
     if let previousVolumePercent { userInfo["previousVolumePercent"] = previousVolumePercent }
+    if let bridgeInstanceId { userInfo["bridgeInstanceId"] = bridgeInstanceId }
+    if let bridgePid { userInfo["bridgePid"] = bridgePid }
+    if let context = musicResumeContext, let data = try? JSONEncoder().encode(context),
+       let dictionary = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+      userInfo["musicResumeContext"] = dictionary
+    }
     DistributedNotificationCenter.default().postNotificationName(
       reply,
       object: nil,
       userInfo: userInfo,
       deliverImmediately: true,
     )
+  }
+}
+
+// Portable field rules live in protocol/video-music-resume-v1.json; all identities
+// are opaque. Provider reads remain in H Chat's existing native owner. — GPT-6.1 Sol
+struct VideoMusicResumeContext: Codable, Equatable {
+  var version: Int
+  var videoContextId: String
+  var contextId: String
+  var policy: String
+  var spotifyFingerprint: String?
+  var observationEpoch: Int
+  var observedAt: Int
+  var validUntil: Int
+}
+
+struct VideoMusicProviderObservation: Codable, Equatable {
+  var protocolVersion: Int
+  var bridgeInstanceId: String
+  var observerInstanceId: String
+  var observerPid: Int
+  var observationSequence: Int
+  var observedAt: Int
+  var state: String
+  var spotifyFingerprint: String?
+  var requestId: String?
+}
+
+struct RecordingSpotifySuppressionEvidence: Codable, Equatable {
+  var agentFlowInstanceId: String
+  var agentFlowPid: Int
+  var eventSequence: Int
+  var observedAt: Int
+  var phase: String
+  var leaseId: String?
+  var spotifyFingerprint: String?
+  var suppressionActive: Bool? = nil
+}
+
+enum VideoMusicWire {
+  static let capability = VideoMusicProtocol.capability
+  static let hostCapability = VideoMusicProtocol.hostCapability
+  static let providerEvent = Notification.Name(VideoMusicProtocol.providerEvent)
+  static let snapshotRequest = Notification.Name(VideoMusicProtocol.snapshotRequest)
+  static let suppressionEvent = Notification.Name(VideoMusicProtocol.recordingEvent)
+  static let suppressionRequest = Notification.Name(VideoMusicProtocol.recordingRequest)
+  static let suppressionReply = Notification.Name(VideoMusicProtocol.recordingReply)
+  static func integer(_ value: Any?) -> Int? {
+    guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+      n.doubleValue.isFinite, n.doubleValue.rounded() == n.doubleValue,
+      (0...9_007_199_254_740_991.0).contains(n.doubleValue) else { return nil }
+    return Int(exactly: n.doubleValue)
+  }
+  static func uuid(_ value: Any?) -> String? {
+    guard let text = value as? String, text.count == 36 else { return nil }
+    return UUID(uuidString: text)?.uuidString
+  }
+  static func fingerprint(_ value: Any?) -> String? {
+    guard let s = value as? String, s.utf8.count == 64,
+      s.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+    return s
+  }
+  static func provider(_ info: [AnyHashable: Any], bridgeInstance: String) -> VideoMusicProviderObservation? {
+    guard integer(info["protocolVersion"]) == 1,
+      uuid(info["bridgeInstanceId"]) == bridgeInstance,
+      let observer = uuid(info["observerInstanceId"]), let pid = integer(info["observerPid"]),
+      let nativePID = pid_t(exactly: pid), nativePID > 0,
+      let sequence = integer(info["observationSequence"]), let time = integer(info["observedAt"]),
+      let state = info["state"] as? String,
+      ["playing", "paused", "stopped", "notRunning", "unknown"].contains(state)
+    else { return nil }
+    let fingerprint = info["spotifyFingerprint"].flatMap(Self.fingerprint)
+    if info["spotifyFingerprint"] != nil && fingerprint == nil { return nil }
+    let request = info["requestId"].flatMap(Self.uuid)
+    if info["requestId"] != nil && request == nil { return nil }
+    return VideoMusicProviderObservation(protocolVersion: 1, bridgeInstanceId: bridgeInstance,
+      observerInstanceId: observer, observerPid: pid, observationSequence: sequence,
+      observedAt: time, state: state, spotifyFingerprint: fingerprint, requestId: request)
   }
 }
 

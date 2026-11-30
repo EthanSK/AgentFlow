@@ -12,6 +12,7 @@
   }
   const instanceId = crypto.randomUUID();
   const records = new Map();
+  const musicContext = globalThis.AgentFlowVideoMusicContext?.create();
   const byVideo = new WeakMap();
   const roots = new Set();
   const observers = [];
@@ -69,6 +70,7 @@
     if (state === lastState && reason !== 'heartbeat' && reason !== 'state-request') return;
     lastState = state;
     send({ type: 'generic-video-state', instanceId, mediaId: r?.id ?? null,
+      ...(musicContext?.snapshot(r?.video, location.href) ?? {}),
       playing: r ? playing(r.video) : false, isPiP: r?.video === document.pictureInPictureElement,
       audible: r ? !r.video.muted && r.video.volume > 0 : false,
       area: r ? visibleArea(r.video) : 0, interactedAt: r?.interactedAt ?? 0,
@@ -170,6 +172,7 @@
     const r = records.get(message.mediaId);
     if (!r?.video.isConnected) { respond({ ok: false, reason: 'player-changed' }); return false; }
     const v = r.video;
+    const music = () => musicContext?.snapshot(v, location.href) ?? {};
     try {
       switch (message.command) {
         case 'pause-youtube':
@@ -197,11 +200,11 @@
           report('explicit-pause'); respond({ ok: v.paused, paused: v.paused }); return false;
         case 'explicit-play-video':
           if (v.ended) { respond({ ok: false, resumed: false, reason: 'video-ended' }); return false; }
-          if (playing(v)) { respond({ ok: true, resumed: false, reason: 'already-playing' }); return false; }
+          if (playing(v)) { respond({ ok: true, resumed: false, reason: 'already-playing', ...music() }); return false; }
           r.pendingPlay += 1;
           Promise.resolve(v.play()).then(() => {
             if (playing(v)) r.pausedByUs = null;
-            report('explicit-play'); respond({ ok: playing(v), resumed: playing(v), reason: playing(v) ? undefined : 'play-blocked' });
+            report('explicit-play'); respond({ ok: playing(v), resumed: playing(v), reason: playing(v) ? undefined : 'play-blocked', ...music() });
           }, () => { r.pendingPlay = Math.max(0, r.pendingPlay - 1); respond({ ok: false, resumed: false, reason: 'play-blocked' }); });
           return true;
         case 'toggle-youtube':

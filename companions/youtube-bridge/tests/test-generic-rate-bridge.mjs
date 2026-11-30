@@ -78,7 +78,11 @@ test('top-level YouTube keeps its original adapter while an embed can cooperate'
 });
 test('the extension packages and injects the main-world adapter before generic discovery', () => {
   const router = fs.readFileSync(new URL('../extension/generic-video-router.js', import.meta.url), 'utf8');
-  assert.ok(router.indexOf("files: ['generic-rate-bridge.js']") < router.indexOf("files: ['generic-video.js']"));
+  const rateInjection = router.indexOf("files: ['generic-rate-bridge.js']");
+  const contentInjection = router.indexOf("files: ['video-music-context.js', 'generic-video.js']");
+  assert.ok(rateInjection >= 0 && contentInjection > rateInjection,
+    'The main-world rate adapter must still precede isolated-world discovery');
+  assert.ok(contentInjection >= 0, 'Persistent player identity must load before its consumer');
   const packageSource = fs.readFileSync(new URL('../scripts/package-extension.sh', import.meta.url), 'utf8');
   assert.ok(packageSource.includes('generic-rate-bridge.js'));
 });

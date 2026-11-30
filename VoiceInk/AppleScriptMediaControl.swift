@@ -556,7 +556,8 @@ final class PIDAddressedScriptableMediaController {
     func pauseIfPlaying(
         _ app: ScriptableMediaApp,
         deadline: ContinuousClock.Instant,
-        cancellation: MediaCommandCancellation
+        cancellation: MediaCommandCancellation,
+        beforePause: ((ScriptableMediaSource) -> Void)? = nil
     ) async -> ScriptableMediaPauseResult {
         guard let target = targetResolver(app),
               case .playing(var candidate) = await transport.observe(
@@ -568,6 +569,9 @@ final class PIDAddressedScriptableMediaController {
         }
 
         for attempt in 0..<2 {
+            // Reuse this already-required read; the video/music context must see
+            // Spotify before suppression, without another Apple Event or start delay.
+            beforePause?(candidate)
             let dispatch = await transport.sendIfCurrent(
                 .pause,
                 source: candidate,
@@ -675,6 +679,20 @@ protocol ScriptableMediaControlling: AnyObject {
     func observation(
         for app: ScriptableMediaApp
     ) async -> ScriptableMediaPlaybackObservation
+    func pauseIfPlaying(
+        _ app: ScriptableMediaApp,
+        deadline: ContinuousClock.Instant,
+        beforePause: @escaping (ScriptableMediaSource) -> Void
+    ) async -> ScriptableMediaPauseResult
+}
+
+extension ScriptableMediaControlling {
+    // Legacy injected controls remain valid but cannot invent pre-suppression
+    // evidence. The live adapter explicitly implements the observation hook.
+    func pauseIfPlaying(_ app: ScriptableMediaApp, deadline: ContinuousClock.Instant,
+                        beforePause: @escaping (ScriptableMediaSource) -> Void) async -> ScriptableMediaPauseResult {
+        await pauseIfPlaying(app, deadline: deadline)
+    }
 }
 
 /// Historical call-site name retained to keep this change narrow. The implementation
@@ -700,14 +718,16 @@ enum AppleScriptMediaControl {
 
     static func pauseIfPlaying(
         _ app: ScriptableMediaApp,
-        deadline: ContinuousClock.Instant
+        deadline: ContinuousClock.Instant,
+        beforePause: ((ScriptableMediaSource) -> Void)? = nil
     ) async -> ScriptableMediaPauseResult {
         let cancellation = MediaCommandCancellation()
         return await withTaskCancellationHandler {
             await controller.pauseIfPlaying(
                 app,
                 deadline: deadline,
-                cancellation: cancellation
+                cancellation: cancellation,
+                beforePause: beforePause
             )
         } onCancel: {
             cancellation.cancel()
@@ -776,6 +796,11 @@ final class LiveScriptableMediaControl: ScriptableMediaControlling {
         deadline: ContinuousClock.Instant
     ) async -> ScriptableMediaPauseResult {
         await AppleScriptMediaControl.pauseIfPlaying(app, deadline: deadline)
+    }
+
+    func pauseIfPlaying(_ app: ScriptableMediaApp, deadline: ContinuousClock.Instant,
+                        beforePause: @escaping (ScriptableMediaSource) -> Void) async -> ScriptableMediaPauseResult {
+        await AppleScriptMediaControl.pauseIfPlaying(app, deadline: deadline, beforePause: beforePause)
     }
 
     func playIfPaused(

@@ -53,7 +53,7 @@ class BridgeSnapshotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.fixture(root)
-            for name in ("tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift"):
+            for name in sorted(vendor.APPROVED_TEST_FIXTURES):
                 with self.subTest(name=name):
                     (root / name).write_text("// Inert public notification decoder fixture\n")
                     self.assertIn(name, vendor.source_files(root))

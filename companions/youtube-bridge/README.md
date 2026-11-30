@@ -44,6 +44,14 @@ For relative changes, say **Video volume plus ten** or **YouTube volume down ten
 
 Volume uses one exact player-level write and readback, preserving playing, paused and muted state. It does not press Up/Down, focus the player, scroll, type or change Mac/Spotify volume. YouTube's focused-player arrows use 5% steps, so they cannot express every supported numeric amount; literal key behaviour is not claimed or tested by the inert focus fixture.
 
+## Previous music state on Play video
+
+With a compatible H Chat and Agent Flow installed, H Chat’s default-on music preference uses `videoMusicResumeContextV1` to preserve the music choice for the exact video. If Spotify was paused while watching that video, a later explicit Play can pause the same current Spotify source. If it was playing alongside the video, Play leaves music alone; it never restarts an old track. The bridge remembers this choice in memory, tied to the actual browser document/player and Spotify process/track identity. Music changes while the video is paused do not rewrite its prior choice.
+
+H Chat remains the only Spotify reader and writer. It uses its existing provider-change notifications, without a new polling loop or a second permission request from the bridge. Agent Flow contributes only its own recording suppression/restore evidence, so its older automatic restoration cannot later undo an accepted same-source video choice. Unknown, replaced, missed or expired evidence leaves music unchanged. The original Play request’s 2.5-second deadline also bounds any music action. Standard video playback and tab reveal still work without this optional capability.
+
+The portable originals are [the wire and policy](protocol/video-music-resume-v1.json), [Spotify identity and golden vectors](protocol/spotify-identity-v1.json), and [recording ownership](protocol/recording-spotify-suppression-v1.json). Run `python3 ../../scripts/generate-video-music-protocol.py --check` from this directory to verify their derived native/extension constants. A newly updated worker cannot reconstruct a video’s earlier preference until it has actually observed that video and music together; an older open page receiver may require ordinary navigation or reload. Same-state actions that produce no observable provider event cannot be distinguished from no action.
+
 ## Agentic Mouse YouTube scrub
 
 Agentic Mouse can scrub the watched YouTube video without focusing Chrome by posting the no-payload

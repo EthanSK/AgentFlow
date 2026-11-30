@@ -45,6 +45,7 @@ bash "$repo_root/scripts/package-extension.sh" "$extension_dist"
 swiftc \
   -target "$(uname -m)-apple-macosx${bridge_minimum_macos}" \
   "$repo_root/shared/AgentFlowBridgeShared.swift" \
+  "$repo_root/shared/GeneratedVideoMusicProtocol.swift" \
   "$repo_root/native-host/AgentFlowBridgeNativeHost.swift" \
   -o "$native_dist/AgentFlowBridgeHost" \
   -framework AppKit \
@@ -73,7 +74,7 @@ cat > "$menu_bar_app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$bridge_version</string>
   <key>CFBundleVersion</key>
-  <string>7</string>
+  <string>8</string>
   <key>LSMinimumSystemVersion</key>
   <string>$bridge_minimum_macos</string>
   <key>LSUIElement</key>
@@ -90,6 +91,8 @@ cp "$repo_root/assets/AppIcon.icns" "$menu_bar_resources/AppIcon.icns"
 swiftc \
   -target "$(uname -m)-apple-macosx${bridge_minimum_macos}" \
   "$repo_root/shared/AgentFlowBridgeShared.swift" \
+  "$repo_root/shared/GeneratedVideoMusicProtocol.swift" \
+  "$repo_root/menu-bar/VideoMusicResumeRelay.swift" \
   "$repo_root/menu-bar/main.swift" \
   -o "$menu_bar_macos/AgentFlowBridge" \
   -framework AppKit \
