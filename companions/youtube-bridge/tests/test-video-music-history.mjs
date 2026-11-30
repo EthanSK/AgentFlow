@@ -135,3 +135,20 @@ console.log('PASS same-source music during a paused video preserves previous co-
     'The next pause remembers the music was actually paused while watching');
 }
 console.log('PASS allow leaves paused music alone and remembers the next actual co-play choice');
+
+{
+  const f = fixture('playing');
+  // The actual provider pause callback overtakes its older pre-suppression receipt.
+  f.observe('paused', { observedAt: 1_102 });
+  f.suppression('willPause', 1, { observedAt: 1_100 });
+  f.history.observeVideo(1, 'chrome-document', f.report(false));
+  assert.equal(f.history.freeze(1), null,
+    'A late suppression receipt must retire a potentially contaminated preference');
+  f.suppression('paused', 2, { observedAt: 1_103 });
+  f.suppression('willResume', 3, { observedAt: 1_200 });
+  f.observe('playing', { observedAt: 1_201 });
+  f.history.observeVideo(1, 'chrome-document', f.report(true));
+  assert.equal(f.history.freeze(1).policy, 'allowCurrentMusic',
+    'Fresh observed co-play can establish history again after restoration');
+}
+console.log('PASS reversed provider/suppression receipt ordering never invents a prior pause preference');

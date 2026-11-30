@@ -109,6 +109,12 @@ function createVideoMusicHistory(uuid = () => globalThis.crypto?.randomUUID?.())
     if (!fingerprint(value.spotifyFingerprint) || value.phase === 'indeterminate') {
       suppression = null; invalidate(); return;
     }
+    // A provider callback can overtake the cross-process pre-Pause receipt. Its
+    // already-paused observation cannot establish the prior co-play choice.
+    // Found and fixed by GPT-6.1 Sol during final ordering review.
+    if (value.phase === 'willPause' && provider?.state === 'paused' &&
+        provider.spotifyFingerprint === value.spotifyFingerprint &&
+        Number.isSafeInteger(value.observedAt) && provider.observedAt >= value.observedAt) invalidate();
     if (['willPause', 'paused', 'willResume', 'resumed'].includes(value.phase)) {
       suppression = { fingerprint: value.spotifyFingerprint, phase: value.phase };
     } else if (['retiring', 'retired', 'notPaused'].includes(value.phase)) {
