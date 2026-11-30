@@ -163,18 +163,21 @@ struct RecorderInputDeviceTests {
         #expect(host.fittingSize.width == 324)
     }
 
-    @Test @MainActor func nativeInputMenuRendersHeadsetAndLongDeviceNamesAtReadableSize() async throws {
+    @Test(arguments: [false, true]) @MainActor
+    func nativeInputMenuRendersHeadsetAndLongDeviceNamesAtReadableSize(darkAppearance: Bool) async throws {
         let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] ?? "/tmp/AgentFlow-input-menu.noindex")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (index, name) in ["JLab GO Work Pop", "Scarlett 18i8 USB", "A very long microphone device name with a USB receiver"].enumerated() {
             let device = try #require(RecordingInputDeviceSnapshot(name: name, uid: "fixture-\(index)"))
             let host = NSHostingView(rootView: RecorderMicrophoneInputMenu(selectedDevice: device, devices: [device]) { _ in }
+                .environment(\.colorScheme, darkAppearance ? .dark : .light)
                 .padding(8).background(Color.black))
             // A native Menu must be mounted in a real AppKit hierarchy before its
             // label paints on the hosted runner. No user input or audio is sent.
             // Found and fixed by GPT-6.1 Sol.
             let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 160, height: 40),
                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.appearance = NSAppearance(named: darkAppearance ? .darkAqua : .aqua)
             panel.contentView = host
             panel.orderFrontRegardless()
             defer { panel.orderOut(nil); panel.close() }
@@ -186,8 +189,9 @@ struct RecorderInputDeviceTests {
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
             let data = try #require(bitmap.representation(using: .png, properties: [:]))
-            try data.write(to: directory.appendingPathComponent("input-menu-\(index).png"))
-            print("INPUT_MENU_FIXTURE \(index) \(directory.path)")
+            let prefix = darkAppearance ? "input-menu" : "input-menu-light"
+            try data.write(to: directory.appendingPathComponent("\(prefix)-\(index).png"))
+            print("INPUT_MENU_FIXTURE \(index) dark=\(darkAppearance) \(directory.path)")
             var visible = 0
             for y in 0..<bitmap.pixelsHigh {
                 for x in 0..<bitmap.pixelsWide {

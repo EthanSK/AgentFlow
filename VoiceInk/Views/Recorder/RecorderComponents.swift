@@ -703,6 +703,11 @@ struct RecorderMicrophoneInputMenu: View {
                 .lineLimit(1).truncationMode(.middle)
         }
         .menuStyle(.borderlessButton)
+        // The recorder is black in either system appearance. Native Menu labels
+        // inherited Aqua's dark ink despite foregroundStyle, hiding the input
+        // name. Keep this control dark without changing the app/system theme.
+        // Found and fixed by GPT-6.1 Sol.
+        .environment(\.colorScheme, .dark)
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.white.opacity(0.8))
         .frame(width: labelWidth, height: 24, alignment: .leading)
