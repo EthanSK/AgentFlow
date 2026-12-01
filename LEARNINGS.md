@@ -733,6 +733,11 @@ observes the same names with no object filter. The focus helper still accepts
 untagged broadcasts from older Agent Flow builds and ignores the early ones
 so a change in video timing cannot interrupt its microphone-tail focus guard.
 
+In one natural recording on installed build 578, the existing bridge confirmed
+Pause after 58 ms and Play after 47 ms on the same video, measured from Agent
+Flow's native Start and Stop handler entries. These timestamps exclude mouse
+gesture recognition. The 600 ms microphone-tail preference remained enabled.
+
 ## 2026-11-24 — Release YouTube playback before restoring Codex Voice
 
 `Recorder.stopRecording` closed AUHAL, then awaited the same-call Voice stop and
