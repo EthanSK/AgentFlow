@@ -5608,6 +5608,14 @@ That native Copy support does not expose an editor selection to the companion.
 For automatic capture, use the actual original pane in Side by Side. Do not
 infer a range from the modified cursor or invoke Copy as a passive probe.
 
+A disposable Mac Mini test reproduced this on VS Code 1.148.0 through the
+actual Better Git producer and Agent Flow Swift reader. A partial inline
+highlight existed in the renderer while the reader returned no text. Removing
+the parent zone's Accessibility exclusion in the disposable renderer did not
+recover the range. Side by Side returned the actual original selection through
+the same bridge. Preserve the distinction between painted highlight, editor API
+selection and successful native capture.
+
 ## 2026-09-27 — Download-first users need an extras-only setup path
 
 The notarized ZIP contains Agent Flow, not the Codex skill or YouTube companion. The
