@@ -37,18 +37,28 @@ struct AudioMeter: Equatable, Sendable {
 /// slices plus the one being filled, however long the recording runs. Main actor only
 /// (Recorder's meter tick). — Claude Opus 5.5
 struct MicrophoneLevelHistory: Equatable, Sendable {
-    /// One slice per visible waveform bar: 1.5 seconds of recent sound. — Claude Opus 5.5
-    static let completedSliceCount = 15
-    /// 100 ms keeps syllables (roughly 150–300 ms) visibly apart while 1.5 seconds still
-    /// shows the last few words. One-tick (33 ms) slices scrolled too fast to read, and
+    /// The widest recorder can show up to 16 seconds of measured sound. Narrow
+    /// mirrors use the recent suffix of this same fixed-size history.
+    static let completedSliceCount = 160
+    /// 100 ms keeps syllables (roughly 150–300 ms) visibly apart.
+    /// One-tick (33 ms) slices scrolled too fast to read, and
     /// longer slices merged neighbouring words into one block. — Claude Opus 5.5
     static let sliceDuration: TimeInterval = 0.1
 
-    private(set) var completedLevels = Array(
+    private var completedRing = Array(
         repeating: Float(0), count: MicrophoneLevelHistory.completedSliceCount
     )
+    private var nextCompletedIndex = 0
     private(set) var currentLevel: Float = 0
     private(set) var currentDuration: TimeInterval = 0
+
+    var completedLevels: [Float] {
+        var levels: [Float] = []
+        levels.reserveCapacity(Self.completedSliceCount + 1)
+        levels.append(contentsOf: completedRing[nextCompletedIndex...])
+        levels.append(contentsOf: completedRing[..<nextCompletedIndex])
+        return levels
+    }
 
     /// Adds one measured window in capture order. Returns false when the window holds no
     /// audio, because no buffer arrived since the last tick (a stalled device or a closing
@@ -75,8 +85,8 @@ struct MicrophoneLevelHistory: Equatable, Sendable {
             currentDuration += used
             remaining -= used
             if currentDuration >= Self.sliceDuration - Self.durationTolerance {
-                completedLevels.removeFirst()
-                completedLevels.append(currentLevel)
+                completedRing[nextCompletedIndex] = currentLevel
+                nextCompletedIndex = (nextCompletedIndex + 1) % Self.completedSliceCount
                 currentLevel = 0
                 currentDuration = 0
             }
@@ -86,8 +96,9 @@ struct MicrophoneLevelHistory: Equatable, Sendable {
 
     /// The snapshot every panel draws. — Claude Opus 5.5
     var meter: AudioMeter {
-        let levels = completedLevels + [currentLevel]
-        guard levels.contains(where: { $0 > 0 }) else { return .silent }
+        guard currentLevel > 0 || completedRing.contains(where: { $0 > 0 }) else { return .silent }
+        var levels = completedLevels
+        levels.append(currentLevel)
         return AudioMeter(
             levels: levels,
             currentSliceProgress: min(1, max(0, currentDuration / Self.sliceDuration))

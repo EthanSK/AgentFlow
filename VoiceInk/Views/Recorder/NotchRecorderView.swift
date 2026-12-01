@@ -253,14 +253,18 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             )
 
             HStack(spacing: 0) {
-                Spacer(minLength: 0)
+                if !stateProvider.showsLiveWaveform {
+                    Spacer(minLength: 0)
+                }
                 RecorderStatusDisplay(
                     currentState: stateProvider.recordingState,
                     completionDisposition: stateProvider.completionDisposition,
                     recorder: recorder,
                     menuBarHeight: notchHeight,
-                    realtimeStreamSleeping: stateProvider.showsRealtimeStreamSleepingBadge
+                    realtimeStreamSleeping: stateProvider.showsRealtimeStreamSleepingBadge,
+                    fillsWaveformWidth: stateProvider.showsLiveWaveform
                 )
+                .padding(.leading, stateProvider.showsLiveWaveform ? sideEdgePadding : 0)
 
                 // Match the mini recorder: the Mode chooser is a right-side control.
                 RecorderModeButton(buttonSize: 20, padding: EdgeInsets())

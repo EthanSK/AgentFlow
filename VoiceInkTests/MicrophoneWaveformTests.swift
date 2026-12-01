@@ -23,9 +23,9 @@ struct MicrophoneWaveformTests {
         let speech = MicrophoneLevelScale.displayLevel(forDecibels: -24)
         let loud = MicrophoneLevelScale.displayLevel(forDecibels: -15)
         let meter = history.meter
-        // Oldest first: one untouched starting slice, then each 100 ms of captured audio
+        // Oldest first: untouched starting slices, then each 100 ms of captured audio
         // exactly where and as loud as it happened. The slice still filling is empty.
-        var expected: [Float] = [0]
+        var expected = zeros(MicrophoneLevelHistory.completedSliceCount - 14)
         expected += zeros(5)
         expected += Array(repeating: speech, count: 3)
         expected += zeros(4)
@@ -57,7 +57,7 @@ struct MicrophoneWaveformTests {
         // 33 ms reads straddle slice boundaries, as the real tick does.
         feed(&history, -30, seconds: 3.01, readEvery: 0.033)
         let level = MicrophoneLevelScale.displayLevel(forDecibels: -30)
-        #expect(history.meter.levels == Array(repeating: level, count: 16))
+        #expect(Array(history.meter.levels.suffix(16)) == Array(repeating: level, count: 16))
         // The old clock-driven ripple gave a steady tone fifteen different heights.
         let heights = Set(AudioVisualizerLayout.bars(for: history.meter, slidesWithCapturedAudio: true)
             .map(\.frame.height))
@@ -81,9 +81,10 @@ struct MicrophoneWaveformTests {
         var history = MicrophoneLevelHistory()
         feed(&history, -70, seconds: 1)
         feed(&history, -20, seconds: 0.15)
-        // The second speech slice ends after 50 ms of quiet; then 14 quiet slices push the
-        // first speech slice out, leaving only the second.
-        feed(&history, -70, seconds: 0.05 + 1.4)
+        // The second speech slice ends after 50 ms of quiet. Then one less
+        // than the full history of quiet pushes out only the first speech slice.
+        let span = Double(MicrophoneLevelHistory.completedSliceCount - 1) * MicrophoneLevelHistory.sliceDuration
+        feed(&history, -70, seconds: 0.05 + span)
         #expect(!history.meter.isSilent)
         #expect(history.completedLevels.first == MicrophoneLevelScale.displayLevel(forDecibels: -20))
         feed(&history, -70, seconds: 0.1)
@@ -284,6 +285,23 @@ struct MicrophoneWaveformTests {
         #expect(stepped.last?.frame.height == sliding.last?.frame.height)
     }
 
+    @Test func widerWaveformShowsMoreMeasuredSlicesAtTheSameBarWidth() throws {
+        let meter = meter(loudAges: [0, 80])
+        let compact = AudioVisualizerLayout.bars(for: meter, slidesWithCapturedAudio: false)
+        let wide = AudioVisualizerLayout.bars(for: meter, width: 613, slidesWithCapturedAudio: false)
+        let veryWide = AudioVisualizerLayout.bars(for: meter, width: 1_100, slidesWithCapturedAudio: false)
+        #expect(compact.filter { $0.frame.height == AudioVisualizerLayout.height }.count == 1)
+        let peaks = wide.filter { $0.frame.height == AudioVisualizerLayout.height }
+        #expect(peaks.count == 2)
+        #expect(try #require(peaks.first).frame.minX == 210)
+        #expect(try #require(peaks.last).frame.maxX == 613)
+        #expect(wide.allSatisfy { $0.frame.width == AudioVisualizerLayout.barWidth })
+        #expect(wide.count == 123)
+        #expect(veryWide.count <= MicrophoneLevelHistory.completedSliceCount)
+        #expect(veryWide.last?.frame.maxX == 1_100)
+        #expect(AudioVisualizerLayout.bars(for: meter, width: 0, slidesWithCapturedAudio: true).isEmpty)
+    }
+
     // MARK: Production wiring
 
     @Test func waveformCodeHasNoClockRandomnessOrRipple() throws {
@@ -299,6 +317,8 @@ struct MicrophoneWaveformTests {
             #expect(!code.contains(forbidden), "AudioVisualizer must not use \(forbidden)")
         }
         #expect(code.contains("AudioVisualizerLayout.bars("))
+        #expect(code.contains("width: size.width"))
+        #expect(!code.contains("GeometryReader"))
         #expect(code.contains("reduceMotionForPreview ?? systemReduceMotion"))
     }
 
@@ -428,17 +448,23 @@ struct MicrophoneWaveformTests {
         let recorder = Recorder()
         let assistant = AssistantSession()
         let state = WaveformCardState()
+        let input = try #require(RecordingInputDeviceSnapshot(name: "Scarlett 18i8 USB", uid: "fixture-input"))
+        #expect(recorder.inputDeviceState.confirmDevice(input, for: recorder.inputDeviceState.beginCapture()))
 
-        for style in ["mini", "notch"] {
-            for scale: CGFloat in [0.5, 0.85, 1] {
+        for style in ["mini", "mini-wide", "notch"] {
+            let isNotch = style == "notch"
+            let isWide = style == "mini-wide"
+            let scales: [CGFloat] = isWide ? [1] : [0.5, 0.85, 1]
+            state.showsRealtimeTranscriptHUD = isWide
+            for scale in scales {
                 let sourceSize = CGSize(
-                    width: style == "mini" ? 640 : MiniRecorderLayoutMetrics.liveTranscriptWidth,
+                    width: isNotch ? MiniRecorderLayoutMetrics.liveTranscriptWidth : isWide ? 950 : 640,
                     height: 160
                 )
                 let size = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
-                let card: AnyView = style == "mini"
+                let card: AnyView = !isNotch
                     ? AnyView(MiniRecorderView(stateProvider: state,
-                        liveTranscriptHeight: 56, liveTranscriptWidth: 640, recorder: recorder,
+                        liveTranscriptHeight: 56, liveTranscriptWidth: sourceSize.width, recorder: recorder,
                         assistantSession: assistant, onRecordButtonTapped: {}, onCloseTapped: {},
                         onCancelTapped: {}, onAssistantFollowUp: { _ in }))
                     : AnyView(NotchRecorderView(stateProvider: state, recorder: recorder,
@@ -482,7 +508,7 @@ struct MicrophoneWaveformTests {
                 }
 
                 let silent = try await render("silent", .silent)
-                let loud = try await render("loud", meter(loudAges: Set(0...15)))
+                let loud = try await render("loud", meter(loudAges: Set(0...MicrophoneLevelHistory.completedSliceCount)))
                 let newest = try await render("newest", meter(loudAges: [0, 1, 2, 3]))
                 let earlier = try await render("earlier", meter(loudAges: [6, 7, 8]))
                 let silentAgain = try await render("silent-again", .silent)
@@ -517,9 +543,12 @@ struct MicrophoneWaveformTests {
                 let recent = changedRegion(silent, newest, hostSize: size, minimumDifference: 0.5).scaled(by: 1 / scale)
                 let past = changedRegion(silent, earlier, hostSize: size, minimumDifference: 0.5).scaled(by: 1 / scale)
                 #expect(everything.count > 0 && recent.count > 0 && past.count > 0, "\(label)")
-                // Only the 73 × 28 pt waveform slot changes; the card and controls do not.
-                #expect(everything.width <= AudioVisualizerLayout.width + 3, "\(label) width \(everything.width)")
-                #expect(everything.width >= 45, "\(label) width \(everything.width)")
+                // A voice change paints across the spare row without reaching the
+                // side controls or the transcript. Check each panel in recorder points.
+                let minimumSpan: CGFloat = isNotch ? 250 : isWide ? 510 : 65
+                let maximumSpan: CGFloat = isNotch ? 325 : isWide ? 690 : 245
+                #expect(everything.width >= minimumSpan, "\(label) width \(everything.width)")
+                #expect(everything.width <= maximumSpan, "\(label) width \(everything.width)")
                 #expect(everything.height <= AudioVisualizerLayout.height + 2, "\(label) height \(everything.height)")
                 #expect(everything.height >= 18, "\(label) height \(everything.height)")
                 // Newest sound sits at the right edge; sound from 0.6–0.9 s ago sits left of it.
@@ -707,6 +736,7 @@ private struct PixelRegion {
 /// the waveform can change between renders. — Claude Opus 5.5
 @MainActor private final class WaveformCardState: ObservableObject, RecorderStateProvider {
     @Published var recordingState = RecordingState.recording
+    @Published var showsRealtimeTranscriptHUD = false
     let partialTranscript = ""
     var skipPostProcessing = false
     let pasteDestinationIndicatorTarget: FocusLockService.Target? = nil

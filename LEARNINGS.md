@@ -709,6 +709,16 @@ The Developer ID local build was installed through the idle-only restart and
 answered the app readiness check with the same signing requirement and updater
 identity. The verified build 537 rollback is retained.
 
+## 2026-12-01 — Fill the recorder row with measured waveform history
+
+The waveform used a 73-point canvas with flexible space around it. That left
+much of the bottom row empty when the Mini transcript expanded. Give the live
+waveform the space left by the controls and give Notch its spare right-wing
+space, leaving the camera area clear. The Canvas uses the width it is already
+given, adding measured 100 ms slices at the existing bar thickness within a
+fixed 160-slice ring. There is no new geometry feedback, audio-thread work, or
+animation clock. Mic-off, paused and processing rows retain their own status.
+
 ## 2026-12-01 — Dispatch browser playback at accepted recording actions
 
 Ethan asked for video Pause and Play first when clicking the recording button.

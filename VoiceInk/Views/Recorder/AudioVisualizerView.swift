@@ -12,21 +12,27 @@ import SwiftUI
 /// now shows one measured slice of `AudioMeter`, and drawing is a pure function of that
 /// value: no clock, no randomness, no implicit animation. Silence draws flat dim dots,
 /// and no captured audio means no movement. Reduce Motion steps whole bars instead of
-/// sliding. The 73 × 28 pt footprint is unchanged. — Claude Opus 5.5
+/// sliding. The compact size remains 73 × 28 pt. A wider canvas shows more
+/// measured slices with the same height and bar thickness.
 struct AudioVisualizer: View {
     let audioMeter: AudioMeter
     let color: Color
     let isActive: Bool
+    let fillsAvailableWidth: Bool
     /// Lets hosted renders exercise the Reduce Motion branch without changing the user's
     /// system setting, as RecorderCaptureOutline does. Real panels leave it nil.
     /// — Claude Opus 5.5
     let reduceMotionForPreview: Bool?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
-    init(audioMeter: AudioMeter, color: Color, isActive: Bool, reduceMotionForPreview: Bool? = nil) {
+    init(
+        audioMeter: AudioMeter, color: Color, isActive: Bool,
+        fillsAvailableWidth: Bool = false, reduceMotionForPreview: Bool? = nil
+    ) {
         self.audioMeter = audioMeter
         self.color = color
         self.isActive = isActive
+        self.fillsAvailableWidth = fillsAvailableWidth
         self.reduceMotionForPreview = reduceMotionForPreview
     }
 
@@ -36,29 +42,31 @@ struct AudioVisualizer: View {
         // independent 60 Hz waveform clock plus broad card invalidation caused verified
         // recorder lag (LEARNINGS, 2026-07-31). One Canvas also replaces fifteen bar views
         // that were re-diffed on every tick of every mirrored panel. — Claude Opus 5.5
-        let bars = AudioVisualizerLayout.bars(
-            for: isActive ? audioMeter : .silent,
-            slidesWithCapturedAudio: !(reduceMotionForPreview ?? systemReduceMotion)
-        )
+        let slidesWithCapturedAudio = !(reduceMotionForPreview ?? systemReduceMotion)
         Canvas { context, size in
+            // Canvas already has the size assigned by the control row. Avoid
+            // publishing geometry back into the recorder or its transcript.
+            let bars = AudioVisualizerLayout.bars(
+                for: isActive ? audioMeter : .silent, width: size.width,
+                slidesWithCapturedAudio: slidesWithCapturedAudio
+            )
             context.clip(to: Path(CGRect(origin: .zero, size: size)))
             for bar in bars {
                 context.fill(
-                    Path(roundedRect: bar.frame, cornerRadius: AudioVisualizerLayout.barWidth / 2),
+                    Path(roundedRect: bar.frame, cornerRadius: bar.frame.width / 2),
                     with: .color(color.opacity(bar.opacity))
                 )
             }
         }
-        .frame(width: AudioVisualizerLayout.width, height: AudioVisualizerLayout.height)
+        .frame(width: fillsAvailableWidth ? nil : AudioVisualizerLayout.width, height: AudioVisualizerLayout.height)
+        .frame(maxWidth: fillsAvailableWidth ? .infinity : nil)
         .accessibilityHidden(true)
     }
 }
 
 /// Bar geometry for `AudioVisualizer`. It is a pure function so tests can prove the
-/// drawing depends only on the measured meter. It keeps the previous footprint (15 bars,
-/// 3 pt wide with 2 pt gaps, at most 28 pt tall), so the Mini and Notch rows, the
-/// processing spinner's 28 pt slot and the nearby controls stay where they were.
-/// — Claude Opus 5.5
+/// drawing depends only on the measured meter and the width the row already gave it.
+/// Extra width shows older slices, keeping 3 pt bars and at least 2 pt spacing.
 enum AudioVisualizerLayout {
     struct Bar: Equatable {
         let frame: CGRect
@@ -71,33 +79,39 @@ enum AudioVisualizerLayout {
     /// moves left by the captured fraction of that slice, so finishing a slice continues
     /// the motion instead of jumping. Reduce Motion keeps every bar on a whole slot and
     /// steps once per finished slice. — Claude Opus 5.5
-    static func bars(for meter: AudioMeter, slidesWithCapturedAudio: Bool) -> [Bar] {
-        let visibleLevels = Array(meter.levels.suffix(barCount + 1))
-        // Pad a short (malformed) meter with silence so every slot still reads as quiet.
-        let levels = Array(repeating: Float(0), count: barCount + 1 - visibleLevels.count) + visibleLevels
+    static func bars(
+        for meter: AudioMeter, width: CGFloat = AudioVisualizerLayout.width, slidesWithCapturedAudio: Bool
+    ) -> [Bar] {
+        guard width.isFinite, width > 0 else { return [] }
+        let historyLimit = MicrophoneLevelHistory.completedSliceCount
+        // Keep the render bounded even if a future layout offers a very wide slot.
+        let pitch = max(barPitch, (width + barSpacing) / CGFloat(historyLimit))
+        let visibleCount = min(historyLimit, Int(ceil(width / pitch)))
+        let inkWidth = min(barWidth, width)
         let slide = slidesWithCapturedAudio ? CGFloat(unitInterval(meter.currentSliceProgress)) : 0
 
         var bars: [Bar] = []
-        bars.reserveCapacity(levels.count)
-        for (age, rawLevel) in levels.reversed().enumerated() {
-            let x = width - barWidth - (CGFloat(age) + slide) * barPitch
+        bars.reserveCapacity(visibleCount + 1)
+        for age in (0...visibleCount).reversed() {
+            let x = width - inkWidth - (CGFloat(age) + slide) * pitch
             // Older slices have slid fully past the left edge.
-            guard x + barWidth > 0 else { break }
-            let level = CGFloat(unitInterval(Double(rawLevel)))
+            guard x + inkWidth > 0 else { continue }
+            let index = meter.levels.count - 1 - age
+            let level = index >= 0 ? CGFloat(unitInterval(Double(meter.levels[index]))) : 0
             let barHeight = minimumBarHeight + level * (height - minimumBarHeight)
             // Louder bars are brighter as well as taller, so silent dots recede. The oldest
             // bars fade into the left edge to show that time runs left to right.
             let loudness = quietOpacity + (loudOpacity - quietOpacity) * Double(level)
             let pastFade = min(1, max(minimumPastFade, Double((x + barWidth / 2) / pastFadeWidth)))
             bars.append(Bar(
-                frame: CGRect(x: x, y: (height - barHeight) / 2, width: barWidth, height: barHeight),
+                frame: CGRect(x: x, y: (height - barHeight) / 2, width: inkWidth, height: barHeight),
                 opacity: loudness * pastFade
             ))
         }
-        return Array(bars.reversed())
+        return bars
     }
 
-    static let barCount = MicrophoneLevelHistory.completedSliceCount
+    static let barCount = 15
     static let barWidth: CGFloat = 3
     static let barSpacing: CGFloat = 2
     /// A silent slice is a small dot, not an empty gap, so the waveform still reads as

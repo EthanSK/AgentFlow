@@ -953,19 +953,22 @@ struct RecorderStatusDisplay: View {
     @ObservedObject var recorder: Recorder
     let menuBarHeight: CGFloat?
     let realtimeStreamSleeping: Bool
+    let fillsWaveformWidth: Bool
 
     init(
         currentState: RecordingState,
         completionDisposition: RecordingCompletionDisposition,
         recorder: Recorder,
         menuBarHeight: CGFloat? = nil,
-        realtimeStreamSleeping: Bool = false
+        realtimeStreamSleeping: Bool = false,
+        fillsWaveformWidth: Bool = false
     ) {
         self.currentState = currentState
         self.completionDisposition = completionDisposition
         self.recorder = recorder
         self.menuBarHeight = menuBarHeight
         self.realtimeStreamSleeping = realtimeStreamSleeping
+        self.fillsWaveformWidth = fillsWaveformWidth
     }
 
     var body: some View {
@@ -990,7 +993,8 @@ struct RecorderStatusDisplay: View {
                 // Observe the 30 Hz audio meter only in this tiny waveform subtree.
                 // The parent recorder cards include streaming text, icons, controls,
                 // and layout animations and must not all redraw for every meter tick.
-                AudioVisualizer(audioMeter: recorder.audioMeter, color: .white, isActive: true)
+                AudioVisualizer(audioMeter: recorder.audioMeter, color: .white, isActive: true,
+                                fillsAvailableWidth: fillsWaveformWidth)
                     .scaleEffect(y: menuBarHeight != nil ? min(1.0, (menuBarHeight! - 8) / 25) : 1.0, anchor: .center)
                     // The waveform keeps moving while GPT Live sleeps because capture
                     // continues. An overlay (not extra width) marks the resting network

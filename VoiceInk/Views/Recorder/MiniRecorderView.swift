@@ -131,26 +131,28 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             .padding(.leading, 10)
             .animation(.easeInOut(duration: 0.2), value: shouldShowCancelButton)
 
-            Spacer(minLength: 0)
-                .frame(maxHeight: .infinity)
-                .background(RecorderPanelDragSurface())
+            if !stateProvider.showsLiveWaveform {
+                controlBarSpacer
+            }
 
             HStack(spacing: 6) {
                 RecorderStatusDisplay(
                     currentState: stateProvider.recordingState,
                     completionDisposition: stateProvider.completionDisposition,
                     recorder: recorder,
-                    realtimeStreamSleeping: stateProvider.showsRealtimeStreamSleepingBadge
+                    realtimeStreamSleeping: stateProvider.showsRealtimeStreamSleepingBadge,
+                    fillsWaveformWidth: stateProvider.showsLiveWaveform
                 )
                 .background(RecorderPanelDragSurface())
                 if let chatBanner, !chatBanner.separateRow {
                     RecorderChatBanner(layout: chatBanner)
                 }
             }
+            .padding(.horizontal, stateProvider.showsLiveWaveform ? 8 : 0)
 
-            Spacer(minLength: 0)
-                .frame(maxHeight: .infinity)
-                .background(RecorderPanelDragSurface())
+            if !stateProvider.showsLiveWaveform {
+                controlBarSpacer
+            }
 
             // Ethan's "cloud icon" is the current Mode chooser. It moved from
             // beside the waveform to the right controls; the middle stays status-only.
@@ -164,6 +166,12 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             .padding(.trailing, 12)
         }
         .frame(height: chatBanner.flatMap { $0.separateRow ? nil : $0.height } ?? MiniRecorderLayoutMetrics.controlBarHeight)
+    }
+
+    private var controlBarSpacer: some View {
+        Spacer(minLength: 0)
+            .frame(maxHeight: .infinity)
+            .background(RecorderPanelDragSurface())
     }
 
     private var transcriptSection: some View {

@@ -49,6 +49,10 @@ protocol RecorderStateProvider: AnyObject {
 }
 
 extension RecorderStateProvider {
+    var showsLiveWaveform: Bool {
+        recordingState == .recording && !microphoneOff && completionDisposition != .clipboardOnly
+    }
+
     func liveContextEditorHeight(width: CGFloat, contextHeight: CGFloat) -> CGFloat {
         guard canTypeInHUD else { return 0 }
         return MiniRecorderLayoutMetrics.typingHeight(text: typedInput, width: width,
