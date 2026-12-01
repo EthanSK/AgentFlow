@@ -72,9 +72,11 @@ struct MicrophoneWaveformTests {
         #expect(meter.levels.last == MicrophoneLevelScale.displayLevel(forDecibels: -20))
         #expect(abs(meter.currentSliceProgress - 0.33) < 1e-9)
         // The slice still being captured is already drawn at the right edge.
-        let newest = try #require(AudioVisualizerLayout.bars(for: meter, slidesWithCapturedAudio: true).last)
+        let firstSound = AudioVisualizerLayout.bars(for: meter, width: 543, slidesWithCapturedAudio: true)
+        #expect(firstSound.count == 1)
+        let newest = try #require(firstSound.last)
         #expect(newest.frame.height > AudioVisualizerLayout.minimumBarHeight)
-        #expect(newest.frame.maxX <= AudioVisualizerLayout.width)
+        #expect(abs(newest.frame.maxX - (543 - 0.33 * AudioVisualizerLayout.barPitch)) < 1e-9)
     }
 
     @Test func shortUtteranceScrollsAwayLeavingExactSilence() {
@@ -233,14 +235,15 @@ struct MicrophoneWaveformTests {
         #expect(AudioVisualizerLayout.bars(for: meter, slidesWithCapturedAudio: true) == first)
     }
 
-    @Test func louderSlicesDrawTallerBrighterBarsAndSilenceDrawsDots() throws {
-        let silent = AudioVisualizerLayout.bars(for: .silent, slidesWithCapturedAudio: true)
-        #expect(silent.count == AudioVisualizerLayout.barCount)
-        #expect(silent.allSatisfy { $0.frame.height == AudioVisualizerLayout.minimumBarHeight })
-        #expect(silent.allSatisfy { $0.opacity <= AudioVisualizerLayout.quietOpacity })
+    @Test func louderSlicesDrawTallerBrighterBarsAndSilenceStaysBlank() throws {
+        for width in [CGFloat(73), 543, 1100] {
+            for slides in [false, true] {
+                #expect(AudioVisualizerLayout.bars(for: .silent, width: width, slidesWithCapturedAudio: slides).isEmpty)
+            }
+        }
 
         var previous: AudioVisualizerLayout.Bar?
-        for level: Float in [0, 0.25, 0.5, 1] {
+        for level: Float in [0.001, 0.25, 0.5, 1] {
             let meter = AudioMeter(levels: Array(repeating: level, count: 16), currentSliceProgress: 0)
             let newest = try #require(AudioVisualizerLayout.bars(for: meter, slidesWithCapturedAudio: true).last)
             if let previous {
@@ -255,7 +258,7 @@ struct MicrophoneWaveformTests {
     @Test func newestSoundIsOnTheRightAndOldestOnTheLeft() {
         let newestOnly = AudioVisualizerLayout.bars(for: meter(loudAges: [0]), slidesWithCapturedAudio: false)
         #expect(newestOnly.last?.frame.height == AudioVisualizerLayout.height)
-        #expect(newestOnly.dropLast().allSatisfy { $0.frame.height == AudioVisualizerLayout.minimumBarHeight })
+        #expect(newestOnly.count == 1)
         // Age 14 is the oldest slice still on screen when bars do not slide.
         let oldestOnly = AudioVisualizerLayout.bars(for: meter(loudAges: [14]), slidesWithCapturedAudio: false)
         #expect(oldestOnly.first?.frame.height == AudioVisualizerLayout.height)
@@ -296,8 +299,8 @@ struct MicrophoneWaveformTests {
         #expect(try #require(peaks.first).frame.minX == 210)
         #expect(try #require(peaks.last).frame.maxX == 613)
         #expect(wide.allSatisfy { $0.frame.width == AudioVisualizerLayout.barWidth })
-        #expect(wide.count == 123)
-        #expect(veryWide.count <= MicrophoneLevelHistory.completedSliceCount)
+        #expect(wide.count == 2)
+        #expect(veryWide.count == 2)
         #expect(veryWide.last?.frame.maxX == 1_100)
         #expect(AudioVisualizerLayout.bars(for: meter, width: 0, slidesWithCapturedAudio: true).isEmpty)
     }
@@ -307,7 +310,7 @@ struct MicrophoneWaveformTests {
     @Test func waveformCodeHasNoClockRandomnessOrRipple() throws {
         let file = try source("VoiceInk/Views/Recorder/AudioVisualizerView.swift")
         let start = try #require(file.range(of: "struct AudioVisualizer: View {"))
-        let end = try #require(file.range(of: "struct StaticVisualizer: View {", range: start.upperBound..<file.endIndex))
+        let end = try #require(file.range(of: "// MARK: - Processing Status Display", range: start.upperBound..<file.endIndex))
         let code = file[start.lowerBound..<end.lowerBound]
             .split(separator: "\n")
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
@@ -355,7 +358,7 @@ struct MicrophoneWaveformTests {
         let clear = try #require(pause.range(of: "resetAudioMeter()"))
         #expect(stopMeter.lowerBound < hardwarePause.lowerBound && hardwarePause.lowerBound < clear.lowerBound)
 
-        // Microphone-off typing never starts the meter, so its waveform stays flat.
+        // Microphone-off typing never starts the meter, so its waveform stays blank.
         let typingStart = try body(of: "        if initiallyPaused {", in: recorder,
                                    until: "        // Bind History metadata")
         #expect(typingStart.contains("return nil"))
@@ -393,7 +396,7 @@ struct MicrophoneWaveformTests {
 
     // MARK: Native renders
 
-    @Test @MainActor func visualizerPaintsDotsForSilenceAndFullBarsForLoudSound() async throws {
+    @Test @MainActor func visualizerLeavesSilenceBlankAndDrawsFullBarsForLoudSound() async throws {
         let size = CGSize(width: AudioVisualizerLayout.width, height: AudioVisualizerLayout.height)
         let loud = meter(loudAges: Set(0...15))
         func render(_ meter: AudioMeter, isActive: Bool = true,
@@ -420,11 +423,10 @@ struct MicrophoneWaveformTests {
         let loudImage = try await render(loud)
         let silent = paintedExtent(silentImage, pointHeight: size.height)
         let full = paintedExtent(loudImage, pointHeight: size.height)
-        // Silent dots stay in the 4 pt centre band (plus antialiasing); loud bars fill the slot.
-        #expect(silent.count > 0)
-        #expect(silent.minY >= 11 && silent.maxY <= 17, "silent rows \(silent.minY)...\(silent.maxY)")
+        // Quiet startup paints no bars; loud sound still fills the slot.
+        #expect(silent.count == 0)
         #expect(full.maxY - full.minY >= 26, "loud rows \(full.minY)...\(full.maxY)")
-        #expect(full.count > silent.count * 4)
+        #expect(full.count > 0)
         // An inactive waveform ignores the meter entirely.
         let inactive = try await render(loud, isActive: false)
         #expect(changedRegion(silentImage, inactive, hostSize: size).count == 0)
@@ -535,11 +537,9 @@ struct MicrophoneWaveformTests {
 
                 // Measure in recorder points, before the HUD scale.
                 let everything = changedRegion(silent, loud, hostSize: size).scaled(by: 1 / scale)
-                // Position comes from the tall bright bars. The half-size Notch's dim
-                // dots differ by about 0.10 per RGB channel between native colour-space
-                // conversions; do not let that tiny centre-row change define the loud
-                // bars' bounds. The whole-card containment check keeps its stricter
-                // threshold, and exact silence still compares every pixel. — GPT-6.1 Sol
+                // Use the tall bright bars to locate the sound at fractional scales.
+                // Whole-card containment keeps the standard comparison threshold.
+                // — GPT-6.1 Sol, GPT-6.2 Sol
                 let recent = changedRegion(silent, newest, hostSize: size, minimumDifference: 0.5).scaled(by: 1 / scale)
                 let past = changedRegion(silent, earlier, hostSize: size, minimumDifference: 0.5).scaled(by: 1 / scale)
                 #expect(everything.count > 0 && recent.count > 0 && past.count > 0, "\(label)")

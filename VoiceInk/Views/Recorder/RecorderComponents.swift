@@ -1016,8 +1016,10 @@ struct RecorderStatusDisplay: View {
                     .frame(width: 40, height: 20)
                     .transition(.opacity)
             } else {
-                StaticVisualizer(color: .white)
-                    .scaleEffect(y: menuBarHeight != nil ? min(1.0, (menuBarHeight! - 8) / 25) : 1.0, anchor: .center)
+                // Reserve the idle slot without suggesting that it contains sound.
+                Color.clear
+                    .frame(width: AudioVisualizerLayout.width, height: AudioVisualizerLayout.minimumBarHeight)
+                    .accessibilityHidden(true)
                     .transition(.opacity)
             }
         }

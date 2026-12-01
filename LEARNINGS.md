@@ -719,6 +719,11 @@ given, adding measured 100 ms slices at the existing bar thickness within a
 fixed 160-slice ring. There is no new geometry feedback, audio-thread work, or
 animation clock. Mic-off, paused and processing rows retain their own status.
 
+Ethan asked for the space before his first sound to be blank. Leave zero-level
+slices unpainted, including idle, while preserving each slice's position in the
+audio history. The time between sounds still scrolls through the same reserved
+row, without decorative dots or any change to the measured loudness floor.
+
 ## 2026-12-01 — Dispatch browser playback at accepted recording actions
 
 Ethan asked for video Pause and Play first when clicking the recording button.

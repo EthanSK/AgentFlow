@@ -10,7 +10,7 @@ import SwiftUI
 /// bar shared one smoothed, boosted level multiplied by a clock-driven sine ripple and a
 /// centre bump, so the shape came from the clock rather than his voice. Each bar
 /// now shows one measured slice of `AudioMeter`, and drawing is a pure function of that
-/// value: no clock, no randomness, no implicit animation. Silence draws flat dim dots,
+/// value: no clock, no randomness, no implicit animation. Silence leaves empty slots
 /// and no captured audio means no movement. Reduce Motion steps whole bars instead of
 /// sliding. The compact size remains 73 × 28 pt. A wider canvas shows more
 /// measured slices with the same height and bar thickness.
@@ -93,14 +93,17 @@ enum AudioVisualizerLayout {
         var bars: [Bar] = []
         bars.reserveCapacity(visibleCount + 1)
         for age in (0...visibleCount).reversed() {
+            let index = meter.levels.count - 1 - age
+            guard index >= 0 else { continue }
+            let level = CGFloat(unitInterval(Double(meter.levels[index])))
+            // Ethan asked for empty sound before the first sound to be blank. Silent
+            // slices take up time so earlier speech still moves, but they draw no ink.
+            guard level > 0 else { continue }
             let x = width - inkWidth - (CGFloat(age) + slide) * pitch
             // Older slices have slid fully past the left edge.
             guard x + inkWidth > 0 else { continue }
-            let index = meter.levels.count - 1 - age
-            let level = index >= 0 ? CGFloat(unitInterval(Double(meter.levels[index]))) : 0
             let barHeight = minimumBarHeight + level * (height - minimumBarHeight)
-            // Louder bars are brighter as well as taller, so silent dots recede. The oldest
-            // bars fade into the left edge to show that time runs left to right.
+            // Faint measured sound stays dim. The oldest bars fade into the left edge.
             let loudness = quietOpacity + (loudOpacity - quietOpacity) * Double(level)
             let pastFade = min(1, max(minimumPastFade, Double((x + barWidth / 2) / pastFadeWidth)))
             bars.append(Bar(
@@ -114,8 +117,7 @@ enum AudioVisualizerLayout {
     static let barCount = 15
     static let barWidth: CGFloat = 3
     static let barSpacing: CGFloat = 2
-    /// A silent slice is a small dot, not an empty gap, so the waveform still reads as
-    /// listening. — Claude Opus 5.5
+    /// The shortest visible bar is for faint measured sound above the display floor. — GPT-6.2 Sol
     static let minimumBarHeight: CGFloat = 4
     static let height: CGFloat = 28
     static var barPitch: CGFloat { barWidth + barSpacing }
@@ -130,25 +132,6 @@ enum AudioVisualizerLayout {
     /// Clamps to 0...1 and treats a non-finite value as silence. — Claude Opus 5.5
     private static func unitInterval(_ value: Double) -> Double {
         value.isFinite ? min(1, max(0, value)) : 0
-    }
-}
-
-// Flat bars shown when the recorder is idle (no audio input)
-struct StaticVisualizer: View {
-    private let barCount = 15
-    private let barWidth: CGFloat = 3
-    private let barHeight: CGFloat = 4
-    private let barSpacing: CGFloat = 2
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: barSpacing) {
-            ForEach(0..<barCount, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: barWidth / 2)
-                    .fill(color.opacity(0.5))
-                    .frame(width: barWidth, height: barHeight)
-            }
-        }
     }
 }
 

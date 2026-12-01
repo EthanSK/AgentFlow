@@ -21,8 +21,8 @@ struct AudioMeter: Equatable, Sendable {
     let currentSliceProgress: Double
 
     /// Fresh capture, input at/below the quiet floor and microphone-off typing use this
-    /// flat state. Silence carries no slide progress, so equal quiet ticks do not redraw
-    /// every panel. Actual room noise above the floor remains visible. — GPT-6.1 Sol
+    /// zero-level state. Silence carries no slide progress, so equal quiet ticks do not
+    /// redraw every panel. Actual room noise above the floor remains visible. — GPT-6.1 Sol, GPT-6.2 Sol
     static let silent = AudioMeter(
         levels: Array(repeating: 0, count: MicrophoneLevelHistory.completedSliceCount + 1),
         currentSliceProgress: 0
