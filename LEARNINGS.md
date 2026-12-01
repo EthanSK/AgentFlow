@@ -722,9 +722,16 @@ resumed video can reach an open mic during that tail.
 The recording start ID owns both browser notifications. Canceling a reservation
 or failing to start settles the exact ID. A later hardware stop cannot repeat
 the release, and explicit preserve-playback stops still clear ownership without
-playing the tab. An explicit
-keyboard-only start has no browser pause until its first microphone enable.
-Keep ordinary capture pause/resume and the Primary click classifier separate.
+playing the tab. An explicit keyboard-only start has no browser pause until
+its first microphone enable. Keep ordinary capture pause/resume and the Primary
+click classifier separate.
+
+The Codex pane-focus helper also listened to the old recording broadcasts.
+Mark the browser commands with a notification object and retain separate
+post-hardware capture signals for that helper. The current native bridge
+observes the same names with no object filter. The focus helper still accepts
+untagged broadcasts from older Agent Flow builds and ignores the early ones
+so a change in video timing cannot interrupt its microphone-tail focus guard.
 
 ## 2026-11-24 — Release YouTube playback before restoring Codex Voice
 

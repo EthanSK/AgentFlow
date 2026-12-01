@@ -66,8 +66,9 @@ class Recorder: NSObject, ObservableObject {
     private var audioRestorationTask: Task<Void, Never>?
     private var recordingMediaPauseLease: RecordingMediaPauseLease?
     private var chatGPTVoiceMuteLease: ChatGPTVoiceCaptureMuteLease?
-    let videoPlaybackActivity = RecordingActivityNotifier()
+    let recordingActivity = RecordingActivityNotifier()
     private var videoPlaybackCaptureOwner: UUID?
+    private var captureActivityStarted = false
     private var keyboardStartAwaitingCapture = false
 
     /// Audio chunk callback for streaming. Can be updated while recording;
@@ -378,6 +379,8 @@ class Recorder: NSObject, ObservableObject {
             )
 
             startAudioMeterTimer()
+            captureActivityStarted = true
+            recordingActivity.captureStarted()
             inputDeviceState.confirmDevice(inputDeviceSnapshot, for: inputSelectionCaptureID)
             if let inputDeviceSnapshot {
                 logger.notice("Recording input captured name=\(inputDeviceSnapshot.name, privacy: .public) uid=\(inputDeviceSnapshot.uid, privacy: .public) file=\(url.lastPathComponent, privacy: .public)")
@@ -402,7 +405,7 @@ class Recorder: NSObject, ObservableObject {
     func enableMicrophoneCapture() async throws {
         guard keyboardStartAwaitingCapture else { try await resumeRecording(); return }
         let videoPlaybackOwner = videoPlaybackCaptureOwner
-        if let videoPlaybackOwner { videoPlaybackActivity.begin(for: videoPlaybackOwner) }
+        if let videoPlaybackOwner { recordingActivity.beginVideoPause(for: videoPlaybackOwner) }
         let lease = playbackController.beginRecordingPause()
         recordingMediaPauseLease = lease
         if lease.requestsPause { pauseMedia(for: lease) }
@@ -410,13 +413,15 @@ class Recorder: NSObject, ObservableObject {
         do {
             try await resumeRecording()
         } catch {
-            if let videoPlaybackOwner { videoPlaybackActivity.finish(for: videoPlaybackOwner) }
+            if let videoPlaybackOwner { recordingActivity.finishVideoPause(for: videoPlaybackOwner) }
             recordingMediaPauseLease = nil
             playbackController.finishRecordingPause(lease, playbackDisposition: .restoreOwnedPlayback)
             throw error
         }
         keyboardStartAwaitingCapture = false
+        captureActivityStarted = true
         SoundManager.shared.playStartSound()
+        recordingActivity.captureStarted()
     }
 
     /// Temporarily releases the microphone while preserving this recording's open
@@ -531,7 +536,7 @@ class Recorder: NSObject, ObservableObject {
         // teardown paths can still own the pause. Only finish this capture's ID
         // so an old hardware stop cannot resume a newer reservation's video.
         if let videoPlaybackCaptureOwner {
-            videoPlaybackActivity.finish(for: videoPlaybackCaptureOwner, disposition: playbackDisposition)
+            recordingActivity.finishVideoPause(for: videoPlaybackCaptureOwner, disposition: playbackDisposition)
         }
         videoPlaybackCaptureOwner = nil
         inputDeviceState.endCapture()
@@ -547,6 +552,8 @@ class Recorder: NSObject, ObservableObject {
         chatGPTVoiceMuteLease = nil
         let mediaPauseLease = recordingMediaPauseLease
         recordingMediaPauseLease = nil
+        let shouldFinishCaptureActivity = captureActivityStarted
+        captureActivityStarted = false
         keyboardStartAwaitingCapture = false
 
         // Capture current recorder to stop it on the serial hardware queue.
@@ -608,11 +615,15 @@ class Recorder: NSObject, ObservableObject {
         )
 
         audioRestorationTask?.cancel()
-        if mediaPauseLease != nil || muteLease != nil {
+        if shouldFinishCaptureActivity || mediaPauseLease != nil || muteLease != nil {
             audioRestorationTask = Task {
                 guard !Task.isCancelled else { return }
                 await mediaController.unmuteSystemAudio()
             }
+        }
+
+        if shouldFinishCaptureActivity {
+            recordingActivity.captureStopped(disposition: playbackDisposition)
         }
 
         // Voice restoration still follows the actual hardware stop timestamp.

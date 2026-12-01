@@ -2476,7 +2476,7 @@ struct VoiceInkTests {
             range: join.upperBound..<stopBody.endIndex
         ))
         let restoringNotifier = try #require(stopBody.range(of:
-            "videoPlaybackActivity.finish(for: videoPlaybackCaptureOwner, disposition: playbackDisposition)"
+            "recordingActivity.finishVideoPause(for: videoPlaybackCaptureOwner, disposition: playbackDisposition)"
         ))
         #expect(restoringNotifier.lowerBound < join.lowerBound)
         #expect(join.lowerBound < finish.lowerBound)
@@ -4020,14 +4020,14 @@ struct VoiceInkTests {
         #expect(!resumeBody.contains("pauseMedia(for:"))
         #expect(pauseBody.contains("pendingMediaPause?.cancel()"))
         #expect(pauseBody.contains("await pendingMediaPause?.value"))
-        #expect(!pauseBody.contains("videoPlaybackActivity."))
-        #expect(!resumeBody.contains("videoPlaybackActivity."))
+        #expect(!pauseBody.contains("recordingActivity."))
+        #expect(!resumeBody.contains("recordingActivity."))
 
         // Normal recording start/final stop remain the sole paired boundaries.
         #expect(startBody.contains("beginRecordingPause()"))
         #expect(startBody.contains("if mediaPauseLease.requestsPause"))
         #expect(startBody.contains("pauseMedia(for: mediaPauseLease)"))
-        #expect(startBody.contains("videoPlaybackActivity.begin(for: videoPlaybackOwner)"))
+        #expect(startBody.contains("recordingActivity.beginVideoPause(for: videoPlaybackOwner)"))
         let mediaReservation = try #require(startBody.range(
             of: "let mediaPauseLease = playbackController.beginRecordingPause()"
         ))
@@ -4044,7 +4044,7 @@ struct VoiceInkTests {
         #expect(mediaReservation.lowerBound < hardwareStart.lowerBound)
         #expect(startupMediaJoin.lowerBound < hardwareStart.lowerBound)
         #expect(stopBody.contains("playbackController.finishRecordingPause("))
-        #expect(stopBody.contains("videoPlaybackActivity.finish(for: videoPlaybackCaptureOwner"))
+        #expect(stopBody.contains("recordingActivity.finishVideoPause(for: videoPlaybackCaptureOwner"))
     }
 
     @Test @MainActor func recorderDoesNotOpenAUHALBeforePlaybackPauseCompletes() async throws {
@@ -4990,7 +4990,7 @@ struct VoiceInkTests {
         #expect(taskBody.contains("mediaController.unmuteSystemAudio()"))
         #expect(!taskBody.contains("playbackController."))
         #expect(!taskBody.contains("resumeMedia"))
-        #expect(!taskBody.contains("videoPlaybackActivity."))
+        #expect(!taskBody.contains("recordingActivity."))
     }
 
     @Test func recorderClosesOrPausesHardwareBeforeJoiningBestEffortMedia() throws {

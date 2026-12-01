@@ -21,45 +21,58 @@ struct RecordingStopSafetyTests {
         let mediaJoin = try #require(body.range(of: "await pendingMediaPause?.value"))
         let finishPlayback = try #require(body.range(of: "playbackController.finishRecordingPause("))
         let finishYouTube = try #require(body.range(
-            of: "videoPlaybackActivity.finish(for: videoPlaybackCaptureOwner, disposition: playbackDisposition)"
+            of: "recordingActivity.finishVideoPause(for: videoPlaybackCaptureOwner, disposition: playbackDisposition)"
         ))
+        let finishCapture = try #require(body.range(of: "recordingActivity.captureStopped("))
         let stopVoice = try #require(body.range(of: "await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped("))
         let restoreVoice = try #require(body.range(of: "await ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture("))
 
         #expect(finishYouTube.lowerBound < hardwareStop.lowerBound)
         #expect(hardwareStop.lowerBound < mediaJoin.lowerBound)
         #expect(mediaJoin.lowerBound < finishPlayback.lowerBound)
-        #expect(finishPlayback.lowerBound < stopVoice.lowerBound)
+        #expect(finishPlayback.lowerBound < finishCapture.lowerBound)
+        #expect(finishCapture.lowerBound < stopVoice.lowerBound)
         #expect(stopVoice.lowerBound < restoreVoice.lowerBound)
-        #expect(body.components(separatedBy: "videoPlaybackActivity.finish(").count == 2)
+        #expect(body.components(separatedBy: "recordingActivity.finishVideoPause(").count == 2)
         #expect(body.contains("at: stoppedAt, reason: \"stopped\""))
     }
 
     @Test @MainActor func youtubePlaybackDispatchIsImmediateAndBelongsToTheExactStart() {
         var events: [String] = []
-        let playback = RecordingActivityNotifier(post: { events.append($0.rawValue) })
+        var objects: [String?] = []
+        let playback = RecordingActivityNotifier { name, object in
+            events.append(name.rawValue)
+            objects.append(object)
+        }
         let first = UUID()
         let replacement = UUID()
         let next = UUID()
         let started = "com.ethansk.voiceink.recordingStarted"
         let stopped = "com.ethansk.voiceink.recordingStopped"
         let preserved = "com.ethansk.voiceink.recordingStoppedPreservingPlayback"
+        let captureStarted = "com.ethansk.voiceink.recordingCaptureStarted.v1"
+        let captureStopped = "com.ethansk.voiceink.recordingCaptureStopped.v1"
+        let browser = "agent-flow-browser-playback"
 
-        playback.finish(for: first) // Typing without a microphone.
+        playback.finishVideoPause(for: first) // Typing without a microphone.
         #expect(events.isEmpty)
-        playback.begin(for: first)
+        playback.beginVideoPause(for: first)
         #expect(events == [started])
-        playback.begin(for: first)
-        playback.begin(for: replacement)
-        playback.finish(for: first) // Late hardware teardown is stale.
+        playback.beginVideoPause(for: first)
+        playback.beginVideoPause(for: replacement)
+        playback.finishVideoPause(for: first) // Late hardware teardown is stale.
         #expect(events == [started])
-        playback.finish(for: replacement, disposition: .preserveCurrentPlayback)
-        playback.finish(for: replacement)
+        playback.finishVideoPause(for: replacement, disposition: .preserveCurrentPlayback)
+        playback.finishVideoPause(for: replacement)
         #expect(events == [started, preserved])
-        playback.begin(for: next)
-        playback.finish(for: next) // Normal stop or a failed start.
-        playback.finish(for: next) // The hardware tail has now closed.
-        #expect(events == [started, preserved, started, stopped])
+        playback.beginVideoPause(for: next)
+        playback.captureStarted()
+        playback.finishVideoPause(for: next) // The microphone tail is still open.
+        #expect(events == [started, preserved, started, captureStarted, stopped])
+        playback.finishVideoPause(for: next)
+        playback.captureStopped(disposition: .restoreOwnedPlayback)
+        #expect(events == [started, preserved, started, captureStarted, stopped, captureStopped])
+        #expect(objects == [browser, browser, browser, nil, browser, nil])
     }
 
     @Test func acceptedStartDispatchesYouTubeBeforeHUDAndHardwareWork() throws {
@@ -69,7 +82,7 @@ struct RecordingStopSafetyTests {
         let body = engine[commit.upperBound..<end.lowerBound]
         let accept = try #require(body.range(of: "guard canCommitRecordingStartReservation(requestID)"))
         let pause = try #require(body.range(
-            of: "if typingFocusStartID != requestID { recorder.videoPlaybackActivity.begin(for: requestID) }"
+            of: "if typingFocusStartID != requestID { recorder.recordingActivity.beginVideoPause(for: requestID) }"
         ))
         let render = try #require(body.range(of: "startupPresentation.commit("))
         #expect(accept.lowerBound < pause.lowerBound)
@@ -84,11 +97,11 @@ struct RecordingStopSafetyTests {
         let pauseCapture = try #require(recorder.range(of: "    func pauseRecording()"))
         let enableBody = recorder[enable.upperBound..<pauseCapture.lowerBound]
         let typingGuard = try #require(enableBody.range(of: "guard keyboardStartAwaitingCapture"))
-        let firstEnable = try #require(enableBody.range(of: "videoPlaybackActivity.begin("))
+        let firstEnable = try #require(enableBody.range(of: "recordingActivity.beginVideoPause("))
         let otherMedia = try #require(enableBody.range(of: "playbackController.beginRecordingPause()"))
         #expect(typingGuard.lowerBound < firstEnable.lowerBound)
         #expect(firstEnable.lowerBound < otherMedia.lowerBound)
-        #expect(enableBody.contains("videoPlaybackActivity.finish(for: videoPlaybackOwner)"))
+        #expect(enableBody.contains("recordingActivity.finishVideoPause(for: videoPlaybackOwner)"))
     }
 
     @Test func recordingStopDelayAppliesOnlyToLiveMicrophoneCapture() {
@@ -110,7 +123,7 @@ struct RecordingStopSafetyTests {
         let stopBody = engine[toggle.upperBound...]
         let duplicateGuard = try #require(stopBody.range(of: "active.pendingStopDelay == nil"))
         let finishYouTube = try #require(stopBody.range(
-            of: "videoPlaybackActivity.finish(for: active.startID, disposition: stopPlaybackDisposition)"
+            of: "recordingActivity.finishVideoPause(for: active.startID, disposition: stopPlaybackDisposition)"
         ))
         let acknowledge = try #require(stopBody.range(of: "active.acknowledgeCaptureFinish()"))
         let wait = try #require(stopBody.range(of: "try await delay.value"))

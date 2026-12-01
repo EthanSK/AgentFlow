@@ -40,6 +40,10 @@ TYPING_BOX_RETURN_ON = "com.ethansk.voiceink.typingBoxKeyboardReturnOn"  # Must 
 TYPING_BOX_RETURN_OFF = "com.ethansk.voiceink.typingBoxKeyboardReturnOff"  # Must match Agent Flow's RecorderTypingFocus.
 RECORDING_STARTED = "com.ethansk.voiceink.recordingStarted"  # Must match Agent Flow's RecordingActivityNotifier.
 RECORDING_STOPPED_PRESERVING_PLAYBACK = "com.ethansk.voiceink.recordingStoppedPreservingPlayback"  # Must match Agent Flow's RecordingActivityNotifier.
+CAPTURE_STARTED = "com.ethansk.voiceink.recordingCaptureStarted.v1"
+CAPTURE_STOPPED = "com.ethansk.voiceink.recordingCaptureStopped.v1"
+BROWSER_PLAYBACK_OBJECT = "agent-flow-browser-playback"
+PRESERVE_PLAYBACK_OBJECT = "preserve-playback"
 
 
 @dataclass(frozen=True)
@@ -416,9 +420,11 @@ class Inspector(NSObject):
             self, "control:", CONTROL_NAME, control_object(OPTIONS.demo),
             NSNotificationSuspensionBehaviorDeliverImmediately)
         if self.claude_focuser:
-            center.addObserver_selector_name_object_suspensionBehavior_(
-                self, "recordingStopped:", RECORDING_STOPPED, None, NSNotificationSuspensionBehaviorDeliverImmediately)
-        for name in (RECORDING_STARTED, RECORDING_STOPPED, RECORDING_STOPPED_PRESERVING_PLAYBACK):  # Separate from the dormant Claude stop trigger above, which stays off.
+            for name in (RECORDING_STOPPED, CAPTURE_STOPPED):
+                center.addObserver_selector_name_object_suspensionBehavior_(
+                    self, "recordingStopped:", name, None, NSNotificationSuspensionBehaviorDeliverImmediately)
+        for name in (RECORDING_STARTED, RECORDING_STOPPED, RECORDING_STOPPED_PRESERVING_PLAYBACK,
+                     CAPTURE_STARTED, CAPTURE_STOPPED):
             center.addObserver_selector_name_object_suspensionBehavior_(
                 self, "agentFlowRecordingChanged:", name, None, NSNotificationSuspensionBehaviorDeliverImmediately)
         for name in (TYPING_BOX_RETURN_ON, TYPING_BOX_RETURN_OFF):
@@ -1084,10 +1090,16 @@ class Inspector(NSObject):
         self.agent_flow_epoch += 1
 
     def agentFlowRecordingChanged_(self, notification):
-        self.agent_flow_recording = str(notification.name()) == RECORDING_STARTED
+        # Older Agent Flow builds use untagged recording edges. The browser-only
+        # edges on newer builds cannot release focus protection during the mic tail.
+        if notification.object() == BROWSER_PLAYBACK_OBJECT:
+            return
+        self.agent_flow_recording = str(notification.name()) in (RECORDING_STARTED, CAPTURE_STARTED)
         self.agent_flow_epoch += 1
 
     def recordingStopped_(self, notification):
+        if notification.object() in (BROWSER_PLAYBACK_OBJECT, PRESERVE_PLAYBACK_OBJECT):
+            return
         # Every Agent Flow finish posts this, including cancel and the clipboard-only
         # "Won't paste" finish; Ethan accepted that those also move focus to the Prompt.
         app = K.NSWorkspace.sharedWorkspace().frontmostApplication()

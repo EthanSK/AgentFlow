@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
+from Foundation import NSNotification
 
 from helper_runtime import LatestResult, SingleInstance
 from launch_agent import configuration
@@ -119,7 +120,7 @@ class LifecycleTests(unittest.TestCase):
         first.close.assert_called_once()
         second.close.assert_not_called()
         names = [c.args[1] for c in center.addObserver_selector_name_object_suspensionBehavior_.call_args_list]
-        self.assertEqual(names, (["control:"] + ["agentFlowRecordingChanged:"] * 3 + ["typingBoxReturnChanged:"] * 2) * 2)
+        self.assertEqual(names, (["control:"] + ["agentFlowRecordingChanged:"] * 5 + ["typingBoxReturnChanged:"] * 2) * 2)
         owner.reader.create_app.assert_not_called()
 
     def test_agent_flow_state_turns_the_typing_box_flag_on_and_off(self):
@@ -139,6 +140,21 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(owner.agent_flow_recording, recording)
         owner.typingBoxReturnChanged_(Mock(**{"name.return_value": inspector.TYPING_BOX_RETURN_ON}))
         self.assertEqual(owner.agent_flow_epoch, 5)
+
+    def test_browser_playback_edges_do_not_change_focus_protection(self):
+        owner = inspector.Inspector.alloc().init()
+        owner.agent_flow_recording, owner.agent_flow_epoch = False, 0
+        for name, marker, recording, epoch in (
+            (inspector.RECORDING_STARTED, inspector.BROWSER_PLAYBACK_OBJECT, False, 0),
+            (inspector.CAPTURE_STARTED, None, True, 1),
+            (inspector.RECORDING_STOPPED, inspector.BROWSER_PLAYBACK_OBJECT, True, 1),
+            (inspector.RECORDING_STOPPED_PRESERVING_PLAYBACK, inspector.BROWSER_PLAYBACK_OBJECT, True, 1),
+            (inspector.CAPTURE_STOPPED, inspector.PRESERVE_PLAYBACK_OBJECT, False, 2),
+        ):
+            notification = NSNotification.notificationWithName_object_(name, marker)
+            owner.agentFlowRecordingChanged_(notification)
+            self.assertEqual(owner.agent_flow_recording, recording)
+            self.assertEqual(owner.agent_flow_epoch, epoch)
 
     def test_agent_flow_launch_resets_the_typing_box_flag_without_reconnecting(self):
         owner = inspector.Inspector.alloc().init()

@@ -268,7 +268,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // Ethan wants the video paused on accepted Start, ahead of HUD
             // rendering, Mode selection and opening the microphone. A raw press
             // that can still become a completion gesture owns no browser action.
-            if typingFocusStartID != requestID { recorder.videoPlaybackActivity.begin(for: requestID) }
+            if typingFocusStartID != requestID { recorder.recordingActivity.beginVideoPause(for: requestID) }
             startupPresentation.commit(requestID, activationUptime: preparedRecordingStart.activationUptime)
         }
         return true
@@ -305,7 +305,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             typingFocusStartID = requestID
             // A late typing modifier can claim an accepted request before the
             // session exists. Balance only that request's already-posted pause.
-            recorder.videoPlaybackActivity.finish(for: requestID)
+            recorder.recordingActivity.finishVideoPause(for: requestID)
         }
     }
 
@@ -971,7 +971,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         startupPresentation.clear(requestID)
         if typingFocusStartID == requestID { typingFocusStartID = nil }
         guard recordingStartReservation.pendingID == requestID else { return }
-        recorder.videoPlaybackActivity.finish(for: requestID)
+        recorder.recordingActivity.finishVideoPause(for: requestID)
         if preparedRecordingStart?.requestID == requestID {
             preparedRecordingStart = nil
         }
@@ -1023,7 +1023,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             guard !active.shouldCancel, active.pendingStopDelay == nil else { return }
             // Release the exact browser video at the accepted Stop. AUHAL and
             // realtime still capture the full configured tail independently.
-            recorder.videoPlaybackActivity.finish(for: active.startID, disposition: stopPlaybackDisposition)
+            recorder.recordingActivity.finishVideoPause(for: active.startID, disposition: stopPlaybackDisposition)
             // Flush composition before the editor collapses, without sealing its
             // run before the final captured words. This is presentation only:
             // the existing real 600 ms tail and its capture owner remain intact.
@@ -1368,7 +1368,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         guard recordingStartReservation.consume(startRequestID),
               activeRecordingSession == nil else {
             if activeRecordingSession?.startID != startRequestID {
-                recorder.videoPlaybackActivity.finish(for: startRequestID)
+                recorder.recordingActivity.finishVideoPause(for: startRequestID)
             }
             startupPresentation.clear(startRequestID)
             recordingStartIdentityTask?.cancel()
@@ -1390,7 +1390,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             from: startRequestID,
             to: session.id
         ) else {
-            recorder.videoPlaybackActivity.finish(for: startRequestID)
+            recorder.recordingActivity.finishVideoPause(for: startRequestID)
             startupPresentation.clear(startRequestID)
             recordingStartIdentityTask?.cancel()
             // Normally a failed transfer means reset already removed the reservation.
@@ -1773,7 +1773,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 return
             }
             self.logger.error("Recording failed to start: \(error, privacy: .public)")
-            recorder.videoPlaybackActivity.finish(for: startID)
+            recorder.recordingActivity.finishVideoPause(for: startID)
             await self.recorder.stopRecording()
             session.transcriptionSession?.cancel()
             // Keyboard input can now precede the audio handshake. A failed
@@ -2492,7 +2492,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     //     unwinds; here we just flag + mark it cancelling.
     func cancelSession(_ session: RecordingSession) async {
         if session.phase == .recording {
-            recorder.videoPlaybackActivity.finish(for: session.startID)
+            recorder.recordingActivity.finishVideoPause(for: session.startID)
         }
         // VIPPDebug: poison point. For a recording session this is a clean discard; for an
         // in-flight one it inserts into canceledPipelineTranscriptionIDs which the pipeline's
@@ -2570,10 +2570,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
         preparedRecordingStart = nil
         startupPresentation = RecorderStartupPresentation()
         if let pendingStart = recordingStartReservation.pendingID {
-            recorder.videoPlaybackActivity.finish(for: pendingStart)
+            recorder.recordingActivity.finishVideoPause(for: pendingStart)
         }
         if let activeRecordingSession {
-            recorder.videoPlaybackActivity.finish(for: activeRecordingSession.startID)
+            recorder.recordingActivity.finishVideoPause(for: activeRecordingSession.startID)
         }
         recordingStartReservation.invalidate()
         activeRecordingDeliveryBarrier.reset()

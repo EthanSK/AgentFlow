@@ -106,6 +106,13 @@ click on a Claude desktop chat pane puts the caret at the end of that pane's
 - Agents cannot check this live because Computer Use refuses Claude's own window.
   Fixture tests cover the logic; Ethan's real clicks are the live check.
 
+The focus guard follows microphone-capture notifications on current Agent Flow
+builds. Tagged browser playback notifications leave it alone, so YouTube can
+resume during the real microphone tail. Earlier builds send untagged recording
+notifications, which the same helper still accepts.
+If updating the app and this optional helper together, update the helper first
+so it can distinguish the two kinds of notification before the app sends them.
+
 ## Claude Prompt focus on Agent Flow stop (disabled)
 
 Disabled by Ethan later on 2026-10-19 (`ENABLED = False` in `claude_prompt_focuser.py`):
@@ -118,7 +125,8 @@ Claude's Prompt box when Agent Flow stops recording**). Agent Flow's Primary
 finish pastes into whatever has keyboard focus, and Claude desktop drops the
 paste once a click on its conversation or a button has taken focus off the
 composer (Codex instead routes a paste to its remembered input). On Agent Flow's
-`com.ethansk.voiceink.recordingStopped` broadcast, and only while Claude
+`com.ethansk.voiceink.recordingCaptureStopped.v1` broadcast (or the untagged
+legacy `com.ethansk.voiceink.recordingStopped` broadcast), and only while Claude
 (`com.anthropic.claudefordesktop`) is frontmost, `claude_prompt_focuser.py` finds
 the `AXTextArea` named `Prompt` inside the `AXGroup` whose name ends in ` pane`
 (measured on Claude 2.42304.0: `Primary pane`) that holds focus, then writes
