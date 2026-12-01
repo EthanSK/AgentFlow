@@ -4980,11 +4980,11 @@ struct VoiceInkTests {
             of: "audioRestorationTask = Task {",
             range: finishCall.upperBound..<source.endIndex
         ))
-        let voiceRestore = try #require(source.range(
-            of: "await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped(",
+        let captureStopped = try #require(source.range(
+            of: "if shouldFinishCaptureActivity {",
             range: restorationTask.upperBound..<source.endIndex
         ))
-        let taskBody = source[restorationTask.lowerBound..<voiceRestore.lowerBound]
+        let taskBody = source[restorationTask.lowerBound..<captureStopped.lowerBound]
 
         #expect(finishCall.lowerBound < restorationTask.lowerBound)
         #expect(taskBody.contains("mediaController.unmuteSystemAudio()"))
