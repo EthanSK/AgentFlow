@@ -5597,6 +5597,17 @@ code was captured. This investigation does not fix inline capture. Side-by-side 
 a verified alternative in the isolated host, not permission to override Ethan's
 display-specific inline preference. No native code or installed runtime changed.
 
+**2026-12-01 recheck:** Agent Flow 577 logged an unavailable read for an inline
+deletion in VS Code 1.148.0, then captured a separate modified-side highlight
+through the live bridge in the same recording. A retained earlier prompt also
+contains a valid original-side Git range. VS Code's inline red rows still live
+in an accessibility-hidden view zone. Its
+[own Copy handler](https://github.com/microsoft/vscode/blob/661626d0e72f97806550790a98fb87116c9db825/src/vs/editor/browser/widget/diffEditor/components/diffEditorViewZones/copySelection.ts#L27-L65)
+translates that DOM selection to the original file before writing the clipboard.
+That native Copy support does not expose an editor selection to the companion.
+For automatic capture, use the actual original pane in Side by Side. Do not
+infer a range from the modified cursor or invoke Copy as a passive probe.
+
 ## 2026-09-27 — Download-first users need an extras-only setup path
 
 The notarized ZIP contains Agent Flow, not the Codex skill or YouTube companion. The
