@@ -709,6 +709,23 @@ The Developer ID local build was installed through the idle-only restart and
 answered the app readiness check with the same signing requirement and updater
 identity. The verified build 537 rollback is retained.
 
+## 2026-12-01 — Dispatch browser playback at accepted recording actions
+
+Ethan asked for video Pause and Play first when clicking the recording button.
+Post the existing browser pause at the committed Start, before rendering the
+startup HUD, and release the owned browser pause at accepted Stop, before the
+real microphone tail. Chrome still decides whether to act on the same video
+using its existing playback ownership. The 600 ms tail, hardware timestamps,
+Spotify, and Codex Voice use their own boundaries. Speaker audio from the
+resumed video can reach an open mic during that tail.
+
+The recording start ID owns both browser notifications. Canceling a reservation
+or failing to start settles the exact ID. A later hardware stop cannot repeat
+the release, and explicit preserve-playback stops still clear ownership without
+playing the tab. An explicit
+keyboard-only start has no browser pause until its first microphone enable.
+Keep ordinary capture pause/resume and the Primary click classifier separate.
+
 ## 2026-11-24 — Release YouTube playback before restoring Codex Voice
 
 `Recorder.stopRecording` closed AUHAL, then awaited the same-call Voice stop and

@@ -164,9 +164,10 @@ Build 536 posted the YouTube stop notification only after awaiting Voice's
 recording-stop and same-call mute restoration work. Hardware capture was already
 closed, so those readbacks unnecessarily delayed playback. Release only the
 existing owned playback episode before that Voice work; retain the actual hardware
-stop timestamp and await Voice cleanup before teardown completes. Do not compensate
-with a state-blind media toggle or resume during the configured live audio tail.
-Reconsider a later YouTube release only if a measured dependency requires it.
+stop timestamp and await Voice cleanup before teardown completes. A state-blind
+media toggle is still inappropriate. Ethan superseded the old post-tail timing
+on 2026-12-01 for the browser video alone. See the accepted recording action
+boundary in `LEARNINGS.md`.
 
 ## 2026-11-22 — CLI acceptance is not active-turn event delivery
 

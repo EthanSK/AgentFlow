@@ -66,7 +66,8 @@ class Recorder: NSObject, ObservableObject {
     private var audioRestorationTask: Task<Void, Never>?
     private var recordingMediaPauseLease: RecordingMediaPauseLease?
     private var chatGPTVoiceMuteLease: ChatGPTVoiceCaptureMuteLease?
-    private var recordingActivityStarted = false
+    let videoPlaybackActivity = RecordingActivityNotifier()
+    private var videoPlaybackCaptureOwner: UUID?
     private var keyboardStartAwaitingCapture = false
 
     /// Audio chunk callback for streaming. Can be updated while recording;
@@ -253,7 +254,10 @@ class Recorder: NSObject, ObservableObject {
         }
     }
 
-    func startRecording(toOutputFile url: URL, initiallyPaused: Bool = false) async throws -> RecordingInputDeviceSnapshot? {
+    func startRecording(toOutputFile url: URL, initiallyPaused: Bool = false,
+                        startRequestID: UUID
+    ) async throws -> RecordingInputDeviceSnapshot? {
+        videoPlaybackCaptureOwner = startRequestID
         let inputSelectionCaptureID = inputDeviceState.beginCapture()
         // The idle refresh delay coalesces hardware notifications, never a user's Start press.
         // Invalidation already reached CoreAudioRecorder, so prepare() below rebuilds immediately
@@ -374,12 +378,6 @@ class Recorder: NSObject, ObservableObject {
             )
 
             startAudioMeterTimer()
-            // Complementary to the recording media-pause lease: broadcast "recording started" so the external YouTube
-            // helper app can pause a playing YouTube tab in Chrome (which MediaRemote can't reach).
-            // Posted in the success branch only, so a failed start (which falls into catch →
-            // stopRecording) won't emit a started without a matching real recording.
-            RecordingActivityNotifier.postRecordingStarted()
-            recordingActivityStarted = true
             inputDeviceState.confirmDevice(inputDeviceSnapshot, for: inputSelectionCaptureID)
             if let inputDeviceSnapshot {
                 logger.notice("Recording input captured name=\(inputDeviceSnapshot.name, privacy: .public) uid=\(inputDeviceSnapshot.uid, privacy: .public) file=\(url.lastPathComponent, privacy: .public)")
@@ -403,6 +401,8 @@ class Recorder: NSObject, ObservableObject {
     /// first capture owns a new media episode; ordinary resume remains untouched.
     func enableMicrophoneCapture() async throws {
         guard keyboardStartAwaitingCapture else { try await resumeRecording(); return }
+        let videoPlaybackOwner = videoPlaybackCaptureOwner
+        if let videoPlaybackOwner { videoPlaybackActivity.begin(for: videoPlaybackOwner) }
         let lease = playbackController.beginRecordingPause()
         recordingMediaPauseLease = lease
         if lease.requestsPause { pauseMedia(for: lease) }
@@ -410,14 +410,13 @@ class Recorder: NSObject, ObservableObject {
         do {
             try await resumeRecording()
         } catch {
+            if let videoPlaybackOwner { videoPlaybackActivity.finish(for: videoPlaybackOwner) }
             recordingMediaPauseLease = nil
             playbackController.finishRecordingPause(lease, playbackDisposition: .restoreOwnedPlayback)
             throw error
         }
         keyboardStartAwaitingCapture = false
-        recordingActivityStarted = true
         SoundManager.shared.playStartSound()
-        RecordingActivityNotifier.postRecordingStarted()
     }
 
     /// Temporarily releases the microphone while preserving this recording's open
@@ -528,6 +527,13 @@ class Recorder: NSObject, ObservableObject {
     func stopRecording(
         playbackDisposition: RecordingStopPlaybackDisposition = .restoreOwnedPlayback
     ) async {
+        // An accepted Stop has already released the browser. Errors and other
+        // teardown paths can still own the pause. Only finish this capture's ID
+        // so an old hardware stop cannot resume a newer reservation's video.
+        if let videoPlaybackCaptureOwner {
+            videoPlaybackActivity.finish(for: videoPlaybackCaptureOwner, disposition: playbackDisposition)
+        }
+        videoPlaybackCaptureOwner = nil
         inputDeviceState.endCapture()
         audioMuteTask?.cancel()
         audioMuteTask = nil
@@ -541,8 +547,6 @@ class Recorder: NSObject, ObservableObject {
         chatGPTVoiceMuteLease = nil
         let mediaPauseLease = recordingMediaPauseLease
         recordingMediaPauseLease = nil
-        let shouldFinishActivity = recordingActivityStarted
-        recordingActivityStarted = false
         keyboardStartAwaitingCapture = false
 
         // Capture current recorder to stop it on the serial hardware queue.
@@ -604,32 +608,15 @@ class Recorder: NSObject, ObservableObject {
         )
 
         audioRestorationTask?.cancel()
-        if shouldFinishActivity || mediaPauseLease != nil || muteLease != nil {
+        if mediaPauseLease != nil || muteLease != nil {
             audioRestorationTask = Task {
                 guard !Task.isCancelled else { return }
                 await mediaController.unmuteSystemAudio()
             }
         }
 
-        // Complementary to finishing the recording media-pause lease: broadcast "recording stopped" so the external YouTube
-        // helper app can resume the tab it paused. Posted synchronously here (not inside the
-        // delayed audioRestorationTask) so the resume isn't subject to the audio-resumption delay.
-        // The helper only resumes a tab it actually paused, so a spurious stop (e.g. reset on
-        // launch) or a cancel is a safe no-op on the YouTube side. Cancel == stop at this layer.
-        if shouldFinishActivity {
-            switch playbackDisposition {
-            case .restoreOwnedPlayback:
-                RecordingActivityNotifier.postRecordingStopped()
-            case .preserveCurrentPlayback:
-                RecordingActivityNotifier.postRecordingStoppedPreservingPlayback()
-            }
-        }
-
-        // Ethan wants YouTube back before returning to Voice. Capture is already
-        // closed and the owned media episode has finished above; do not hold it
-        // behind Voice's separate speaker/microphone restoration readbacks.
-        // Keep the exact hardware-stop time for the Voice interval, and still await
-        // its same-call restoration before completing this recorder teardown.
+        // Voice restoration still follows the actual hardware stop timestamp.
+        // The browser's earlier playback edge is separate from this capture lease.
         // Found and fixed by GPT-6.1 Sol.
         if let muteLease {
             await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped(muteLease, at: stoppedAt, reason: "stopped")
