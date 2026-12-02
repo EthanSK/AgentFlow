@@ -93,12 +93,13 @@ is supplied.
   can read a screenshot path when the session has access to that file. Claude
   Chat, Cowork, and remote Code sessions need context they can access, such as
   inline text or an attached image.
-- **YouTube Bridge:** clone this repository into a folder you will keep, then follow the
-  [companion's requirements and installer](companions/youtube-bridge/README.md#requirements-and-standalone-source).
-  Run `./companions/youtube-bridge/scripts/install.sh` from the repository root. This builds
-  and installs only the helper, native host and login LaunchAgent; it does not rebuild or
-  replace Agent Flow. It needs Apple Command Line Tools and Python 3, then one manual
-  unpacked-extension load in Chrome. Full Xcode is not required for this companion.
+- **Chrome video controls:** open the Dashboard’s **Set Up** section, or choose **Chrome Video Setup**
+  under **Help & Resources**. The Mac Helper and Chrome Extension each have their own instructions and
+  connection check. **Ask Agent** opens an editable Codex draft. **Copy Prompt** works with other local agents.
+  For a first Mac helper install, clone this repository into a folder you will keep, then follow the
+  [companion’s source installer](companions/youtube-bridge/README.md#install). It builds the Bridge and registers
+  the native host using Apple Command Line Tools and Python 3. Keep a working Bridge and matching extension
+  package if you already have them.
 
 ### Build from source instead
 
@@ -144,11 +145,11 @@ when no recording or transcription is active. The companion has its own
    while recording and pause media on built-in speakers.
 3. If you installed the YouTube Bridge, open `chrome://extensions`, enable Developer mode, load
    `companions/youtube-bridge/dist/extension` as an unpacked extension, then reload the YouTube
-   tabs you want it to control. The expected extension ID is `kjcofljkanbdomkahdicnibojcoagmjl`.
-   The helper's login LaunchAgent is `com.ethan.youtubeSpotifyMediaKey`; the native host is
-   registered for that extension ID. The installer cannot silently approve Chrome's unpacked
-   extension for you. Keep the checkout in place: Chrome's native-host registration and unpacked
-   extension point into its `dist/` directory.
+   tabs you want it to control when you’re ready. The extension asks to access HTTP and HTTPS sites,
+   including signed-in pages. Verify the extension ID `kjcofljkanbdomkahdicnibojcoagmjl` and look for
+   **Connected** next to **Chrome bridge** in its popup. In Agent Flow’s Chrome Video Setup, **Check Again**
+   reports the Mac helper and Chrome connection separately. Keep the checkout in place because the
+   native host and unpacked extension refer to its build files.
 4. If you installed the context skill, use a new Codex task or ask Codex to reload skills if it
    does not appear. The skill helps an agent interpret inline references; screenshot tags still
    contain **paths**, not uploaded image pixels.

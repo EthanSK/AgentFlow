@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AE19CF440000000000000004 /* ChromeVideoSetupWizard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE19CF440000000000000002 /* ChromeVideoSetupWizard.swift */; };
+		AE19CF440000000000000003 /* ChromeVideoSetupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE19CF440000000000000001 /* ChromeVideoSetupModel.swift */; };
 		E1342C1F2EB4844800CED8A2 /* Atomics in Frameworks */ = {isa = PBXBuildFile; productRef = E1342C1E2EB4844800CED8A2 /* Atomics */; };
 		E13461ED2FD1CCCD005B6A81 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = E13461EC2FD1CCCD005B6A81 /* MarkdownUI */; };
 		E161D4A12F41ECB90086F83D /* CloudKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E161D4A02F41ECB90086F83D /* CloudKit.framework */; };
@@ -55,6 +57,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		AE19CF440000000000000002 /* ChromeVideoSetupWizard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChromeVideoSetupWizard.swift; path = "companions/youtube-bridge/setup/ChromeVideoSetupWizard.swift"; sourceTree = SOURCE_ROOT; };
+		AE19CF440000000000000001 /* ChromeVideoSetupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChromeVideoSetupModel.swift; path = "companions/youtube-bridge/setup/ChromeVideoSetupModel.swift"; sourceTree = SOURCE_ROOT; };
 		E11473B02CBE0F0A00318EE4 /* AgentFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AgentFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E11473C32CBE0F0B00318EE4 /* VoiceInkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoiceInkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E11473CD2CBE0F0B00318EE4 /* VoiceInkUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoiceInkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -121,6 +125,8 @@
 		E11473A72CBE0F0A00318EE4 = {
 			isa = PBXGroup;
 			children = (
+				AE19CF440000000000000001 /* ChromeVideoSetupModel.swift */,
+				AE19CF440000000000000002 /* ChromeVideoSetupWizard.swift */,
 				E11473B22CBE0F0A00318EE4 /* VoiceInk */,
 				E11473C62CBE0F0B00318EE4 /* VoiceInkTests */,
 				E11473D02CBE0F0B00318EE4 /* VoiceInkUITests */,
@@ -317,6 +323,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AE19CF440000000000000003 /* ChromeVideoSetupModel.swift in Sources */,
+				AE19CF440000000000000004 /* ChromeVideoSetupWizard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -479,7 +487,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 583;
+				CURRENT_PROJECT_VERSION = 584;
 				DEVELOPMENT_ASSET_PATHS = "\"VoiceInk/Preview Content\"";
 				DEVELOPMENT_TEAM = V6J6A3VWY2;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -516,7 +524,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 583;
+				CURRENT_PROJECT_VERSION = 584;
 				DEVELOPMENT_ASSET_PATHS = "\"VoiceInk/Preview Content\"";
 				DEVELOPMENT_TEAM = V6J6A3VWY2;
 				ENABLE_HARDENED_RUNTIME = YES;

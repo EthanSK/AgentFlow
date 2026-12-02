@@ -94,6 +94,9 @@ struct DashboardContent: View {
     @State private var isModelStatsPanelPresented = false
     @State private var isAccessibilityEnabled = AXIsProcessTrusted()
     @State private var isSystemInfoCopied = false
+    @StateObject private var chromeVideoSetup = ChromeVideoSetupModel()
+    @State private var chromeVideoSetupStep: ChromeVideoSetupStep?
+    @AppStorage("HideChromeVideoSetupReminder") private var hideChromeVideoSetup = false
 
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
@@ -121,6 +124,7 @@ struct DashboardContent: View {
                 GeometryReader { geometry in
                     ScrollView {
                         VStack(spacing: 24) {
+                            chromeVideoSetupReminder
                             heroSection
 
                             if !isAccessibilityEnabled {
@@ -129,7 +133,7 @@ struct DashboardContent: View {
 
                             voiceInkStatsSection
 
-                            HelpAndResourcesSection()
+                            HelpAndResourcesSection(onOpenChromeSetup: openChromeVideoSetup)
 
                             Spacer(minLength: 20)
 
@@ -146,11 +150,16 @@ struct DashboardContent: View {
             }
         }
         .task {
+            chromeVideoSetup.refresh()
             await loadDashboardStatsEfficiently()
+        }
+        .sheet(item: $chromeVideoSetupStep) { step in
+            ChromeVideoSetupWizard(model: chromeVideoSetup, step: step)
         }
         .onAppear(perform: refreshAccessibilityStatus)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshAccessibilityStatus()
+            chromeVideoSetup.refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: .sessionMetricsDidChange)) { _ in
             dashboardStatsTask?.cancel()
@@ -169,6 +178,19 @@ struct DashboardContent: View {
         )) {
             ModelPerformancePanel(onClose: closeModelStatsPanel)
         }
+    }
+
+    @ViewBuilder
+    private var chromeVideoSetupReminder: some View {
+        if !hideChromeVideoSetup {
+            DashboardChromeVideoSetup(model: chromeVideoSetup, onOpen: { chromeVideoSetupStep = $0 }) {
+                hideChromeVideoSetup = true
+            }
+        }
+    }
+
+    private func openChromeVideoSetup() {
+        chromeVideoSetupStep = chromeVideoSetup.installation.bridge == .ready ? .chrome : .bridge
     }
 
     private var accessibilityReminder: some View {
@@ -216,6 +238,7 @@ struct DashboardContent: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 24) {
+                    chromeVideoSetupReminder
                     VStack(spacing: 20) {
                         Image(systemName: "waveform")
                             .font(.system(size: 56, weight: .semibold))
@@ -234,7 +257,7 @@ struct DashboardContent: View {
 
                     // New users need the fork's setup and help links before their
                     // first recording; the session-count branch must not hide them.
-                    HelpAndResourcesSection()
+                    HelpAndResourcesSection(onOpenChromeSetup: openChromeVideoSetup)
                 }
                 .padding(.vertical, 28)
                 .padding(.horizontal, 24)

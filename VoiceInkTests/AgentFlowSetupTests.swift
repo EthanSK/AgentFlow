@@ -32,4 +32,45 @@ struct AgentFlowSetupTests {
         #expect(StarterModeFactory.recommendedTranscriptionModelName(hasOpenAIKey: false)
                 == "parakeet-tdt-0.6b-v3")
     }
+
+    @Test func chromeSetupDistinguishesUnreadableDisabledAndMissingExtensions() throws {
+        let decoder = JSONDecoder()
+        let selection = try decoder.decode(ChromeVideoSetup.ProfileSelection.self, from: Data(
+            #"{"profile":{"last_active_profiles":["Default"]}}"#.utf8
+        ))
+        let empty = try decoder.decode(ChromeVideoSetup.ExtensionPreferences.self, from: Data("{}".utf8))
+        let disabled = try decoder.decode(ChromeVideoSetup.ExtensionPreferences.self, from: Data(
+            #"{"extensions":{"settings":{"kjcofljkanbdomkahdicnibojcoagmjl":{"disable_reasons":[16]},"unrelated":{"disable_reasons":"other schema"}}}}"#.utf8
+        ))
+        let multiple = try decoder.decode(ChromeVideoSetup.ProfileSelection.self, from: Data(
+            #"{"profile":{"last_active_profiles":["Default","Profile 1"]}}"#.utf8
+        ))
+        #expect(ChromeVideoSetup.chromeState(profile: selection, preferences: [empty, nil]) == .unknown)
+        #expect(ChromeVideoSetup.chromeState(profile: selection, preferences: [empty, empty]) == .extensionMissing)
+        #expect(ChromeVideoSetup.chromeState(profile: selection, preferences: [disabled, empty]) == .extensionDisabled)
+        #expect(ChromeVideoSetup.chromeState(profile: multiple, preferences: [empty, empty]) == .unknown)
+    }
+
+    @Test func chromeSetupRequiresMatchingLiveVersionOneReply() {
+        let request = UUID()
+        let fields: [AnyHashable: Any] = ["requestId": request.uuidString, "action": "status", "state": "available", "protocolVersion": 1]
+        #expect(ChromeVideoSetup.Connection.reply(fields, requestID: request) == .connected)
+        #expect(ChromeVideoSetup.Connection.reply(fields, requestID: UUID()) == nil)
+        #expect(ChromeVideoSetup.Connection.reply(fields.merging(["protocolVersion": 2]) { _, new in new }, requestID: request) == .incompatible)
+        #expect(ChromeVideoSetup.Connection.reply(fields.merging(["action": "play"]) { _, new in new }, requestID: request) == nil)
+    }
+
+    @Test func askAgentCreatesAnEditableSetupDraftWithoutAutosend() throws {
+        let package = URL(fileURLWithPath: "/Example + Test/Chrome Package", isDirectory: true)
+        let prompt = ChromeVideoSetup.prompt(for: .chrome, package: package)
+        let url = try #require(ChromeVideoSetup.draftURL(prompt: prompt))
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        #expect(components.scheme == "codex")
+        #expect(components.host == "threads")
+        #expect(components.path == "/new")
+        #expect(components.queryItems == [URLQueryItem(name: "prompt", value: prompt)])
+        #expect(components.percentEncodedQuery?.contains("%2B") == true)
+        #expect(prompt.contains(package.path))
+        #expect(prompt.contains("read-only connection check"))
+    }
 }

@@ -138,7 +138,9 @@
     "artwork/MenuBarIcon.svg": "d61810e3efd8664da29358cec65560fe89e33543c199636c040f020f1841186f",
     "assets/AppIcon.icns": "6b03dfec8c0cd256b4a5cfdd5b5b877f060c0ab3e5b68b259a6f201472fbc6f8",
     "scripts/generate-icon.sh": "d8781684cd9f17a9df7dfdca49ab25e5406c2b0a98c4d963eaf9a8ae849dba62",
-    "scripts/build.sh": "1dcf3291609d076940b5f3202a299dcc3d6993b3480166f78e244216a5ec018d"
+    "scripts/build.sh": "1dcf3291609d076940b5f3202a299dcc3d6993b3480166f78e244216a5ec018d",
+    "setup/ChromeVideoSetupModel.swift": "7b1d5008e243d1822412b73559d6efb90d4341f3b270e934670374e751a4ae1f",
+    "setup/ChromeVideoSetupWizard.swift": "6ba3729fce0dcde222339fd25802394ed7bdb21f93d6dace219b82e60a83f3fc"
   },
   "schema": 1,
   "sourceBaseCommit": "d6b384cce64c0adbe173617a9ea77ec85bc68125",

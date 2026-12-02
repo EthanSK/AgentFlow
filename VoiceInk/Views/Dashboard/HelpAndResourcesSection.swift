@@ -13,6 +13,8 @@ enum AgentFlowResourceURLs {
 }
 
 struct HelpAndResourcesSection: View {
+    let onOpenChromeSetup: () -> Void
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Help & Resources")
@@ -32,6 +34,13 @@ struct HelpAndResourcesSection: View {
                     title: "Full setup guide",
                     color: AppTheme.Sidebar.models,
                     url: AgentFlowResourceURLs.setupGuide
+                )
+
+                resourceAction(
+                    icon: "play.rectangle",
+                    title: "Chrome Video Setup",
+                    color: AppTheme.Sidebar.dashboard,
+                    action: onOpenChromeSetup
                 )
 
                 resourceLink(
@@ -68,9 +77,13 @@ struct HelpAndResourcesSection: View {
     }
     
     private func resourceLink(icon: String, title: LocalizedStringKey, color: Color, url: URL) -> some View {
-        Button(action: {
+        resourceAction(icon: icon, title: title, color: color) {
             NSWorkspace.shared.open(url)
-        }) {
+        }
+    }
+
+    private func resourceAction(icon: String, title: LocalizedStringKey, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 10) {
                 DashboardIconGlyph(systemName: icon, color: color, size: 15, frameSize: 20)
                 
