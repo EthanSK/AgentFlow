@@ -709,6 +709,23 @@ The Developer ID local build was installed through the idle-only restart and
 answered the app readiness check with the same signing requirement and updater
 identity. The verified build 537 rollback is retained.
 
+## 2026-12-02 — Show the running version in both menu bar menus
+
+The first row reads the running bundle's `CFBundleShortVersionString` and is
+informational. The build number still lives in `CFBundleVersion`. For Bridge
+the personal and public package versions come from their respective extension
+manifests. Validate a public package against its own manifest and an installed
+dropdown against its own plist, especially when those versions differ.
+
+Bridge build 12 uses the approved larger suspension span and surfer in the
+existing 18-point slot. The Bay Day app icon is the same export as build 11.
+The actual menu exposes `Agent Flow Bridge 0.2.21` disabled, six status rows,
+and `Quit Agent Flow Bridge` with Command-Q. The main app's build 581 exposes
+`Agent Flow 2.0` disabled and retains the existing `Quit Agent Flow` action.
+Both actual native menus expose their attached rows through Accessibility
+while closed, so title, order, enabled state, and shortcut can be read without
+opening either menu or triggering a command.
+
 ## 2026-12-02 — Give Agent Flow Bridge its own Bay Day artwork
 
 The approved Bay Day vectors live in `companions/youtube-bridge/artwork/`.
