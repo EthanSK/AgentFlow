@@ -1,5 +1,13 @@
 # Learnings
 
+## 2026-12-02 — Qualify both parts of local Chrome video setup
+
+Verify the signed Mac helper and its native messaging registration separately from Chrome. Chrome is ready after a fresh, correlated reply with the expected protocol and capabilities. A host heartbeat can precede the Chrome worker's reply, and another profile's disconnect cannot negate a successful response. A browser that is closed or a profile that cannot be read leaves extension presence unknown.
+
+Keep the Dashboard and standalone Bridge pointed at the shared companion setup sources. Load the matching packaged extension through Chrome's supported unpacked setup, preserving its public key and installed ID. Ask Agent opens an editable draft using the existing Codex setup link. Preview and Copy Prompt give access to the same instructions.
+
+For source `fb410a35`, the six named setup tests passed on the Mac Mini. The installed build 584 showed both native wizards and independently reported that the helper was registered and the saved Chrome profile lacked the extension. A completed Chrome round trip requires loading it and checking again. Opening the draft URL does not prove composer delivery.
+
 ---
 **Date:** 2026-11-30T22:25:14Z
 **Trigger:** Ethan requested auto-reconnect in Codex chat 01a22e62-e89e-71f1-b7a6-f552b1abf66b on 2026-11-30.
