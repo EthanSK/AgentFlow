@@ -9,13 +9,13 @@ No private API keys, mouse profiles or personal settings are bundled.
 | Agent Flow app | Recording, live recorder, transcription and final paste | [Notarized Mac download](https://github.com/EthanSK/AgentFlow/releases/latest); macOS 14.4+. Xcode is only needed to build from source. |
 | Your OpenAI API key and macOS grants | Recommended GPT Live transcription and input delivery | Create an [OpenAI API key](https://platform.openai.com/api-keys), enable API billing, then grant Microphone and Accessibility in macOS. A local Parakeet model remains available. |
 | [Context interpretation skill](.agents/skills/interpret-agent-flow-context/SKILL.md) | Helping local Codex and Claude Code read selection and screenshot references | Run the standalone skill installer below, before or after installing the app |
-| [Agent Flow Bridge](companions/youtube-bridge/README.md) | Pausing the playing YouTube or supported website video when dictation starts, plus optional Agentic Mouse Chrome controls | Separate optional installer; Chrome requires manual extension setup and all-HTTP/HTTPS website access |
+| [Agent Flow Bridge](companions/youtube-bridge/README.md) | Pausing the playing YouTube or supported website video when dictation starts, plus optional Agentic Mouse Chrome controls | [Signed Mac app](companions/youtube-bridge/README.md#install), then Chrome extension setup and website access |
 | [Paired Voice mute](PAIRED_VOICE_MUTE.md) | Muting ChatGPT Voice on another explicitly configured Mac while this Mac records | Optional Agent Flow 491+ feature on both Macs; existing Agent Bridge SSH pairing, recipient microphone shortcut and Accessibility grant; explicit setup, off by default |
 | [Agentic Mouse](https://ethansk.github.io/agentic-mouse/) | Optional hardware control layer and extra mouse actions | Separate app and setup; not bundled with Agent Flow |
 | [Better Git VS Code](https://marketplace.visualstudio.com/items?itemName=EthanSK.better-git-vscode) 1.2.99+ | Mouse highlights in local code editors; code-editor use is confirmed, while diff editors have isolated-test coverage only | Install from the VS Code Marketplace and activate the updated extension; no extra LaunchAgent or permission grant |
 | Programmable mouse | Optional hands-free Primary and Next buttons | Map in your own mouse software; Agent Flow also works from its keyboard shortcut |
 
-The YouTube helper is the only login LaunchAgent installed by this repository's setup. Agent Flow
+The developer source installer can register the Bridge as a login LaunchAgent. Agent Flow
 runs as a normal app; its optional update check reads only this repository's Agent Flow releases and is notification-only.
 The old fork auto-update LaunchAgent is intentionally disabled and is **not** part of setup.
 
@@ -96,10 +96,7 @@ is supplied.
 - **Chrome video controls:** open the Dashboard’s **Set Up** section, or choose **Chrome Video Setup**
   under **Help & Resources**. The Mac Helper and Chrome Extension each have their own instructions and
   connection check. **Ask Agent** opens an editable Codex draft. **Copy Prompt** works with other local agents.
-  For a first Mac helper install, clone this repository into a folder you will keep, then follow the
-  [companion’s source installer](companions/youtube-bridge/README.md#install). It builds the Bridge and registers
-  the native host using Apple Command Line Tools and Python 3. Keep a working Bridge and matching extension
-  package if you already have them.
+  [Install the signed Bridge app](companions/youtube-bridge/README.md#install) for its own updater and bundled Chrome host.
 
 ### Build from source instead
 
@@ -117,9 +114,10 @@ installs it in `~/Applications`, and opens it. It refuses an existing Agent Flow
 its older name, rather than overwrite settings or interrupt a recording.
 It also requires a persistent app process before reporting a successful launch.
 
-For the bundled YouTube companion and Codex context skill too, use
+For the source-built Bridge and Codex context skill, use
 `./scripts/install-first-use.sh --all` **on a first installation only**. You can choose just
-`--with-youtube-bridge` or `--with-codex-skill` instead. The read-only `--check` option reports
+`--with-youtube-bridge` for the developer Bridge build or `--with-codex-skill` for the skill.
+The read-only `--check` option reports
 which local files exist and whether the floating thumbnail is disabled; it does not prove
 that recording, screenshot capture, Chrome or mouse controls work.
 
@@ -143,13 +141,11 @@ when no recording or transcription is active. The companion has its own
    Never paste an API key into a chat. Auto-send starts off; turn it on per app in Modes if you want
    Return pressed after paste. Check the sound settings too: fresh defaults mute system output
    while recording and pause media on built-in speakers.
-3. If you installed the YouTube Bridge, open `chrome://extensions`, enable Developer mode, load
-   `companions/youtube-bridge/dist/extension` as an unpacked extension, then reload the YouTube
-   tabs you want it to control when you’re ready. The extension asks to access HTTP and HTTPS sites,
+3. For Agent Flow Bridge, follow [Chrome Video Setup](companions/youtube-bridge/setup/README.md)
+   to find the unpacked extension folder, then load it in Chrome if setup asks. The extension asks to access HTTP and HTTPS sites,
    including signed-in pages. Verify the extension ID `kjcofljkanbdomkahdicnibojcoagmjl` and look for
    **Connected** next to **Chrome bridge** in its popup. In Agent Flow’s Chrome Video Setup, **Check Again**
-   reports the Mac helper and Chrome connection separately. Keep the checkout in place because the
-   native host and unpacked extension refer to its build files.
+   reports the Mac helper and Chrome connection separately.
 4. If you installed the context skill, use a new Codex task or ask Codex to reload skills if it
    does not appear. The skill helps an agent interpret inline references; screenshot tags still
    contain **paths**, not uploaded image pixels.

@@ -120,6 +120,14 @@ on its own. Agent Flow and Agentic Mouse are separate apps that send the documen
 
 See [AGENT_SETUP.md](AGENT_SETUP.md) for the agent setup prompt and verification checklist.
 
+## Install
+
+Download the [signed Agent Flow Bridge ZIP](https://github.com/EthanSK/AgentFlow/releases/tag/bridge-v0.3.0-build.17) for macOS 13 or later. The same app supports Apple silicon and Intel. Extract it and move `Agent Flow Bridge.app` into Applications. If you already use Bridge, finish any recording or video action, quit Bridge and replace the app in its existing Applications folder.
+
+Open the app, choose **Open Agent Flow Bridge** from its menu bar item and follow [Chrome Video Setup](setup/README.md). Setup reuses a working unpacked extension folder or copies the included Chrome files to a stable folder for a fresh setup. When moving from an older Bridge that used an external native host, use **Reload** on Agent Flow Bridge in Chrome once after the new app is running and video controls are idle. Verify that **Check Again** reports a connected Chrome bridge.
+
+The menu’s **Check for Updates…** checks Bridge’s own update feed. Future Bridge app updates include the native host.
+
 ## Build and test without installation
 
 ```sh
@@ -134,11 +142,11 @@ dictation first. Keep this folder in its chosen location after installing: Chrom
 registration and unpacked extension refer to its `dist/` paths. If you move it, reinstall and
 load the extension from its new location.
 
-## Install
+## Install from source for development
 
 Starting with Bridge 0.2.22, click the name and version at the top of the Bridge menu, or choose **Open Agent Flow Bridge**. Its window shows the Mac helper and Chrome connection separately. Both setup actions use the same wizard as the Agent Flow Dashboard.
 
-The installer stages the signed menu app under the shared [temporary app staging rule](~/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps). If an install is interrupted, run the same installer to reconcile it before building again. Use the documented install command for future Bridge work.
+Use the source installer to work on the repository’s local build and external native host. Follow [Install](#install) for the distributed app and its updater.
 
 From the Agent Flow repository root:
 

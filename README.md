@@ -127,7 +127,7 @@ The recorder appears on every connected monitor, anchored to the screen bottom b
 
 ## YouTube and Chrome companion
 
-The optional [Agent Flow Bridge](companions/youtube-bridge/README.md) pauses a playing YouTube video when dictation starts and resumes only the video it paused. It also supports Agentic Mouse's YouTube controls, Chrome tab history and website shortcuts. Its extension, macOS helper, tests and install scripts are in this repository; install it separately with the [agent setup guide](companions/youtube-bridge/AGENT_SETUP.md).
+The optional Agent Flow Bridge pauses a playing YouTube video when dictation starts and resumes only the video it paused. It also supports Agentic Mouse’s YouTube controls, Chrome tab history and website shortcuts. [Install the signed Agent Flow Bridge app](companions/youtube-bridge/README.md#install), then connect its Chrome extension through Chrome Video Setup.
 
 ## OBS spoken replies (optional)
 
@@ -147,7 +147,7 @@ cd AgentFlow
 ./scripts/install-first-use.sh
 ```
 
-The first-use installer turns off macOS **Show Floating Thumbnail** so screenshots save immediately, builds an ad-hoc signed app in `~/Applications`, opens it, and refuses to overwrite an existing Agent Flow installation. `./scripts/install-first-use.sh --all` also installs the included YouTube helper, its login LaunchAgent, and the shared Codex/Claude Code context skill. Chrome extension loading, macOS permissions, provider keys, physical mouse mapping and Agentic Mouse remain separate user choices; see the [full setup and verification guide](SETUP.md). `make local` builds to `build.noindex/AgentFlow.app`; it refuses an existing output. [BUILDING.md](BUILDING.md) covers prerequisites and troubleshooting.
+The first-use installer turns off macOS **Show Floating Thumbnail** so screenshots save immediately, builds an ad-hoc signed app in `~/Applications`, opens it, and refuses to overwrite an existing Agent Flow installation. The source installer’s `--all` option also installs the source-built Bridge and the shared Codex/Claude Code context skill. See the [full setup and verification guide](SETUP.md) for the signed downloads and optional components. `make local` builds to `build.noindex/AgentFlow.app` and refuses an existing output. [BUILDING.md](BUILDING.md) covers prerequisites and troubleshooting.
 
 ## Documentation
 

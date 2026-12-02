@@ -4,6 +4,8 @@ Bridge has an independent updater and build number. The first updater-enabled ap
 
 The standalone app checks for updates automatically. Automatic installation is opt-in through Sparkle, as in the main app. The Bridge runtime owns update readiness, Chrome host registration and migration. Setup copies the packaged unpacked extension to a stable user directory. Chrome still manages Load unpacked and Reload. See the [shared Chrome setup guide](../../companions/youtube-bridge/setup/README.md).
 
+Use the [signed ZIP installation guide](../../companions/youtube-bridge/README.md#install) for ordinary installations. The optional first-use source installer serves [local development](../../companions/youtube-bridge/README.md#install-from-source-for-development).
+
 ## First release
 
 Review and qualify the native updater, host migration and shared setup before freezing the commit. The public key in [policy.json](policy.json) must match the separate Bridge Sparkle identity. The manual workflow uses its encrypted `BRIDGE_SPARKLE_ED25519_PRIVATE_KEY` and the Bridge notarization credential in `BRIDGE_APPLE_APP_SPECIFIC_PASSWORD`. The Developer ID certificate, certificate password, Apple account and team come from the existing hosted signing inputs. Keep private key material out of the repository, release assets and logs. The workflow refuses to package a release until the public key is pinned, and checks that the imported key matches before signing.
