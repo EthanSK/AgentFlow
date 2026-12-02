@@ -144,7 +144,7 @@
     "menu-bar/main.swift": "432b0e698479726a2350096180fd40d6e60ff486e75aa8276c9cdef3a0efecac",
     "native-host/AgentFlowBridgeNativeHost.swift": "12283e84d096c24b4278a7772a083b610b02eb2fd1efc258cdff84b67cffb776",
     "scripts/bridge-app-version.json": "9aa26b957ef50b59e51acec2f0623c43ebdfe295705c934c28f2fe9d4cc8a3ca",
-    "scripts/build-release-bundle.py": "97e1a6451e19c330c783e19ee0068c4a52c7d4d8d0854ded723f443eb4139508",
+    "scripts/build-release-bundle.py": "ded576e6c69c8349e4843800d21235166888a4c1e2128b71a9ced3345f129e47",
     "scripts/build.sh": "f79e44173b86a108dff7243cbeb1adcce2559ad0d7f6be0b266737767ea45b99",
     "scripts/generate-icon.sh": "b0858af5f0cdfdbba60ef663640e5cebdfd6c4fe4a47c3a9af23cb83c900372e",
     "scripts/package-extension.sh": "2104477dcc31c752ebfc1bcb061b25ce5503b405858c31499ef299ba7d45547b",

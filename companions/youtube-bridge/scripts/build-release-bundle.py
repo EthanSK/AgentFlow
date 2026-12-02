@@ -57,7 +57,8 @@ def build(output, framework):
                 subprocess.run(command, check=True)
                 slices.append(str(binary))
             subprocess.run(["xcrun", "lipo", "-create", *slices, "-output", str(destination)], check=True)
-            subprocess.run(["xcrun", "lipo", "-verify_arch", "arm64", "x86_64", str(destination)], check=True)
+            for architecture in ("arm64", "x86_64"):
+                subprocess.run(["xcrun", "lipo", str(destination), "-verify_arch", architecture], check=True)
     subprocess.run(["/usr/bin/ditto", str(framework), str(contents / "Frameworks/Sparkle.framework")], check=True)
     for resource in ("AppIcon.icns", "MenuBarIcon.png"):
         shutil.copy2(root / "assets" / resource, contents / "Resources" / resource)
