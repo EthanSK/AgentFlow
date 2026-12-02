@@ -2,7 +2,7 @@
 
 Paste this into your local coding agent:
 
-> Read the Agent Flow README, BUILDING.md and companions/youtube-bridge/README.md in https://github.com/EthanSK/AgentFlow. Inspect my existing installation and preserve local settings. Build Agent Flow and its included YouTube companion using their documented requirements. Run the companion tests, then install it when no dictation is active. Help me load its unpacked extension in Chrome and verify automatic YouTube pause/resume using a disposable video. Do not copy Ethan's paths or private credentials. Report build, install, extension connection and actual playback verification separately.
+> Read the Agent Flow README, BUILDING.md and companions/youtube-bridge/README.md in https://github.com/EthanSK/AgentFlow. Inspect my existing installation and preserve local settings. Build Agent Flow and its included YouTube companion using their documented requirements. Run the companion tests, then install it when no dictation is active. Load its unpacked extension in Chrome using the agent procedure below and verify automatic YouTube pause/resume using a disposable video. Do not copy Ethan's paths or private credentials. Report build, install, extension connection and actual playback verification separately.
 
 ## Agent procedure
 
@@ -16,3 +16,7 @@ Paste this into your local coding agent:
 8. Play the test video, start real Agent Flow dictation, and verify it pauses. Finish dictation and verify that same video resumes. Repeat with an initially paused video: it must stay paused. Manually take over playback during dictation: the final stop must preserve your choice.
 9. If Agentic Mouse is installed, check its documented seek, volume, speed and tab-history controls separately. Its hardware configuration is not bundled here. Current Agent Flow source emits the preserving-playback notification for its recording-time clipboard finish; verify the installed app version before claiming that gesture works on the user's Mac.
 10. Record which runtime and physical checks actually passed. Mock tests do not prove installed playback behavior. Use `scripts/uninstall.sh` only when removal is requested; Chrome's unpacked entry is removed separately in its extension manager.
+
+## If browser tab control cannot open Extensions
+
+Use the supported native Chrome controls if browser tab automation cannot attach to `chrome://extensions`. Verify the intended Chrome profile and the matching unpacked package, then use **Load unpacked** and the native folder picker. Complete the selection after explaining the requested site access and obtaining any confirmation required by the tool. Hand the step back only if the supported controls cannot complete it. A successfully selected folder should be followed by checking the extension's version and a fresh read-only connection reply from the Bridge.
