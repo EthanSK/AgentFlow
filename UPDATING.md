@@ -180,18 +180,19 @@ background launch and global application hiding are different states.
 
 ### Rebuild older versions from Git
 
-Before replacing the installed app, record its exact source commit and build identity, and
-verify the candidate. Use same-filesystem staging for the active atomic swap. Restore the
-outgoing bundle immediately if verification fails. After installed-runtime verification
-passes, retire the outgoing bundle and its staging directory. Keep the source/build receipt
-instead of an app copy. If Ethan requests an older version, rebuild that exact Git commit,
-then sign, install and verify it through the normal guarded procedure.
+For local first installs and guarded replacements, follow Development Workflow’s
+[temporary staging for installed apps](~/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps).
+The public first-use command is `./scripts/install-first-use.sh`, and it refuses
+an existing Agent Flow or VoiceInk++ installation. For a guarded replacement,
+keep the installed Agent Flow signature, candidate checks and cooperative quit
+procedure above. Sparkle owns its own staging for ordinary app updates.
 
-Do not retain outgoing app bundles, ZIP archives or dedicated rollback folders after a
-transaction, or add rollback folders to Search Privacy. Retire confirmed obsolete app copies
-through Trash and unregister only their exact original and Trash LaunchServices paths.
-Preserve recordings, settings, prompts, the official VoiceInk app, Time Machine snapshots and
-published releases. User-corrected — 2026-12-02.
+Before replacing the installed app, record its exact source commit and build identity, and
+verify the candidate. Verify the running PID, build and signature after the
+swap. Follow the shared [older-version recovery policy](~/.codex/skills/development-workflow/references/macos-app-artifacts.md#rebuild-older-versions-instead-of-retaining-rollbacks).
+If Ethan requests an older version, sign and verify the rebuilt Git commit
+through the same Agent Flow update procedure. Preserve the official VoiceInk
+installation, recordings, settings and prompts.
 
 ## Standalone-fork identity — AgentFlow (separate app from the official VoiceInk)
 

@@ -1,5 +1,11 @@
 # Learnings
 
+## 2026-12-02 — Keep first-use installer staging outside Applications
+
+`scripts/install-first-use.sh` is the reusable first-install entry point and refuses replacements. Its Swift staging coordinator uses the existing destination parent for Foundation’s replacement directory, verifies the filesystem and both Applications exclusions, and publishes the candidate with an exclusive rename. A destination that appears during the build belongs to its installer.
+
+The build worker inherits the transaction locks. A separate worker lock distinguishes a finished shell from a descendant that can still write the candidate. On re-entry, the journal identifies the original directory and destination. Cleanup preserves unexpected files and does not touch the destination, including after an interrupted successful rename. The ten inert macOS fixtures exercise these paths and the native-failure fallback. Managed signed replacements and Sparkle still follow their own existing procedures.
+
 ---
 **Date:** 2026-11-30T22:25:14Z
 **Trigger:** Ethan requested auto-reconnect in Codex chat 01a22e62-e89e-71f1-b7a6-f552b1abf66b on 2026-11-30.

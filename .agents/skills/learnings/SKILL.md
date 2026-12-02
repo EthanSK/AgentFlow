@@ -69,12 +69,10 @@ blocker instead. Do not turn a release deadline into a forced stop.
 User-requested automatic safe installation — 2026-09-30; verified with the
 guarded build-390 installation recorded in `LEARNINGS.md`.
 
-For local updates, use the active-transaction staging and recovery procedure in
-[`UPDATING.md`](../../../UPDATING.md#rebuild-older-versions-from-git). Keep the
-exact source/build receipt and rebuild that commit when Ethan requests an older
-version. Retire the outgoing bundle after verification. Do not retain rollback
-bundles, archives, folders, or Search Privacy exemptions. User-corrected —
-2026-12-02.
+For local updates, use Agent Flow’s signing, cooperative quit and installed
+verification procedure in
+[`UPDATING.md`](../../../UPDATING.md#rebuild-older-versions-from-git), which
+links to the shared staging and recovery rules.
 
 1. Resolve the repository root and read its `AGENTS.md`.
 2. Read the newest relevant entries in `LEARNINGS.md` and the matching rejected/superseded sections in `FAILED_APPROACHES.md`. For either mouse button, recording destinations, focus restoration, recorder UI, paste, or auto-send, read `TERMINOLOGY.md` and `RECORDING_DESTINATIONS.md` completely. For background insertion, auto-send, or verification, also read `BACKGROUND_DELIVERY_TEST_MATRIX.md`.
