@@ -3,6 +3,9 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ "${1:-}" == "--release-bundle" ]]; then
+  exec python3 "$repo_root/scripts/build-release-bundle.py" "$@"
+fi
 dist_dir="$repo_root/dist"
 extension_dist="$dist_dir/extension"
 native_dist="$dist_dir/native-host"
@@ -96,6 +99,8 @@ swiftc \
   "$repo_root/menu-bar/VideoMusicResumeRelay.swift" \
   "$repo_root/menu-bar/main.swift" \
   "$repo_root/menu-bar/BridgeSetupWindow.swift" \
+  "$repo_root/menu-bar/BridgeHostRegistration.swift" \
+  "$repo_root/menu-bar/BridgeUpdater.swift" \
   "$repo_root/setup/ChromeVideoSetupModel.swift" \
   "$repo_root/setup/ChromeVideoSetupWizard.swift" \
   -o "$menu_bar_macos/AgentFlowBridge" \

@@ -6,6 +6,13 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
   private let input = FileHandle.standardInput
   private let output = FileHandle.standardOutput
   private let outputLock = NSLock()
+  private let launchBuild: String? = {
+    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+    let app = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard app.pathExtension == "app", let bundle = Bundle(url: app),
+          bundle.bundleIdentifier == "com.ethan.youtubeSpotifyMediaKey" else { return nil }
+    return bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+  }()
   private var heartbeatTimer: Timer?
   private var statusFallbackTimer: Timer?
   private var logPruneTimer: Timer?
@@ -206,6 +213,16 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
     }
 
     switch message.type {
+      case "host-upgrade-reconnect":
+        let now = BridgeNotification.now()
+        guard let launchBuild, message.bridgeId == bridgeId, message.nativeHostBuild == launchBuild,
+              message.nativeHostProcessID == Int(getpid()),
+              let requestID = message.requestId, UUID(uuidString: requestID) != nil,
+              let issued = message.issuedAt,
+              issued <= now, issued >= now - 2500 else { return }
+        postBridgeMessage(type: "bridge-disconnected")
+        exit(0)
+
       case "video-music-prepared", "video-music-provider-observation", "video-music-recording-evidence":
         sendNativeMessage(message)
 
@@ -342,6 +359,8 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
     var message = BridgeMessage(type: type)
     message.bridgeId = bridgeId
     message.nativeTimestamp = BridgeNotification.now()
+    message.nativeHostBuild = launchBuild
+    message.nativeHostProcessID = Int(getpid())
     BridgeNotification.post(message, name: BridgeNotification.bridgeToApp)
   }
 
@@ -349,6 +368,8 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
     var message = chromeMessage
     message.bridgeId = bridgeId
     message.nativeTimestamp = BridgeNotification.now()
+    message.nativeHostBuild = launchBuild
+    message.nativeHostProcessID = Int(getpid())
     BridgeNotification.post(message, name: BridgeNotification.bridgeToApp)
   }
 

@@ -37,12 +37,112 @@ private final class MenuBarMediaKeyController {
   private var lastMediaKeyTapRetryAt = Date.distantPast
   private let mediaKeyTapRetryInterval: TimeInterval = 5
   private var isVoiceInkRecordingActive = false
+  private var controlQuietUntil = Date.distantPast
+  private var updateActivityTimer: Timer?
+  private var updateSpeedHolds: [String: Date] = [:]
+  private var updateReplyHolds: [String: Date] = [:]
+  #if canImport(Sparkle)
+  private var updater: BridgeUpdater?
+  private var olderHost: (bridgeID: String, build: String, pid: Int)?
+  private var hostReconnectAttempt: String?
+  private var isCheckingHostReadiness = false
+  #endif
+
+  var isUpdateReady: Bool {
+    let now = Date()
+    return !isVoiceInkRecordingActive && !pendingVoiceInkReconcile
+      && now >= controlQuietUntil
+      && !updateSpeedHolds.values.contains { $0 > now }
+      && !updateReplyHolds.values.contains { $0 > now }
+  }
+
+  @MainActor func deferUpdateTermination(_ complete: @escaping (Bool) -> Void) -> Bool {
+    #if canImport(Sparkle)
+    guard let updater, updater.hasPendingUpdate else { return false }
+    updater.checkAgentFlow { [weak self] ready in
+      Task { @MainActor in complete(ready && self?.isUpdateReady == true) }
+    }
+    return true
+    #endif
+    return false
+  }
+
+  // All former BridgeNotification.post command call sites pass through here so update
+  // readiness includes bounded commands, physical speed holds and reply pause ownership.
+  private func postBridgeCommand(_ message: BridgeMessage) {
+    let now = Date()
+    let passiveMessages = ["host-status", "hellochat-video-status-request",
+                           "video-music-provider-observation", "video-music-recording-evidence",
+                           "video-music-prepared"]
+    if !passiveMessages.contains(message.type) {
+      controlQuietUntil = now.addingTimeInterval(2.5)
+      if let token = message.holdToken {
+        if message.type == "end-youtube-speed-hold" { updateSpeedHolds.removeValue(forKey: token) }
+        else if message.type == "begin-youtube-speed-hold" || message.type == "renew-youtube-speed-hold" {
+          updateSpeedHolds[token] = now.addingTimeInterval(Double(message.holdLeaseMilliseconds ?? 2500) / 1000)
+        }
+      }
+      scheduleUpdateReadinessCheck()
+    }
+    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+  }
+
+  private func updateReadinessChanged() {
+    #if canImport(Sparkle)
+    Task { @MainActor [weak self] in
+      self?.updater?.activityChanged()
+      self?.reconnectOlderHostIfIdle()
+    }
+    #endif
+  }
+
+  #if canImport(Sparkle)
+  @MainActor private func reconnectOlderHostIfIdle() {
+    guard let olderHost, let updater, !updater.isPreparingRelaunch,
+          !isCheckingHostReadiness, isUpdateReady,
+          olderHost.bridgeID == connectedBridgeId,
+          hostReconnectAttempt != olderHost.bridgeID else { return }
+    isCheckingHostReadiness = true
+    updater.checkAgentFlow { [weak self] ready in
+      guard let self else { return }
+      self.isCheckingHostReadiness = false
+      guard ready, self.isUpdateReady, self.connectedBridgeId == olderHost.bridgeID,
+            self.olderHost?.pid == olderHost.pid else { return }
+      // The old host exits itself once. Chrome's existing reconnect path then
+      // launches the host at its registered path inside the newly installed app.
+      self.hostReconnectAttempt = olderHost.bridgeID
+      var request = BridgeMessage(type: "host-upgrade-reconnect")
+      request.bridgeId = olderHost.bridgeID
+      request.nativeHostBuild = olderHost.build
+      request.nativeHostProcessID = olderHost.pid
+      request.requestId = UUID().uuidString
+      request.issuedAt = BridgeNotification.now()
+      self.postBridgeCommand(request)
+    }
+  }
+  #endif
+
+  private func scheduleUpdateReadinessCheck() {
+    let now = Date()
+    updateSpeedHolds = updateSpeedHolds.filter { $0.value > now }
+    updateReplyHolds = updateReplyHolds.filter { $0.value > now }
+    updateActivityTimer?.invalidate()
+    let deadlines = ([controlQuietUntil] + Array(updateSpeedHolds.values) + Array(updateReplyHolds.values))
+      .filter { $0 > now }
+    guard let deadline = deadlines.min() else { updateReadinessChanged(); return }
+    // Wake at an existing command/lease expiry; there is no repeating readiness poll.
+    updateActivityTimer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+      self?.updateReadinessChanged()
+      self?.scheduleUpdateReadinessCheck()
+    }
+    RunLoop.main.add(updateActivityTimer!, forMode: .common)
+  }
   private var lastRenderedMenuState: [String]?
   private lazy var musicResumeRelay = VideoMusicResumeRelay { [weak self] value in
     guard let self, self.isBridgeConnected else { return }
     var message = value
     message.bridgeId = self.connectedBridgeId
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
   }
 
   // FIX 3 (2026-07-09) — don't DROP a recording start/stop edge that lands while the Chrome bridge is
@@ -92,6 +192,23 @@ private final class MenuBarMediaKeyController {
     }
     startBridgePruning()
     sendStatus("menu-app-started")
+    #if canImport(Sparkle)
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      do {
+        guard try BridgeHostRegistration.migrate() else { return }
+        let updater = BridgeUpdater(isLocallyIdle: { [weak self] in self?.isUpdateReady == true },
+                                    readinessDidChange: { [weak self] in self?.updateReadinessChanged() })
+        self.updater = updater
+        updater.start()
+        self.updateReadinessChanged()
+        self.lastRenderedMenuState = nil
+        self.refreshMenu()
+      } catch {
+        log("Bridge registration could not be migrated; automatic updates remain inactive: \(error)")
+      }
+    }
+    #endif
   }
 
   func isPlayPauseKeyDown(_ event: CGEvent) -> Bool {
@@ -126,7 +243,7 @@ private final class MenuBarMediaKeyController {
     message.tabId = targetTabId
     message.reason = "hardware-play-pause"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("toggle-youtube-requested")
 
     return true
@@ -394,7 +511,7 @@ private final class MenuBarMediaKeyController {
     if request.action == .play { message.preserveMusicState = request.preserveMusicState && musicResumeRelay.canAdvertise }
     message.reason = "hellochat-video-\(request.action.rawValue)"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     if request.action != .status {
       sendStatus("hellochat-video-\(request.action.rawValue)-requested")
     }
@@ -433,6 +550,14 @@ private final class MenuBarMediaKeyController {
       log("Dropped H Chat video result with action=\(message.videoAction ?? "nil")")
       return
     }
+    if let lease = message.replyLeaseId {
+      if message.leaseReleased == true { updateReplyHolds.removeValue(forKey: lease) }
+      else if message.leaseActive == true, let expiry = message.leaseExpiresAt {
+        updateReplyHolds[lease] = Date(timeIntervalSince1970: Double(expiry) / 1000)
+      }
+    }
+    scheduleUpdateReadinessCheck()
+    updateReadinessChanged()
     log("Chrome→app hellochat-video-result action=\(action.rawValue) changed=\(message.changed.map { String($0) } ?? "nil") tab=\(message.tabId.map { String($0) } ?? "nil") reason=\(message.reason ?? "")")
     let musicSupported = musicResumeRelay.canAdvertise &&
       message.capabilities?.contains(VideoMusicWire.capability) == true &&
@@ -479,7 +604,7 @@ private final class MenuBarMediaKeyController {
     message.tabHistoryDirection = direction
     message.reason = "agenticmouse-chrome-tab-history-\(direction)"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("agenticmouse-chrome-tab-history-requested")
   }
 
@@ -499,7 +624,7 @@ private final class MenuBarMediaKeyController {
     message.chromeWebsite = website.rawValue
     message.reason = "agenticmouse-chrome-website-\(website.rawValue)"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("agenticmouse-chrome-website-requested")
   }
 
@@ -508,7 +633,7 @@ private final class MenuBarMediaKeyController {
     var message = BridgeMessage(type: "jump-ahead-youtube")
     message.bridgeId = connectedBridgeId
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
   }
 
   @objc private func handleAgenticMouseSeekFiveSeconds(_ notification: Notification) {
@@ -531,7 +656,7 @@ private final class MenuBarMediaKeyController {
       ? "agenticmouse-seek-forward-five-seconds"
       : "agenticmouse-seek-backward-five-seconds"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("agenticmouse-seek-youtube-requested")
   }
 
@@ -553,7 +678,7 @@ private final class MenuBarMediaKeyController {
       ? "agenticmouse-volume-increase-five-percent"
       : "agenticmouse-volume-decrease-five-percent"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("agenticmouse-volume-youtube-requested")
   }
 
@@ -609,7 +734,7 @@ private final class MenuBarMediaKeyController {
       ? "agenticmouse-physical-youtube-speed-hold"
       : "agenticmouse-double-click-youtube-normal-speed"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     if type != "renew-youtube-speed-hold" {
       sendStatus("agenticmouse-youtube-speed-hold-\(type)")
     }
@@ -647,7 +772,7 @@ private final class MenuBarMediaKeyController {
     // Deliberately NO tabId — the extension decides which tab from its live most-recently-played state.
     message.reason = "voiceink-recording-started"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("voiceink-pause-youtube-requested")
   }
 
@@ -675,7 +800,7 @@ private final class MenuBarMediaKeyController {
     // No tabId — the extension resumes exactly the tab it remembered pausing.
     message.reason = "voiceink-recording-stopped"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("voiceink-resume-youtube-requested")
   }
 
@@ -701,7 +826,7 @@ private final class MenuBarMediaKeyController {
     message.bridgeId = connectedBridgeId
     message.reason = "voiceink-triple-click-finished"
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("voiceink-finish-preserving-playback-requested")
   }
 
@@ -741,7 +866,7 @@ private final class MenuBarMediaKeyController {
     message.bridgeId = connectedBridgeId
     message.reason = reason
     message.nativeTimestamp = BridgeNotification.now()
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     sendStatus("voiceink-\(type)-reconciled")
   }
 
@@ -855,6 +980,21 @@ private final class MenuBarMediaKeyController {
     guard let bridgeId = message.bridgeId else {
       return
     }
+    #if canImport(Sparkle)
+    if let build = message.nativeHostBuild, let hostBuild = Int(build),
+       let hostPID = message.nativeHostProcessID, hostPID > 0,
+       let installedBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+       let currentBuild = Int(installedBuild) {
+      if hostBuild < currentBuild {
+        if olderHost?.bridgeID != bridgeId || olderHost?.pid != hostPID || olderHost?.build != build {
+          olderHost = (bridgeId, build, hostPID)
+          updateReadinessChanged()
+        }
+      } else {
+        olderHost = nil
+      }
+    }
+    #endif
 
     let wasBridgeConnected = isBridgeConnected
     let previousBridgeId = connectedBridgeId
@@ -1136,7 +1276,7 @@ private final class MenuBarMediaKeyController {
     message.youtubePausedForDictationTabId = lastDictationPausedTabId
     message.nativeTimestamp = BridgeNotification.now()
     log("Status \(messageText) bridgeConnected=\(isBridgeConnected) accessibilityTrusted=\(isAccessibilityTrusted) mediaKeyTapInstalled=\(isMediaKeyTapInstalled) voiceInkActive=\(isVoiceInkRecordingActive) dictationPausedTab=\(lastDictationPausedTabId.map { String($0) } ?? "nil") targetTab=\(currentYouTubeTargetTabId().map { String($0) } ?? "nil") playingTab=\(currentPlayingYouTubeTargetTabId().map { String($0) } ?? "nil")")
-    BridgeNotification.post(message, name: BridgeNotification.appToBridge)
+    postBridgeCommand(message)
     refreshMenu()
   }
 
@@ -1183,6 +1323,13 @@ private final class MenuBarMediaKeyController {
     let openItem = NSMenuItem(title: "Open Agent Flow Bridge", action: #selector(openBridge), keyEquivalent: "")
     openItem.target = self
     menu.addItem(openItem)
+    #if canImport(Sparkle)
+    if updater != nil {
+      let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+      updateItem.target = self
+      menu.addItem(updateItem)
+    }
+    #endif
     menu.addItem(quitItem)
     statusItem?.menu = menu
   }
@@ -1192,6 +1339,10 @@ private final class MenuBarMediaKeyController {
     if setupWindow == nil { setupWindow = BridgeSetupWindow() }
     setupWindow?.show()
   }
+
+  #if canImport(Sparkle)
+  @MainActor @objc private func checkForUpdates() { updater?.checkForUpdates() }
+  #endif
 
   @objc private func quit() {
     NSApp.terminate(nil)
@@ -1229,6 +1380,13 @@ private func mediaKeyEventTapCallback(
 
 private final class AppDelegate: NSObject, NSApplicationDelegate {
   private var controller: MenuBarMediaKeyController?
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    let deferred = controller?.deferUpdateTermination { allowed in
+      sender.reply(toApplicationShouldTerminate: allowed)
+    } == true
+    return deferred ? .terminateLater : .terminateNow
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)

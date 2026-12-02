@@ -8,9 +8,13 @@ struct ChromeVideoSetupWizard: View {
     @State var step: ChromeVideoSetupStep
     @State private var isShowingPrompt = false
     @State private var feedback: String?
+    @State private var packageFeedback: String?
 
     private var installation: ChromeVideoSetup.Installation { model.installation }
-    private var prompt: String { ChromeVideoSetup.prompt(for: step, package: installation.package) }
+    private var prompt: String {
+        ChromeVideoSetup.prompt(for: step, package: installation.package,
+                                hasBundledExtension: installation.extensionSourceBundle != nil)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -55,7 +59,7 @@ struct ChromeVideoSetupWizard: View {
 
             HStack {
                 Button("Check Again", action: model.refresh)
-                    .disabled(model.connection == .checking)
+                    .disabled(model.connection == .checking || model.isPreparingPackage)
                     .accessibilityIdentifier("chromeVideoSetupCheckAgain")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -94,18 +98,41 @@ struct ChromeVideoSetupWizard: View {
             if let package = installation.package {
                 Text(package.path).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                 Button("Copy Folder Path") { copy(package.path, success: "Extension folder path copied") }
+            } else if installation.extensionSourceBundle != nil {
+                Text("Copy the extension files to a separate folder so they stay in place when the Mac app updates.")
+                Button(model.isPreparingPackage ? "Copying Extension Files…" : "Copy Extension Files",
+                       action: prepareChromePackage)
+                    .disabled(model.connection == .checking || model.isPreparingPackage)
+                    .accessibilityIdentifier("chromeVideoSetupPreparePackage")
             } else {
                 Text("Use the extension folder printed by the Bridge installer. In a source checkout, it’s usually companions/youtube-bridge/dist/extension. If you already have the Bridge, use Ask Agent to check for a matching local package.")
             }
+            if let packageFeedback {
+                Text(packageFeedback).font(.callout).foregroundStyle(.secondary)
+            }
 
             Text("2. Load in Chrome").font(.headline)
-            Text("In the Chrome profile you use for video, open chrome://extensions. Turn on Developer mode and choose Load unpacked. In the folder picker, press Command–Shift–G and select the extension folder. Chrome lists it as Agent Flow Extension.")
+            Text("In the Chrome profile you use for video, open chrome://extensions. Turn on Developer mode and choose Load unpacked. In the folder picker, press Command–Shift–G and select the extension folder. Chrome lists it as Agent Flow Bridge.")
             Text("Chrome grants this extension access to HTTP and HTTPS websites, including signed-in pages. Review that access before proceeding. If you already see the extension in Chrome, check that it’s enabled and that site access covers the players you want to control.")
 
             Text("3. Check Chrome’s Connection").font(.headline)
             Text("Return here and choose Check Again. You can also open the extension popup and look for Connected next to Chrome bridge. In H Chat’s video settings, the refresh button runs a connection check without changing playback or volume.")
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func prepareChromePackage() {
+        Task { @MainActor in
+            guard !model.isPreparingPackage else { return }
+            packageFeedback = nil
+            do {
+                try await model.prepareChromePackage()
+            } catch ChromeVideoSetup.PackagePreparationError.occupiedDestination {
+                packageFeedback = "The setup folder already exists. Use Ask Agent to check it before making changes."
+            } catch {
+                packageFeedback = "Couldn’t copy the extension files. Use Ask Agent to check the Bridge installation."
+            }
+        }
     }
 
     private func askAgent() {
@@ -151,8 +178,8 @@ func chromeVideoSetupMessage(_ installation: ChromeVideoSetup.Installation, _ co
 
     switch installation.chrome {
     case .chromeMissing: return "Install Google Chrome to use its video controls."
-    case .extensionMissing: return "Agent Flow Extension wasn’t found in Chrome’s saved profile."
-    case .extensionDisabled: return "Agent Flow Extension is disabled in Chrome’s saved profile."
+    case .extensionMissing: return "The Chrome extension wasn’t found in Chrome’s saved profile."
+    case .extensionDisabled: return "The Chrome extension is disabled in Chrome’s saved profile."
     case .savedEntry, .unknown:
         if !installation.chromeRunning { return "Open Chrome and check the connection again." }
         switch connection {

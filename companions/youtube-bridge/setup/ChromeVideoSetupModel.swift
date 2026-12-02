@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CryptoKit
+import Darwin
 import Foundation
 import Security
 
@@ -23,6 +24,32 @@ enum ChromeVideoSetup {
         case missing, stopped, invalidSignature, needsRegistration, ready
     }
 
+    struct BridgeApplication: Equatable, Sendable {
+        let version: String?
+        let build: String?
+        let isRunning: Bool
+        let hasValidSignature: Bool
+    }
+
+    enum Registration: Equatable, Sendable {
+        case needsSetup
+        case registered(URL)
+
+        var host: URL? {
+            if case let .registered(url) = self { return url }
+            return nil
+        }
+    }
+
+    struct ExtensionPackage: Equatable, Sendable {
+        let folder: URL
+        let version: String
+    }
+
+    enum PackagePreparationError: Error {
+        case noTrustedBundle, occupiedDestination, unsafePackage
+    }
+
     enum ChromeState: Equatable {
         case chromeMissing, extensionMissing, extensionDisabled, savedEntry, unknown
     }
@@ -42,13 +69,26 @@ enum ChromeVideoSetup {
     }
 
     struct Installation: Equatable, Sendable {
-        var bridge: BridgeState
+        var bridgeApplication: BridgeApplication?
+        var nativeRegistration: Registration
         var chrome: ChromeState
         var chromeRunning: Bool
         var launchAgentConfigured: Bool
-        var package: URL?
+        var extensionPackage: ExtensionPackage?
+        var extensionSourceBundle: URL? = nil
 
-        static let unchecked = Self(bridge: .missing, chrome: .unknown, chromeRunning: false, launchAgentConfigured: false, package: nil)
+        var bridge: BridgeState {
+            guard let bridgeApplication else { return .missing }
+            guard bridgeApplication.hasValidSignature else { return .invalidSignature }
+            guard nativeRegistration.host != nil else { return .needsRegistration }
+            return bridgeApplication.isRunning ? .ready : .stopped
+        }
+
+        var package: URL? { extensionPackage?.folder }
+
+        static let unchecked = Self(bridgeApplication: nil, nativeRegistration: .needsSetup,
+                                    chrome: .unknown, chromeRunning: false,
+                                    launchAgentConfigured: false, extensionPackage: nil)
     }
 
     struct NativeRegistration: Decodable {
@@ -162,7 +202,10 @@ enum ChromeVideoSetup {
             chromeRoot.appendingPathComponent(manifest),
             URL(fileURLWithPath: "/Library/Google/Chrome/\(manifest)")
         ]
-        let host = registrations.lazy.compactMap { read(NativeRegistration.self, at: $0)?.verifiedHost(isExecutable: files.isExecutableFile(atPath:)) }.first
+        let host = registrations.lazy.compactMap {
+            read(NativeRegistration.self, at: $0)?.verifiedHost(isExecutable: files.isExecutableFile(atPath:))
+        }.first
+        let nativeRegistration: Registration = host.flatMap { validSignature(at: $0) ? .registered($0) : nil } ?? .needsSetup
 
         let bridgeBundle = [
             applications.bridgeBundleURL,
@@ -170,13 +213,14 @@ enum ChromeVideoSetup {
             URL(fileURLWithPath: "/Applications/Agent Flow Bridge.app")
         ].compactMap { $0 }.compactMap(Bundle.init(url:)).first { $0.bundleIdentifier == bridgeBundleID }
 
-        let bridge: BridgeState
-        if let bridgeBundle {
-            if !validSignature(at: bridgeBundle.bundleURL) { bridge = .invalidSignature }
-            else if host == nil || !(host.map { validSignature(at: $0) } ?? false) { bridge = .needsRegistration }
-            else { bridge = applications.bridgeRunning ? .ready : .stopped }
-        } else {
-            bridge = .missing
+        let bridgeApplication = bridgeBundle.map {
+            BridgeApplication(
+                version: $0.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                build: $0.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+                isRunning: applications.bridgeRunning &&
+                    applications.bridgeBundleURL?.resolvingSymlinksInPath() == $0.bundleURL.resolvingSymlinksInPath(),
+                hasValidSignature: validSignature(at: $0.bundleURL)
+            )
         }
 
         let chrome: ChromeState
@@ -198,10 +242,15 @@ enum ChromeVideoSetup {
         }
         let bridgeAppPath = bridgeBundle?.bundleURL.path
         let launchArguments = launchConfiguration?["ProgramArguments"] as? [String] ?? []
-        return Installation(bridge: bridge, chrome: chrome, chromeRunning: applications.chromeRunning,
+        return Installation(bridgeApplication: bridgeApplication, nativeRegistration: nativeRegistration,
+                            chrome: chrome, chromeRunning: applications.chromeRunning,
                             launchAgentConfigured: launchConfiguration?["Label"] as? String == bridgeBundleID &&
                                 (bridgeAppPath.map { launchArguments.contains($0) } ?? false),
-                            package: package(host: host, bridgeVersion: bridgeBundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String))
+                            extensionPackage: extensionPackage(beside: nativeRegistration.host)
+                                ?? preparedExtension(in: home),
+                            extensionSourceBundle: bridgeApplication?.hasValidSignature == true
+                                ? bridgeBundle.flatMap { validBundledExtension(in: $0.bundleURL) == nil
+                                    ? nil : $0.bundleURL } : nil)
     }
 
     private static func validSignature(at url: URL) -> Bool {
@@ -211,17 +260,100 @@ enum ChromeVideoSetup {
         return SecStaticCodeCheckValidity(code, flags, nil) == errSecSuccess
     }
 
-    static func package(host: URL?, bridgeVersion: String?) -> URL? {
-        guard let host, let bridgeVersion, host.deletingLastPathComponent().lastPathComponent == "native-host" else { return nil }
+    static func extensionPackage(beside host: URL?) -> ExtensionPackage? {
+        guard let host, host.deletingLastPathComponent().lastPathComponent == "native-host" else { return nil }
         let nativeOutput = host.deletingLastPathComponent().deletingLastPathComponent()
         guard ["dist", "dist.noindex"].contains(nativeOutput.lastPathComponent) else { return nil }
         let source = nativeOutput.deletingLastPathComponent()
-        // Older local installs can keep the live host in dist.noindex and the matching Chrome package in dist.
-        let folders = [nativeOutput, source.appendingPathComponent("dist"), source.appendingPathComponent("dist.noindex")]
-        return folders.lazy.map { $0.appendingPathComponent("extension", isDirectory: true) }.first { folder in
-            guard let value = read(ExtensionManifest.self, at: folder.appendingPathComponent("manifest.json")) else { return false }
-            return value.version == bridgeVersion && value.matchesChromeIdentity
+        // A legacy host can live in dist.noindex beside a stale Chrome package.
+        // Pick the newest valid package from the known output folders. Its
+        // manifest version is independent from the Mac app and proves no live connection.
+        let packages = ["dist", "dist.noindex"].compactMap { output -> (ExtensionPackage, [UInt16])? in
+            let folder = source.appendingPathComponent("\(output)/extension", isDirectory: true)
+            guard let package = verifiedExtension(at: folder),
+                  let version = extensionVersion(package.version) else { return nil }
+            return (package, version)
         }
+        return packages.max { $0.1.lexicographicallyPrecedes($1.1) }?.0
+    }
+
+    static func preparedExtension(in home: URL) -> ExtensionPackage? {
+        let folder = stableExtensionFolder(in: home)
+        guard isDirectPath(folder) else { return nil }
+        return verifiedExtension(at: folder)
+    }
+
+    static func prepareBundledExtension(from bundle: URL,
+                                        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                        verifySignature: (URL) -> Bool = validSignature) throws -> ExtensionPackage {
+        let files = FileManager.default
+        guard Bundle(url: bundle)?.bundleIdentifier == bridgeBundleID, verifySignature(bundle),
+              let source = validBundledExtension(in: bundle) else { throw PackagePreparationError.noTrustedBundle }
+        let destination = stableExtensionFolder(in: home)
+        let parent = destination.deletingLastPathComponent()
+        guard isDirectPath(parent), isDirectPath(destination) else { throw PackagePreparationError.occupiedDestination }
+        if let existing = preparedExtension(in: home) { return existing }
+        guard !files.fileExists(atPath: destination.path) else { throw PackagePreparationError.occupiedDestination }
+        try files.createDirectory(at: parent, withIntermediateDirectories: true)
+
+        // Publish the complete folder in one same-volume rename. An existing
+        // unpacked package can be in use by Chrome and belongs to its update flow.
+        let stage = parent.appendingPathComponent(".chrome-extension-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: stage, withIntermediateDirectories: false,
+                                  attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: stage) }
+        let candidate = stage.appendingPathComponent("ChromeExtension", isDirectory: true)
+        try files.copyItem(at: source, to: candidate)
+        guard let package = verifiedExtension(at: candidate), verifySignature(bundle),
+              isDirectPath(parent) else { throw PackagePreparationError.unsafePackage }
+
+        guard renamex_np(candidate.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EEXIST { throw PackagePreparationError.occupiedDestination }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        return ExtensionPackage(folder: destination, version: package.version)
+    }
+
+    private static func stableExtensionFolder(in home: URL) -> URL {
+        home.resolvingSymlinksInPath()
+            .appendingPathComponent("Library/Application Support/Agent Flow Bridge/ChromeExtension", isDirectory: true)
+    }
+
+    private static func isDirectPath(_ url: URL) -> Bool {
+        url.standardizedFileURL.path == url.resolvingSymlinksInPath().path
+    }
+
+    private static func validBundledExtension(in bundle: URL) -> URL? {
+        let folder = bundle.resolvingSymlinksInPath().appendingPathComponent("Contents/Resources/ChromeExtension",
+                                                                           isDirectory: true)
+        guard isDirectPath(folder), verifiedExtension(at: folder) != nil else { return nil }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+        var complete = true
+        guard let contents = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys),
+                                                          errorHandler: { _, _ in complete = false; return false }) else { return nil }
+        for case let entry as URL in contents {
+            guard let properties = try? entry.resourceValues(forKeys: keys), properties.isSymbolicLink != true,
+                  properties.isDirectory == true || properties.isRegularFile == true else { return nil }
+        }
+        guard complete else { return nil }
+        return folder
+    }
+
+    private static func verifiedExtension(at folder: URL) -> ExtensionPackage? {
+        guard let manifest = read(ExtensionManifest.self, at: folder.appendingPathComponent("manifest.json")),
+              manifest.matchesChromeIdentity, extensionVersion(manifest.version) != nil else { return nil }
+        return ExtensionPackage(folder: folder, version: manifest.version)
+    }
+
+    private static func extensionVersion(_ value: String) -> [UInt16]? {
+        let fields = value.split(separator: ".", omittingEmptySubsequences: false)
+        let numbers = fields.compactMap { field -> UInt16? in
+            guard let number = UInt16(field), String(number) == field else { return nil }
+            return number
+        }
+        guard (1...4).contains(fields.count), numbers.count == fields.count,
+              numbers.contains(where: { $0 > 0 }) else { return nil }
+        return numbers + Array(repeating: 0, count: 4 - numbers.count)
     }
 
     private static func read<Value: Decodable>(_ type: Value.Type, at url: URL) -> Value? {
@@ -229,10 +361,12 @@ enum ChromeVideoSetup {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    static func prompt(for step: ChromeVideoSetupStep, package: URL?) -> String {
+    static func prompt(for step: ChromeVideoSetupStep, package: URL?, hasBundledExtension: Bool = false) -> String {
         let purpose = step == .bridge ? "Set up the Agent Flow Bridge Mac helper and its Chrome native registration." : "Set up the local Agent Flow Chrome extension and verify its connection to the Mac helper."
         let folder = package.map { "Agent Flow found this matching local package: \($0.path). Verify it before use." }
-            ?? "Find the matching unpacked folder using the native host registration and the guide. The portable installer prints its dist/extension folder."
+            ?? (hasBundledExtension
+                ? "Use Copy Extension Files in Chrome Video Setup, then use the folder shown there for Load unpacked. Keep the package outside the app bundle."
+                : "Find the matching unpacked folder using the native host registration and the guide. The source installer prints its dist/extension folder.")
         return """
         \(purpose)
         Read the official companion setup guide at \(manualURL.absoluteString). Inspect this Mac first. Reuse a working helper and compatible local package. Preserve Agent Flow recording, capture, active Voice, Chrome tabs and current playback. If a helper install or repair is needed, explain it first and coordinate with its installer owner. Use the existing installed signing identity and an idle install boundary. Do not restart the main app for extension setup.
@@ -258,6 +392,7 @@ final class ChromeVideoSetupModel: NSObject, ObservableObject {
     @Published private(set) var installation: ChromeVideoSetup.Installation = .unchecked
     @Published private(set) var connection: ChromeVideoSetup.Connection = .checking
     @Published private(set) var hasChecked = false
+    @Published private(set) var isPreparingPackage = false
 
     // Same read-only status request as H Chat VideoBridge and the companion's HelloChatVideoNotification.
     private let center = DistributedNotificationCenter.default()
@@ -280,7 +415,7 @@ final class ChromeVideoSetupModel: NSObject, ObservableObject {
     }
 
     func refresh() {
-        guard pending == nil, scan == nil else { return }
+        guard pending == nil, scan == nil, !isPreparingPackage else { return }
         connection = .checking
         let applications = ChromeVideoSetup.Applications.current()
         scan = Task { [weak self] in
@@ -291,6 +426,18 @@ final class ChromeVideoSetupModel: NSObject, ObservableObject {
             hasChecked = true
             self.checkConnection()
         }
+    }
+
+    func prepareChromePackage() async throws {
+        guard let bundle = installation.extensionSourceBundle else {
+            throw ChromeVideoSetup.PackagePreparationError.noTrustedBundle
+        }
+        isPreparingPackage = true
+        defer { isPreparingPackage = false }
+        let package = try await Task.detached(priority: .utility) {
+            try ChromeVideoSetup.prepareBundledExtension(from: bundle)
+        }.value
+        installation.extensionPackage = package
     }
 
     private func checkConnection() {

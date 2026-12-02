@@ -5,6 +5,7 @@ cd "$repo_root"
 for test_file in tests/test-*.mjs; do
   node "$test_file"
 done
+
 for source_file in extension/*.js; do
   node --check "$source_file"
 done
@@ -19,3 +20,6 @@ for contract_source in tests/HelloChatYouTubeVolumeContractTests.swift tests/Hel
   swiftc -parse-as-library shared/GeneratedVideoMusicProtocol.swift shared/AgentFlowBridgeShared.swift menu-bar/VideoMusicResumeRelay.swift "$contract_source" -o "$contract_dir/contract"
   "$contract_dir/contract"
 done
+
+swiftc -parse-as-library menu-bar/BridgeHostRegistration.swift tests/BridgeHostRegistrationTests.swift -o "$contract_dir/registration"
+"$contract_dir/registration"

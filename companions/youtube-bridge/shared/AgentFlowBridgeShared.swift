@@ -77,6 +77,10 @@ struct BridgeMessage: Codable {
   var voiceInkResumeAttemptCount: Int?
   var youtubePausedForDictationTabId: Int?
   var nativeTimestamp: Int?
+  // A bundled host reports its launch-time build and PID so a newer app can
+  // request one exact idle reconnect after Sparkle replaces the bundle.
+  var nativeHostBuild: String?
+  var nativeHostProcessID: Int?
   // H Chat browser-video control. `requestId` correlates one request with its one reply; `issuedAt`
   // lets every layer reject a delayed command instead of acting on it late. `videoAction` is only
   // explicit playback, capability-gated volume, or the named Reply lifecycle; status has no media effect. — GPT-6.1 Sol

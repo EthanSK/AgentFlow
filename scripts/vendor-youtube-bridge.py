@@ -22,13 +22,14 @@ PUBLIC_PACKAGE_FILES = (
     "assets/AppIcon.icns",
     "assets/MenuBarIcon.png",
     "scripts/build.sh",
+    "scripts/build-release-bundle.py",
     "scripts/bridge-app-version.json",
     "scripts/generate-icon.sh",
     "setup/ChromeVideoSetupModel.swift",
     "setup/ChromeVideoSetupWizard.swift",
 )
 # Only the named inert envelope/relay fixtures are public; arbitrary Swift tests remain private. — GPT-6.1 Sol
-APPROVED_TEST_FIXTURES = {"tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift", "tests/VideoMusicResumeContractTests.swift"}
+APPROVED_TEST_FIXTURES = {"tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift", "tests/VideoMusicResumeContractTests.swift", "tests/BridgeHostRegistrationTests.swift"}
 
 
 def digest(path):
