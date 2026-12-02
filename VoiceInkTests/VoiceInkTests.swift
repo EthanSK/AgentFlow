@@ -340,7 +340,11 @@ struct VoiceInkTests {
         let resources = try repositorySource("VoiceInk/Views/Dashboard/HelpAndResourcesSection.swift")
         #expect(!resources.contains("EmailSupport.openSupportEmail"))
         let dashboard = try repositorySource("VoiceInk/Views/Dashboard/DashboardContent.swift")
-        #expect(dashboard.components(separatedBy: "HelpAndResourcesSection()").count == 3)
+        // Both Dashboard layouts must still show the fork-owned links and
+        // route Chrome setup through the same window action.
+        let resourcesSection = "HelpAndResourcesSection(onOpenChromeSetup: openChromeVideoSetup)"
+        #expect(dashboard.components(separatedBy: resourcesSection).count == 3)
+        #expect(resources.contains("action: onOpenChromeSetup"))
     }
 
     @Test func replacedNotificationCannotDismissOrRunItsSuccessor() {

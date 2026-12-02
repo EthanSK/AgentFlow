@@ -74,6 +74,11 @@ and had no ownership; Stop ran zero checks.
 no running input. An unowned Stop checks once and never takes ownership or posts an
 inverse. Skip a redundant app-root walk after AXWindows cannot-complete. Retain the
 existing bounded retries, spacing, final same-call mismatch and dispatch guards.
+
+The first hosted 585 qualification caught the older Dashboard resource fixture
+matching a no-argument initializer. Both layouts now pass the same Chrome setup
+action, so the fixture guards those two call sites and its button wiring while
+retaining the original fork URL and no-upstream-support assertions.
 ---
 
 ---
