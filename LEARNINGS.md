@@ -720,11 +720,17 @@ dropdown against its own plist, especially when those versions differ.
 Bridge build 12 uses the approved larger suspension span and surfer in the
 existing 18-point slot. The Bay Day app icon is the same export as build 11.
 The actual menu exposes `Agent Flow Bridge 0.2.21` disabled, six status rows,
-and `Quit Agent Flow Bridge` with Command-Q. The main app's build 581 exposes
+and `Quit Agent Flow Bridge` with Command-Q. The main app displays
 `Agent Flow 2.0` disabled and retains the existing `Quit Agent Flow` action.
-Both actual native menus expose their attached rows through Accessibility
-while closed, so title, order, enabled state, and shortcut can be read without
-opening either menu or triggering a command.
+Build 582 exports the original surfer and board from `design/agentflow-surfer.svg`
+as a 44-pixel template for the main app's 22-point slot. The colored app icon
+and recording feedback retain their existing inputs. The Bridge artwork keeps
+its separate source and build.
+
+Both native menus expose their rows through Accessibility while closed, for
+passive verification of title, order, enabled state, and shortcut. The actual
+opened menus were also verified with their visible rows and dismissed through
+each menu's own cancel action. Foreground and settings were preserved.
 
 ## 2026-12-02 — Give Agent Flow Bridge its own Bay Day artwork
 

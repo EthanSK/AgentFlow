@@ -1,5 +1,19 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-02 — Comparing the whole Bridge snapshot with the private import list
+
+Hosted 581 run 46908005715 stopped at the portable companion test. The
+manifest listed six public-owned package files in addition to the private
+import set. All imported hashes matched, and the strict import selector
+correctly omitted the public build script, artwork, and generated resources.
+The mismatch came from comparing the two sets directly.
+
+The repaired guard verifies the exact union of the strict import set and six
+named public package files. Only imported files can be copied from the private
+checkout. The guard requires every snapshot hash, rejects unsupported imports,
+and reproduces a failure when a public menu asset is altered. The tested and
+installed 581 app is a distinct result from the failed publication attempt.
+
 ## 2026-11-28 — Readable snapshots are not atomic Voice ownership
 
 Ethan explicitly superseded the November24 blind-toggle/reader-OFF recording policy with state preservation. Build572 revisits bounded existing-label reads without enabling exposure writes, polling, AXPress or pointer/focus changes. This is not proof that the earlier background-tree failures disappeared. The October9 refusal-only regression and November15 unreadable/deadline evidence below remain negative runtime evidence: an unknown channel is skipped and can prevent suppression or restoration. All151 focused functions passed and572 is installed, but natural audio acceptance is unverified.
