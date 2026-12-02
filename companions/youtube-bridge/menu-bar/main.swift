@@ -1150,7 +1150,10 @@ private final class MenuBarMediaKeyController {
     let ownerTitle = "Last owner: \(lastMediaOwner?.rawValue ?? "none")"
     let spotifyTitle = "Spotify: \(spotifyState.rawValue)"
     let youtubeTitle = currentYouTubeTargetTabId().map { "YouTube tab: \($0)" } ?? "YouTube tab: none"
-    let menuTitles = [statusTitle, accessibilityTitle, bridgeTitle, ownerTitle, spotifyTitle, youtubeTitle]
+    let appName = "Agent Flow Bridge"
+    let runtimeVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    let identityTitle = runtimeVersion.map { "\(appName) \($0)" } ?? appName
+    let menuTitles = [identityTitle, statusTitle, accessibilityTitle, bridgeTitle, ownerTitle, spotifyTitle, youtubeTitle]
 
     // sendStatus can be called for diagnostics whose visible state is unchanged. Keep those bridge
     // messages, but avoid replacing the status item's menu unless something the user sees changed.
@@ -1167,7 +1170,7 @@ private final class MenuBarMediaKeyController {
       menu.addItem(item)
     }
 
-    let quitItem = NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
+    let quitItem = NSMenuItem(title: "Quit Agent Flow Bridge", action: #selector(quit), keyEquivalent: "q")
     quitItem.target = self
 
     menu.addItem(NSMenuItem.separator())

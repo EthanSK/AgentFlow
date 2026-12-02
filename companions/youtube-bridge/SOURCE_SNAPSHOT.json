@@ -67,6 +67,12 @@
       },
       "menuBuild": 11,
       "unrelatedPrivateChangesExcluded": true
+    },
+    {
+      "kind": "bridge-menu-identity",
+      "appIconPreserved": true,
+      "menuBuild": 12,
+      "unrelatedPrivateChangesExcluded": true
     }
   ],
   "component": "Agent Flow video bridge",
@@ -90,7 +96,7 @@
     "extension/video-music-protocol.js": "5b9094b40eb0aeca4a6ef78d181929c92316a7fea85ef00b74e0e40278bd36fd",
     "extension/website-opener.js": "fbafcdbb630c97d9c4a8d772769ffedd61a749e4a5739fc90c2f9acaad858069",
     "menu-bar/VideoMusicResumeRelay.swift": "bd80dd75400134ba7dec2a36ef6a89c2e66ad0208e96c6ae3af55c27774141fa",
-    "menu-bar/main.swift": "c8b32a6f80e94efe6978e2e5063bee8c59ac3a72150b3d917e3fc89d2a25f898",
+    "menu-bar/main.swift": "4a38b935ae36098b0537ba0064ff3749b235b468f1c1cb1e2949abeb9a12ad94",
     "native-host/AgentFlowBridgeNativeHost.swift": "1cc667bd4434c6d57929bdca3fb10df4a0fdb1d4544ebee8088f85490f386630",
     "scripts/package-extension.sh": "2104477dcc31c752ebfc1bcb061b25ce5503b405858c31499ef299ba7d45547b",
     "shared/AgentFlowBridgeShared.swift": "c83d163f7b79391b0b5c73545914c5eb482a792427f767b032228ecfc610d1c6",
@@ -127,11 +133,12 @@
     "tests/test-youtube-seek-controls.mjs": "d80bf8931253136d8fb308dfb56e55e6c9c2c6425c887aeb07ae7f712da00651",
     "tests/test-youtube-seek-history.mjs": "849970637991580193ac45374369308cd22abb36840c7a172d45677e3adc048c",
     "tests/test-youtube-shorts.mjs": "3379c91734d24a8e64666d8eadc9027668fd7a1383fed7b9ef59846414f9c81e",
-    "assets/MenuBarIcon.png": "cfae8e22ec635c2879db5569cc9ce3096f5547883705ab9a964732c7958e2eea",
+    "assets/MenuBarIcon.png": "bf5129af34e974753cf14ca623b280cc010c9f0a7320d07a3e04375334b439db",
     "artwork/AppIcon.svg": "6c55dee164203132375f8d47961b811fbb6ac473b1353d795a6d0e62bd582c3c",
-    "artwork/MenuBarIcon.svg": "bfc301256eae57d2892c735f5f079a48eacde322d108d71fb5979effe3202384",
+    "artwork/MenuBarIcon.svg": "4dfa7d6a669e4e7f78cc458585dc588ccca5e275a877819a96ec1898a3b88fbc",
     "assets/AppIcon.icns": "6b03dfec8c0cd256b4a5cfdd5b5b877f060c0ab3e5b68b259a6f201472fbc6f8",
-    "scripts/generate-icon.sh": "d8781684cd9f17a9df7dfdca49ab25e5406c2b0a98c4d963eaf9a8ae849dba62"
+    "scripts/generate-icon.sh": "d8781684cd9f17a9df7dfdca49ab25e5406c2b0a98c4d963eaf9a8ae849dba62",
+    "scripts/build.sh": "9c17ce0df76a8063351e6d395c03316bcd032c62f68daa06d0c87c28ca8dee66"
   },
   "schema": 1,
   "sourceBaseCommit": "d6b384cce64c0adbe173617a9ea77ec85bc68125",
