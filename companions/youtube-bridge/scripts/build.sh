@@ -74,7 +74,7 @@ cat > "$menu_bar_app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$bridge_version</string>
   <key>CFBundleVersion</key>
-  <string>8</string>
+  <string>10</string>
   <key>LSMinimumSystemVersion</key>
   <string>$bridge_minimum_macos</string>
   <key>LSUIElement</key>
@@ -87,6 +87,7 @@ PLIST
 
 # The checked-in icon keeps normal builds independent of Python/Pillow.
 cp "$repo_root/assets/AppIcon.icns" "$menu_bar_resources/AppIcon.icns"
+cp "$repo_root/assets/MenuBarIcon.png" "$menu_bar_resources/MenuBarIcon.png"
 
 swiftc \
   -target "$(uname -m)-apple-macosx${bridge_minimum_macos}" \

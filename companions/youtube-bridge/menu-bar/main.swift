@@ -204,8 +204,19 @@ private final class MenuBarMediaKeyController {
 
   private func setupStatusItem() {
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    statusItem?.button?.title = "YS"
-    statusItem?.button?.toolTip = "Agent Flow Bridge"
+    if let button = statusItem?.button {
+      let iconName = "Agent Flow Bridge"
+      let image = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png")
+        .flatMap { NSImage(contentsOf: $0) }
+        ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: iconName)
+      // A template uses the menu bar's foreground color, including its selected state.
+      image?.size = NSSize(width: 18, height: 18)
+      image?.isTemplate = true
+      button.image = image
+      button.imagePosition = .imageOnly
+      button.toolTip = iconName
+      button.setAccessibilityLabel(iconName)
+    }
     // This status item has no hover behavior. Opting its private status-bar window out of mouse-moved
     // delivery preserves clicks/menu opening while avoiding macOS repeatedly regenerating the
     // Accessibility cursor when the pointer moves across the menu bar.
@@ -1140,16 +1151,13 @@ private final class MenuBarMediaKeyController {
     let spotifyTitle = "Spotify: \(spotifyState.rawValue)"
     let youtubeTitle = currentYouTubeTargetTabId().map { "YouTube tab: \($0)" } ?? "YouTube tab: none"
     let menuTitles = [statusTitle, accessibilityTitle, bridgeTitle, ownerTitle, spotifyTitle, youtubeTitle]
-    let buttonTitle = statusButtonTitle()
-    let renderedState = [buttonTitle] + menuTitles
 
     // sendStatus can be called for diagnostics whose visible state is unchanged. Keep those bridge
     // messages, but avoid replacing the status item's menu unless something the user sees changed.
-    guard renderedState != lastRenderedMenuState else {
+    guard menuTitles != lastRenderedMenuState else {
       return
     }
-    lastRenderedMenuState = renderedState
-    statusItem?.button?.title = buttonTitle
+    lastRenderedMenuState = menuTitles
 
     let menu = NSMenu()
 
@@ -1165,21 +1173,6 @@ private final class MenuBarMediaKeyController {
     menu.addItem(NSMenuItem.separator())
     menu.addItem(quitItem)
     statusItem?.menu = menu
-  }
-
-  private func statusButtonTitle() -> String {
-    if isHardwareMediaKeyRoutingEnabled && !isMediaKeyTapInstalled {
-      return "YS!"
-    }
-
-    switch lastMediaOwner {
-      case .some(.youtube):
-        return "YT"
-      case .some(.spotify):
-        return "SP"
-      case .none:
-        return "YS"
-    }
   }
 
   @objc private func quit() {

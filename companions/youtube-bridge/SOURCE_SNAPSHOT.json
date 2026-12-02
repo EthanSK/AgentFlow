@@ -51,6 +51,12 @@
       "protocolVersion": 1,
       "providerReader": "H Chat",
       "unrelatedPrivateChangesExcluded": true
+    },
+    {
+      "kind": "native-menu-bar-surfer-template",
+      "artworkSource": "design/agentflow-surfer.svg",
+      "menuBuild": 10,
+      "unrelatedPrivateChangesExcluded": true
     }
   ],
   "component": "Agent Flow video bridge",
@@ -74,7 +80,7 @@
     "extension/video-music-protocol.js": "5b9094b40eb0aeca4a6ef78d181929c92316a7fea85ef00b74e0e40278bd36fd",
     "extension/website-opener.js": "fbafcdbb630c97d9c4a8d772769ffedd61a749e4a5739fc90c2f9acaad858069",
     "menu-bar/VideoMusicResumeRelay.swift": "bd80dd75400134ba7dec2a36ef6a89c2e66ad0208e96c6ae3af55c27774141fa",
-    "menu-bar/main.swift": "632504b52228beb6052c70403f8402aee9dfe826136eaf45ffe92b4bd1e33de5",
+    "menu-bar/main.swift": "c8b32a6f80e94efe6978e2e5063bee8c59ac3a72150b3d917e3fc89d2a25f898",
     "native-host/AgentFlowBridgeNativeHost.swift": "1cc667bd4434c6d57929bdca3fb10df4a0fdb1d4544ebee8088f85490f386630",
     "scripts/package-extension.sh": "2104477dcc31c752ebfc1bcb061b25ce5503b405858c31499ef299ba7d45547b",
     "shared/AgentFlowBridgeShared.swift": "c83d163f7b79391b0b5c73545914c5eb482a792427f767b032228ecfc610d1c6",
@@ -110,7 +116,8 @@
     "tests/test-youtube-jump-ahead.mjs": "2cf4ec5e34dc9349814d94f86116c8eb4324ee73a0f2ef587a59f34c150ed025",
     "tests/test-youtube-seek-controls.mjs": "d80bf8931253136d8fb308dfb56e55e6c9c2c6425c887aeb07ae7f712da00651",
     "tests/test-youtube-seek-history.mjs": "849970637991580193ac45374369308cd22abb36840c7a172d45677e3adc048c",
-    "tests/test-youtube-shorts.mjs": "3379c91734d24a8e64666d8eadc9027668fd7a1383fed7b9ef59846414f9c81e"
+    "tests/test-youtube-shorts.mjs": "3379c91734d24a8e64666d8eadc9027668fd7a1383fed7b9ef59846414f9c81e",
+    "assets/MenuBarIcon.png": "002f5f892894ce29b67824e87bc19c7a88dbd72f1cf2ec70ccb4189e8f05e8dd"
   },
   "schema": 1,
   "sourceBaseCommit": "d6b384cce64c0adbe173617a9ea77ec85bc68125",
