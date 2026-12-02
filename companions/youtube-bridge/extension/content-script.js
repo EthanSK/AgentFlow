@@ -744,6 +744,29 @@
     return { ok: true, jumpAheadClicked: true };
   };
 
+  // Recovered legacy8f27e8e: toggle the mouse-selected player without a compensating seek. — GPT-6.1 Sol
+  const mouseClickReceipts = new Map();
+  const handleYouTubeMouseClick = async ({ requestId, videoAction, expiresAt }) => {
+    if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId) ||
+        !Number.isFinite(expiresAt) || Date.now() >= expiresAt || videoAction !== 'togglePlayback') {
+      return { ok: false, reason: 'invalid-or-expired-click' };
+    }
+    for (const [token, deadline] of mouseClickReceipts) {
+      if (Date.now() >= deadline) mouseClickReceipts.delete(token);
+    }
+    if (mouseClickReceipts.has(requestId)) return { ok: false, reason: 'duplicate-click' };
+    const video = getActiveVideo();
+    if (!video) return { ok: false, reason: 'no-video' };
+    mouseClickReceipts.set(requestId, expiresAt);
+    while (mouseClickReceipts.size > 8) mouseClickReceipts.delete(mouseClickReceipts.keys().next().value);
+    const wasPaused = video.paused || video.ended;
+    await toggleYouTube();
+    const changed = wasPaused ? !video.paused : video.paused;
+    if (changed) reportManualPlaybackControl(video.paused ? 'pause' : 'play', Date.now());
+    return { ok: changed, paused: video.paused,
+      reason: changed ? (video.paused ? 'playback-paused' : 'playback-started') : 'toggle-unconfirmed' };
+  };
+
   const seekYouTubeFiveSeconds = (seekSeconds) => {
     const video = getActiveVideo();
     if (!video) {
@@ -842,6 +865,11 @@
       case 'jump-ahead-youtube':
         sendResponse(jumpAheadYouTube());
         return false;
+
+      case 'youtube-mouse-click':
+        handleYouTubeMouseClick(message).then(sendResponse)
+          .catch(error => sendResponse({ ok: false, reason: String(error) }));
+        return true;
 
       case 'seek-youtube':
         if (typedMessage.seekSeconds !== -5 && typedMessage.seekSeconds !== 5) {

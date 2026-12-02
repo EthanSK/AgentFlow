@@ -29,7 +29,7 @@ PUBLIC_PACKAGE_FILES = (
     "setup/ChromeVideoSetupWizard.swift",
 )
 # Only the named inert envelope/relay fixtures are public; arbitrary Swift tests remain private. — GPT-6.1 Sol
-APPROVED_TEST_FIXTURES = {"tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift", "tests/VideoMusicResumeContractTests.swift", "tests/BridgeHostRegistrationTests.swift"}
+APPROVED_TEST_FIXTURES = {"tests/AgenticMousePlaybackToggleContractTests.swift", "tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift", "tests/VideoMusicResumeContractTests.swift", "tests/BridgeHostRegistrationTests.swift"}
 
 
 def digest(path):

@@ -1428,6 +1428,11 @@ const handleNativeMessage = (message) => {
       return;
 
     case 'seek-youtube': {
+      if (typedMessage.videoAction === 'togglePlayback' && typedMessage.requestId !== undefined) {
+        mouseClickChain = mouseClickChain.then(() => handleYouTubeMouseClick(typedMessage))
+          .catch(error => clog('background', `youtube-mouse-click failed: ${String(error.message || error)}`));
+        return;
+      }
       // Keep the native IPC narrow: Agentic Mouse sends exactly one five-second scrub ratchet, not
       // arbitrary page control. Ignore malformed/other values rather than extending the surface.
       if (typedMessage.seekSeconds !== -5 && typedMessage.seekSeconds !== 5) {
@@ -1558,7 +1563,7 @@ const handleNativeMessage = (message) => {
         type: 'hellochat-video-status',
         requestId,
         protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
-        capabilities: ['youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume', ...(videoMusicHistory ? [AgentFlowVideoMusicProtocol.capability] : [])],
+        capabilities: ['agenticMouseYouTubeToggleV1', 'youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume', ...(videoMusicHistory ? [AgentFlowVideoMusicProtocol.capability] : [])],
         extensionTimestamp: Date.now(),
       });
       return;
@@ -1886,7 +1891,10 @@ const sendAgenticMouseOneShotWithReinject = async (tabId, message) => {
   });
 
   let result = await send();
-  if (!result.delivered) {
+  // A toggle may already have run when its response channel closes. Retry only a
+  // proven missing listener, never an uncertain irreversible playback change. — GPT-6.1 Sol
+  if (!result.delivered && (message.type !== 'youtube-mouse-click' ||
+      (/receiving end does not exist/i.test(result.reason) && Date.now() < message.expiresAt))) {
     await injectContentScript(tabId);
     result = await send();
   }
@@ -1897,6 +1905,44 @@ const sendAgenticMouseOneShotWithReinject = async (tabId, message) => {
 // last-focused Chrome window, audible, active, and true playback-start recency. Seeking never
 // changes play state or activates a tab/window, and is deliberately not queued with dictation work.
 // One selected target only: absence of Jump ahead must never jump a different video.
+// Recovered legacy8f27e8e: one physical mouse chord toggles one YouTube target without seeking. — GPT-6.1 Sol
+const mouseClickRequests = new Map();
+let mouseClickChain = Promise.resolve();
+const mouseClickBeforeExpiry = async (operation, expiresAt) => {
+  let timer;
+  try {
+    return await Promise.race([operation(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('mouse-click-expired')), Math.max(0, expiresAt - Date.now()));
+    })]);
+  } finally { clearTimeout(timer); }
+};
+const handleYouTubeMouseClick = async ({ requestId, videoAction, issuedAt }) => {
+  const reply = (response = {}) => postNativeMessage({ type: 'youtube-seek-result',
+    requestId, videoAction, paused: response.paused,
+    reason: response.reason || 'toggle-unconfirmed' });
+  if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId) ||
+      videoAction !== 'togglePlayback' ||
+      !Number.isSafeInteger(issuedAt) || issuedAt > Date.now() || Date.now() - issuedAt > 2000) {
+    reply({ reason: 'invalid-or-expired-click' }); return;
+  }
+  for (const [token, expiresAt] of mouseClickRequests) {
+    if (Date.now() >= expiresAt) mouseClickRequests.delete(token);
+  }
+  if (mouseClickRequests.has(requestId)) { reply({ reason: 'duplicate-click' }); return; }
+  mouseClickRequests.set(requestId, issuedAt + 2000);
+  while (mouseClickRequests.size > 8) mouseClickRequests.delete(mouseClickRequests.keys().next().value);
+  let target;
+  for (const entry of await mouseClickBeforeExpiry(() => orderedDictationCandidates(), issuedAt + 2000)) {
+    const tab = await mouseClickBeforeExpiry(() => chrome.tabs.get(entry.tabId), issuedAt + 2000);
+    if (isYouTubeUrl(tab?.url || '')) { target = entry; break; }
+  }
+  if (!target) { reply({ reason: 'no-youtube-target' }); return; }
+  const result = await mouseClickBeforeExpiry(() => sendAgenticMouseOneShotWithReinject(target.tabId,
+    { type: 'youtube-mouse-click', requestId, videoAction, expiresAt: issuedAt + 2000 }), issuedAt + 2000);
+  reply(result.response || { reason: result.reason });
+};
+
+
 const jumpAheadYouTube = async () => {
   const [candidate] = await orderedDictationCandidates();
   if (!candidate) {

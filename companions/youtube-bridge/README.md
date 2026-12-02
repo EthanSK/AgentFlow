@@ -233,3 +233,9 @@ The inert `test-hellochat-reply-video-hold.mjs` and `HelloChatReplyVideoHoldCont
 
 
 A composing-hold renewal confirms only its named ownership. It carries no fresh `paused` observation. If the existing manual-playback observer has relinquished control, renewal reports `reason=playback-control-relinquished`; callers must retire a historical pause indicator. Even before that indication, an acquisition receipt describes the time of that receipt, not continuous present playback. A finite expiry limits stale evidence but does not prove the video stayed paused. No extra player-state poll is introduced.
+
+## Agentic Mouse YouTube Play/Pause
+
+In Default mode, hold Corsair 6 or Razer 4 and click that same mouse's wheel to toggle the selected YouTube video between play and pause. A plain side-button click still rewinds five seconds, and a plain wheel click keeps its normal macOS media action. The bridge receives the gesture already classified by Agentic Mouse; it does not add a double-click timer or seek before toggling.
+
+This requires both the native Bridge and extension receiver from the fixed release. Reloading an extension cannot restore a missing native handler. Fresh status replies advertise `agenticMouseYouTubeToggleV1` for the worker and `relayAgenticMouseYouTubeToggleV1` for the native relay. A requested command is not confirmed playback; inspect the matching toggle result or perform the physical mouse check.

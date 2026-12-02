@@ -159,6 +159,27 @@ enum VoiceInkRecordingNotification {
 // Agentic Mouse never needs to focus Chrome or learn a tab id. The surface remains deliberately
 // narrow: exactly five seconds backward or forward, never arbitrary page control.
 enum AgenticMouseYouTubeNotification {
+  static let playbackToggle = Notification.Name("com.ethansk.agenticmouse.youtube.click")
+  static let playbackToggleCapability = "agenticMouseYouTubeToggleV1"
+  static let playbackToggleRelayCapability = "relayAgenticMouseYouTubeToggleV1"
+
+  // Ethan's Corsair6/Razer4 + wheel click uses the existing one-shot envelope.
+  // Recovered from the legacy8f27e8e feature; reject stale/invalid toggles before relay.
+  // Found and fixed by GPT-6.1 Sol. — GPT-6.1 Sol
+  static func playbackToggleMessage(_ notification: Notification, now: Int) -> BridgeMessage? {
+    guard notification.name == playbackToggle,
+          notification.userInfo?["videoAction"] as? String == "togglePlayback",
+          let requestId = VideoMusicWire.uuid(notification.userInfo?["requestId"]),
+          let issuedAt = VideoMusicWire.integer(notification.userInfo?["issuedAt"]),
+          issuedAt <= now, now - issuedAt <= 2_000 else { return nil }
+    var message = BridgeMessage(type: "seek-youtube")
+    message.seekSeconds = 0
+    message.videoAction = "togglePlayback"
+    message.requestId = requestId
+    message.issuedAt = issuedAt
+    return message
+  }
+
   static let jumpAhead = Notification.Name("com.ethansk.agenticmouse.youtube.jumpAhead")
   static let seekBackwardFiveSeconds = Notification.Name(
     "com.ethansk.agenticmouse.youtube.seekBackwardFiveSeconds"

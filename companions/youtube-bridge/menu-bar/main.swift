@@ -384,6 +384,8 @@ private final class MenuBarMediaKeyController {
   // last-focused active-window, audible, active, and playback-recency targeting information.
   private func observeAgenticMouseYouTubeCommands() {
     let center = DistributedNotificationCenter.default()
+    center.addObserver(self, selector: #selector(handleAgenticMouseClick(_:)),
+                       name: AgenticMouseYouTubeNotification.playbackToggle, object: nil)
     center.addObserver(self, selector: #selector(handleAgenticMouseJumpAhead(_:)),
                        name: AgenticMouseYouTubeNotification.jumpAhead, object: nil)
     center.addObserver(
@@ -531,6 +533,9 @@ private final class MenuBarMediaKeyController {
          !current.contains(HelloChatVideoNotification.relayRelativeVolumeCapability) {
         capabilities = current + [HelloChatVideoNotification.relayRelativeVolumeCapability]
       }
+      if capabilities?.contains(AgenticMouseYouTubeNotification.playbackToggleCapability) == true {
+        capabilities?.append(AgenticMouseYouTubeNotification.playbackToggleRelayCapability)
+      }
       capabilities = musicResumeRelay.capabilities(capabilities, issuedAt: message.issuedAt ?? BridgeNotification.now(), workerID: message.bridgeId)
       let musicSupported = capabilities?.contains(VideoMusicWire.capability) == true
       HelloChatVideoNotification.postReply(
@@ -634,6 +639,19 @@ private final class MenuBarMediaKeyController {
     message.bridgeId = connectedBridgeId
     message.nativeTimestamp = BridgeNotification.now()
     postBridgeCommand(message)
+  }
+
+  // The mouse owns the physical chord; the extension owns its single YouTube target.
+  // Reuses the legacy8f27e8e toggle route without restoring old click classifiers. — GPT-6.1 Sol
+  @objc private func handleAgenticMouseClick(_ notification: Notification) {
+    guard isBridgeConnected,
+          var message = AgenticMouseYouTubeNotification.playbackToggleMessage(notification, now: BridgeNotification.now()) else {
+      log("Agentic Mouse YouTube click dropped: invalid, expired or bridge disconnected")
+      return
+    }
+    message.bridgeId = connectedBridgeId
+    postBridgeCommand(message)
+    log("Agentic Mouse YouTube click requested action=togglePlayback")
   }
 
   @objc private func handleAgenticMouseSeekFiveSeconds(_ notification: Notification) {
@@ -1189,6 +1207,10 @@ private final class MenuBarMediaKeyController {
   }
 
   private func handleYouTubeSeekResult(_ message: BridgeMessage) {
+    if message.videoAction == "togglePlayback" {
+      log("YouTube playback toggle result paused=\(message.paused.map { String($0) } ?? "unknown") reason=\(message.reason ?? "unconfirmed")")
+      return
+    }
     log("Chrome→app youtube-seek-result sought=\(message.sought.map { String($0) } ?? "nil") tab=\(message.tabId.map { String($0) } ?? "nil") seconds=\(message.seekSeconds.map { String($0) } ?? "nil") reason=\(message.reason ?? "") — extension chose the target")
     sendStatus(message.sought == true ? "agenticmouse-seek-youtube-confirmed" : "agenticmouse-seek-youtube-noop")
   }
