@@ -14,6 +14,16 @@ COMPONENTS = {"extension": {".js", ".json", ".html", ".css", ".png"},
               "shared": {".swift"}, "menu-bar": {".swift"},
               "native-host": {".swift"}, "tests": {".mjs"}}
 EXTRA = "scripts/package-extension.sh"
+# These packaging and artwork files are owned by the public companion, even when a local build
+# uses their generated PNG or ICNS. Never replace them from the private checkout. — GPT-6.2 Sol
+PUBLIC_PACKAGE_FILES = (
+    "artwork/AppIcon.svg",
+    "artwork/MenuBarIcon.svg",
+    "assets/AppIcon.icns",
+    "assets/MenuBarIcon.png",
+    "scripts/build.sh",
+    "scripts/generate-icon.sh",
+)
 # Only the named inert envelope/relay fixtures are public; arbitrary Swift tests remain private. — GPT-6.1 Sol
 APPROVED_TEST_FIXTURES = {"tests/HelloChatYouTubeVolumeContractTests.swift", "tests/HelloChatReplyVideoHoldContractTests.swift", "tests/VideoMusicResumeContractTests.swift"}
 
@@ -45,6 +55,30 @@ def source_files(source):
     return files
 
 
+def public_package_files(destination):
+    files = {}
+    for name in PUBLIC_PACKAGE_FILES:
+        path = destination / name
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing or linked public package file: {name}")
+        files[name] = path
+    return files
+
+
+def snapshot_digests(files):
+    return {name: digest(path) for name, path in files.items()}
+
+
+def verify_snapshot(destination, expected):
+    imported = snapshot_digests(source_files(destination))
+    actual = imported | snapshot_digests(public_package_files(destination))
+    if actual != expected:
+        differences = sorted(name for name in actual.keys() | expected.keys()
+                             if actual.get(name) != expected.get(name))
+        raise ValueError(f"Public snapshot differs: {', '.join(differences)}")
+    return imported
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, help="Approved local source checkout; never published")
@@ -52,14 +86,9 @@ def main():
     args = parser.parse_args()
     if args.check:
         manifest = json.loads(MANIFEST.read_text())
-        for name, expected in manifest["files"].items():
-            path = DESTINATION / name
-            if not path.is_file() or path.is_symlink() or digest(path) != expected:
-                raise ValueError(f"Public snapshot differs: {name}")
-        if args.source_dir:
-            actual = {name: digest(path) for name, path in source_files(args.source_dir.resolve()).items()}
-            if actual != manifest["files"]:
-                raise ValueError("Approved source differs from the public snapshot")
+        imported = verify_snapshot(DESTINATION, manifest["files"])
+        if args.source_dir and snapshot_digests(source_files(args.source_dir.resolve())) != imported:
+            raise ValueError("Approved source differs from the public snapshot")
         print(f"Verified {len(manifest['files'])} bridge source files")
         return
     if not args.source_dir:
@@ -68,6 +97,8 @@ def main():
     if source == DESTINATION or DESTINATION in source.parents:
         raise ValueError("Source must be independent of the public snapshot")
     files = source_files(source)
+    package_files = public_package_files(DESTINATION)
+    previous = json.loads(MANIFEST.read_text()) if MANIFEST.is_file() else {}
     # Only these component files are exported. No Git history, settings, credentials,
     # logs, Rollbacks, local build scripts, or installed artifacts enter this snapshot.
     revision = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
@@ -75,7 +106,9 @@ def main():
                 "sourceBaseCommit": revision,
                 "sourceIncludesUncommittedChanges": bool(subprocess.check_output(
                     ["git", "-C", str(source), "status", "--porcelain"], text=True).strip()),
-                "files": {name: digest(path) for name, path in files.items()}}
+                "files": snapshot_digests(files | package_files)}
+    if "approvedDeltas" in previous:
+        manifest["approvedDeltas"] = previous["approvedDeltas"]
     for name, path in files.items():
         target = DESTINATION / name
         if target.is_symlink():

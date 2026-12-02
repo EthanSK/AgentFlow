@@ -42,12 +42,29 @@ class BridgeSnapshotTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     vendor.source_files(root)
 
-    def test_checked_in_snapshot_matches_every_imported_file(self):
+    def test_checked_in_snapshot_matches_every_imported_and_public_package_file(self):
         import json
         manifest = json.loads(vendor.MANIFEST.read_text())
-        actual = {name: vendor.digest(path) for name, path in vendor.source_files(vendor.DESTINATION).items()}
-        self.assertEqual(actual, manifest["files"])
+        public_names = set(vendor.PUBLIC_PACKAGE_FILES)
+        imported = vendor.verify_snapshot(vendor.DESTINATION, manifest["files"])
+        self.assertEqual(set(imported), set(manifest["files"]) - public_names)
         self.assertTrue(manifest["sourceIncludesUncommittedChanges"])
+
+    def test_public_package_files_are_verified_and_never_imported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.fixture(root)
+            for name in vendor.PUBLIC_PACKAGE_FILES:
+                public_file = root / name
+                public_file.parent.mkdir(exist_ok=True)
+                public_file.write_text("public package data")
+            imported = vendor.snapshot_digests(vendor.source_files(root))
+            owned = vendor.snapshot_digests(vendor.public_package_files(root))
+            self.assertFalse(set(imported) & set(owned))
+            self.assertEqual(vendor.verify_snapshot(root, imported | owned), imported)
+            (root / "assets/MenuBarIcon.png").write_text("stale menu data")
+            with self.assertRaisesRegex(ValueError, "assets/MenuBarIcon.png"):
+                vendor.verify_snapshot(root, imported | owned)
 
     def test_named_native_envelope_fixtures_are_exported(self):
         with tempfile.TemporaryDirectory() as temp:
