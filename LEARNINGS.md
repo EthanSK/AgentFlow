@@ -1,5 +1,9 @@
 # Learnings
 
+## 2026-12-02 — Share Chrome setup with the Bridge window
+
+The native Bridge and the Agent Flow Dashboard compile the same Chrome setup model and wizard. Keep the shared SwiftUI view compatible with the Bridge’s macOS 13 floor. The two-parameter `onChange` handler requires macOS 14, while the one-parameter handler keeps the same feedback reset on both targets. Version the native menu app separately from the unpacked extension so a window update can leave a compatible, running Chrome installation in place.
+
 ## Bridge installer recovery
 
 The public and private Bridge launchers use the same app replacement helper. It records the identities of the installed and staged directories before swapping. On re-entry an uncommitted swap is reversed before another candidate is built. A file outside the recorded payload blocks cleanup so both copies and the foreign file remain available for inspection. The disposable Bridge fixtures exercise an interruption after the swap, recovery, and the foreign-file case.

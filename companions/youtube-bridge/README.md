@@ -136,6 +136,8 @@ load the extension from its new location.
 
 ## Install
 
+Starting with Bridge 0.2.22, click the name and version at the top of the Bridge menu, or choose **Open Agent Flow Bridge**. Its window shows the Mac helper and Chrome connection separately. Both setup actions use the same wizard as the Agent Flow Dashboard.
+
 The installer stages the signed menu app under the shared [temporary app staging rule](~/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps). If an install is interrupted, run the same installer to reconcile it before building again. Use the documented install command for future Bridge work.
 
 From the Agent Flow repository root:
