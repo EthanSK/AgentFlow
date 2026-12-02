@@ -74,7 +74,7 @@ struct ChromeVideoSetupWizard: View {
     private var bridgeInstructions: some View {
         Group {
             Text("1. Install or Open the Mac Helper").font(.headline)
-            Text("If Agent Flow Bridge is already installed, open it from the Applications folder in your home folder. For a first install, follow the source installer in the setup guide. It needs Apple Command Line Tools and Python 3, and registers the native host Chrome uses. Finish any recording or reply before replacing an existing helper.")
+            Text("Open Agent Flow Bridge from Applications. For a first install, download the signed ZIP from the installation guide, extract it and move Agent Flow Bridge.app to Applications. The app registers its bundled native host for Chrome. Finish any recording or reply before replacing an existing helper.")
             Link("Bridge Installation Guide", destination: ChromeVideoSetup.manualURL)
 
             Text("2. Check Native Registration").font(.headline)
@@ -105,7 +105,7 @@ struct ChromeVideoSetupWizard: View {
                     .disabled(model.connection == .checking || model.isPreparingPackage)
                     .accessibilityIdentifier("chromeVideoSetupPreparePackage")
             } else {
-                Text("Use the extension folder printed by the Bridge installer. In a source checkout, it’s usually companions/youtube-bridge/dist/extension. If you already have the Bridge, use Ask Agent to check for a matching local package.")
+                Text("Open the signed Bridge app and choose Copy Extension Files. For a development build, use its dist/extension folder. Use Ask Agent to find an existing compatible package.")
             }
             if let packageFeedback {
                 Text(packageFeedback).font(.callout).foregroundStyle(.secondary)

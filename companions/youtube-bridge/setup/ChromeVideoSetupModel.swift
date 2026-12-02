@@ -362,16 +362,16 @@ enum ChromeVideoSetup {
     }
 
     static func prompt(for step: ChromeVideoSetupStep, package: URL?, hasBundledExtension: Bool = false) -> String {
-        let purpose = step == .bridge ? "Set up the Agent Flow Bridge Mac helper and its Chrome native registration." : "Set up the local Agent Flow Chrome extension and verify its connection to the Mac helper."
+        let purpose = step == .bridge ? "Set up the Agent Flow Bridge Mac helper and its Chrome native registration." : "Set up Agent Flow Bridge in Chrome and verify its connection to the Mac helper."
         let folder = package.map { "Agent Flow found this matching local package: \($0.path). Verify it before use." }
             ?? (hasBundledExtension
                 ? "Use Copy Extension Files in Chrome Video Setup, then use the folder shown there for Load unpacked. Keep the package outside the app bundle."
-                : "Find the matching unpacked folder using the native host registration and the guide. The source installer prints its dist/extension folder.")
+                : "Find an existing compatible unpacked folder, or use Copy Extension Files in the signed Bridge app. Use a source build’s dist/extension folder only for development.")
         return """
         \(purpose)
-        Read the official companion setup guide at \(manualURL.absoluteString). Inspect this Mac first. Reuse a working helper and compatible local package. Preserve Agent Flow recording, capture, active Voice, Chrome tabs and current playback. If a helper install or repair is needed, explain it first and coordinate with its installer owner. Use the existing installed signing identity and an idle install boundary. Do not restart the main app for extension setup.
+        Read the official companion setup guide at \(manualURL.absoluteString). Inspect this Mac first. Reuse a working helper and compatible local package. For a normal Mac helper install, use the signed public ZIP from the guide. Build from source only for an explicitly requested development setup. Preserve Agent Flow recording, capture, active Voice, Chrome tabs and current playback. If a helper install or repair is needed, explain it first and coordinate with its installer owner. Use the existing installed signing identity and an idle install boundary. Do not restart the main app for extension setup.
         \(folder)
-        Explain the HTTP and HTTPS website access before any browser installation. Use the supported local unpacked setup. I will turn on Developer mode and load the folder in my intended Chrome profile if the browser tools cannot perform the step. Do not change Developer mode silently, use profiles or policies to bypass the browser, submit this prompt automatically, or ask for credentials.
+        Explain the HTTP and HTTPS website access before any browser installation. Use the supported local unpacked setup. If browser tab control cannot open Extensions, use normal Chrome controls and its folder picker. Complete the authorized installation and obtain any confirmation the tool requires at the action. Hand back only a step that needs the user. Do not change Developer mode silently, use profiles or policies to bypass the browser, submit this prompt automatically, or ask for credentials.
         Verify the Mac helper and native registration separately from Chrome. Use the extension popup’s Chrome bridge status and, if H Chat is available, its read-only connection check. Do not play, pause, reload a playing tab or change volume to test. Report the exact folder, both connection results and any step I still need to take.
         """
     }

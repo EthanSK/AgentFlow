@@ -49,7 +49,7 @@ build_staged_app() {
 usage() {
   echo "Usage: ./scripts/install-first-use.sh [--all | --with-youtube-bridge] [--with-codex-skill] [--check]"
   echo "Installs a new Agent Flow app into ~/Applications; never replaces an existing app."
-  echo "--all adds the optional YouTube Bridge and Codex context skill."
+  echo "--all adds the signed Agent Flow Bridge and Codex context skill."
   echo "Chrome extension loading, macOS permissions, provider keys and mouse mapping remain guided steps."
 }
 
@@ -124,13 +124,14 @@ if "$with_bridge"; then
         -e "$bridge_agent" || -L "$bridge_agent" || \
         -e "$bridge_manifest" || -L "$bridge_manifest" ]] || \
      pgrep -x AgentFlowBridge >/dev/null 2>&1 || pgrep -f 'youtube-spotify-media-key-app' >/dev/null 2>&1; then
-    echo "The YouTube Bridge is already installed or running. Refusing an in-place companion update." >&2
+    echo "Agent Flow Bridge is already installed or running. Use its signed update or repair procedure." >&2
     exit 1
   fi
   if ! command -v python3 >/dev/null 2>&1; then
-    echo "Python 3 is required by the YouTube Bridge installer." >&2
+    echo "Python 3 is required by the signed Bridge installer." >&2
     exit 1
   fi
+  python3 "$repo_root/scripts/bridge-distribution/install-first-use.py" --check
 fi
 
 if "$with_skill"; then
@@ -152,20 +153,20 @@ if "$with_skill"; then
 fi
 
 if "$with_bridge"; then
-  "$repo_root/companions/youtube-bridge/scripts/install.sh"
+  python3 "$repo_root/scripts/bridge-distribution/install-first-use.py"
   bridge_executable="$bridge_app/Contents/MacOS/AgentFlowBridge"
-  native_host="$repo_root/companions/youtube-bridge/dist/native-host/AgentFlowBridgeHost"
-  extension_dir="$repo_root/companions/youtube-bridge/dist/extension"
-  if [[ ! -x "$bridge_executable" || ! -x "$native_host" || ! -f "$extension_dir/manifest.json" || \
+  native_host="$bridge_app/Contents/Helpers/AgentFlowBridgeHost"
+  extension_source="$bridge_app/Contents/Resources/ChromeExtension"
+  if [[ ! -x "$bridge_executable" || ! -x "$native_host" || ! -f "$extension_source/manifest.json" || \
         ! -f "$bridge_manifest" || ! -f "$bridge_agent" ]] || \
      ! plutil -lint "$bridge_agent" >/dev/null || \
      ! python3 -m json.tool "$bridge_manifest" >/dev/null || \
      ! launchctl print "gui/$(id -u)/com.ethan.youtubeSpotifyMediaKey" >/dev/null 2>&1 || \
      ! wait_for_process "$bridge_executable" AgentFlowBridge; then
-    echo "YouTube Bridge installation is incomplete. Check its helper, native host and login LaunchAgent; do not treat Chrome playback as verified." >&2
+    echo "Bridge installation is incomplete. Check its app, native host and login LaunchAgent. Chrome needs a separate connection check." >&2
     exit 1
   fi
-  echo "YouTube Bridge helper, native host and login LaunchAgent verified. Chrome still needs its unpacked extension loaded."
+  echo "Signed Bridge, bundled native host and login LaunchAgent verified. Chrome still needs its unpacked extension loaded."
 fi
 
 open -g "$app_target"
@@ -177,7 +178,7 @@ echo "Agent Flow is running from $app_target"
 echo
 echo "Next: grant Microphone and Accessibility access, choose your microphone and a local or cloud voice model, then verify one short recording."
 if "$with_bridge"; then
-  echo "In Chrome, load $repo_root/companions/youtube-bridge/dist/extension at chrome://extensions and test one disposable YouTube video."
+  echo "Open Bridge's Chrome Video Setup, choose Copy Extension Files, then load the displayed folder at chrome://extensions."
 fi
 echo "Agentic Mouse and physical mouse mappings are optional and installed/configured separately."
 echo "Read SETUP.md for the complete component and acceptance checklist."
