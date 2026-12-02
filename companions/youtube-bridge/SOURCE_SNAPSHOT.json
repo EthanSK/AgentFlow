@@ -133,12 +133,12 @@
     "tests/test-youtube-seek-controls.mjs": "d80bf8931253136d8fb308dfb56e55e6c9c2c6425c887aeb07ae7f712da00651",
     "tests/test-youtube-seek-history.mjs": "849970637991580193ac45374369308cd22abb36840c7a172d45677e3adc048c",
     "tests/test-youtube-shorts.mjs": "3379c91734d24a8e64666d8eadc9027668fd7a1383fed7b9ef59846414f9c81e",
-    "assets/MenuBarIcon.png": "bf5129af34e974753cf14ca623b280cc010c9f0a7320d07a3e04375334b439db",
+    "assets/MenuBarIcon.png": "651c1b122dfbe25841147b6a1f8c8be620ddd680db83b946f399155fa725b0af",
     "artwork/AppIcon.svg": "6c55dee164203132375f8d47961b811fbb6ac473b1353d795a6d0e62bd582c3c",
-    "artwork/MenuBarIcon.svg": "4dfa7d6a669e4e7f78cc458585dc588ccca5e275a877819a96ec1898a3b88fbc",
+    "artwork/MenuBarIcon.svg": "98df3c4bc421e8bc42280d8041672f92d891d4a7210afa9a2b853101b81b20c6",
     "assets/AppIcon.icns": "6b03dfec8c0cd256b4a5cfdd5b5b877f060c0ab3e5b68b259a6f201472fbc6f8",
     "scripts/generate-icon.sh": "d8781684cd9f17a9df7dfdca49ab25e5406c2b0a98c4d963eaf9a8ae849dba62",
-    "scripts/build.sh": "9c17ce0df76a8063351e6d395c03316bcd032c62f68daa06d0c87c28ca8dee66"
+    "scripts/build.sh": "c9f7a0a27f3715bbec047abff7a38a2ebd15ec85a0a2da55908f12334f3b2bb0"
   },
   "schema": 1,
   "sourceBaseCommit": "d6b384cce64c0adbe173617a9ea77ec85bc68125",

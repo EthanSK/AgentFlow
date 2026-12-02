@@ -709,6 +709,18 @@ The Developer ID local build was installed through the idle-only restart and
 answered the app readiness check with the same signing requirement and updater
 identity. The verified build 537 rollback is retained.
 
+## 2026-12-02 — Make the Bridge status mark a bridge alone
+
+The Bridge's native 18-point slot keeps its 36-pixel monochrome template.
+With the surfer removed, the suspension bridge occupies a centered 34 by
+30 pixels of that canvas. The resource-only personal build 13 reused build
+12's signature-stripped executable payload and exactly preserved the Bay
+Day app icon. The installed status item was visually checked in a tight
+native crop, and its attached Accessibility menu matched build 12 exactly.
+Wait for the status item to appear after background launch before attempting
+visual verification. The Bridge process can be present before its item is
+available through Accessibility.
+
 ## 2026-12-02 — Show the running version in both menu bar menus
 
 The first row reads the running bundle's `CFBundleShortVersionString` and is

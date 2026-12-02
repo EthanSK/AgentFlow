@@ -74,7 +74,7 @@ cat > "$menu_bar_app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$bridge_version</string>
   <key>CFBundleVersion</key>
-  <string>12</string>
+  <string>13</string>
   <key>LSMinimumSystemVersion</key>
   <string>$bridge_minimum_macos</string>
   <key>LSUIElement</key>
