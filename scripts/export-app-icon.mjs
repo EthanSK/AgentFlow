@@ -28,6 +28,24 @@ if (!/viewBox="0 0 1024 1024"/.test(svg)
   throw new Error('Expected a self-contained 1024-square vector icon without external resources.');
 }
 
+// The main Agent Flow status item uses the original rider and board in its 22-point slot.
+// Export only that silhouette as a 2x template and keep the app icon artwork intact. — GPT-6.2 Sol
+const statusIDs = ['menu-board', 'menu-rider-strokes', 'menu-rider-shapes'];
+for (const id of statusIDs) {
+  if (svg.split(`id="${id}"`).length !== 2) {
+    throw new Error(`Expected one marked status-icon shape: ${id}`);
+  }
+}
+const statusArtwork = svg.replace('viewBox="0 0 1024 1024"', 'viewBox="106 98 808 808"')
+  .replace('<title>', `<style>
+    g > * { visibility: hidden }
+    #menu-board, #menu-rider-strokes > *, #menu-rider-shapes > * { visibility: visible }
+    #menu-board, #menu-rider-shapes { fill: #000 }
+    #menu-rider-strokes { stroke: #000 }
+  </style><title>`);
+const statusPNG = new Resvg(statusArtwork, { fitTo: { mode: 'width', value: 44 } }).render().asPng();
+await writeFile(resolve(root, 'VoiceInk/Assets.xcassets/menuBarIcon.imageset/menuBarIcon.png'), statusPNG);
+
 for (const size of [16, 32, 64, 128, 256, 512, 1024]) {
   const png = new Resvg(svg, { fitTo: { mode: 'width', value: size } }).render().asPng();
   await writeFile(resolve(root, `VoiceInk/Assets.xcassets/AppIcon.appiconset/${size}-mac.png`), png);
