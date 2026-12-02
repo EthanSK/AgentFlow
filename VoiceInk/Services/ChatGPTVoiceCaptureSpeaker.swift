@@ -37,7 +37,7 @@ final class ChatGPTVoiceResolutionPermit: @unchecked Sendable {
 // Both channels share this schedule and the settle rule below. — Claude Opus 5.5
 enum ChatGPTVoiceStateResolutionPolicy {
     static let checkDelays: [TimeInterval] = [0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1, 1, 1]
-    /// Absolute ceiling from the request (Start or owned Stop), including queueing.
+    /// Absolute ceiling from the request (Start or Stop), including queueing.
     static let deadline: TimeInterval = 5
     /// A read this soon after our own post that contradicts it is treated as a lagging label.
     static let postSettle: TimeInterval = 0.5
@@ -188,9 +188,11 @@ actor ChatGPTVoiceCaptureSpeaker {
         automaticControlEnabled ? ownedCall : nil
     }
 
-    func activeCallForResolution() async -> ChatGPTVoiceCall? {
-        guard automaticControlEnabled else { return nil }
-        return await transport.activeSpeakerCall()
+    /// An unowned Stop may read the exact call, but never claims its speaker
+    /// state or borrows the retry loop's authority to post an inverse.
+    func checkUnownedState(for call: ChatGPTVoiceCall) async {
+        guard automaticControlEnabled else { return }
+        _ = await transport.speakerObservation(for: call)
     }
 
     func decideResolution(muted target: Bool, call: ChatGPTVoiceCall,

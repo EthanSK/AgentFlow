@@ -54,6 +54,7 @@ enum ChatGPTVoiceRestorationOutcome: String, Sendable {
 
 protocol ChatGPTVoiceMuteTransport: Sendable {
     func snapshot() async -> ChatGPTVoiceInputSnapshot?
+    func captureBoundarySnapshot(readMicrophone: Bool) async -> ChatGPTVoiceInputSnapshot?
     func postMicrophoneToggle(
         from before: ChatGPTVoiceInputSnapshot,
         toward target: ChatGPTVoiceMicrophoneState,
@@ -65,6 +66,8 @@ protocol ChatGPTVoiceMuteTransport: Sendable {
 }
 
 extension ChatGPTVoiceMuteTransport {
+    func captureBoundarySnapshot(readMicrophone: Bool) async -> ChatGPTVoiceInputSnapshot? { await snapshot() }
+
     func postMicrophoneToggle(from before: ChatGPTVoiceInputSnapshot, toward target: ChatGPTVoiceMicrophoneState,
                               using authority: ChatGPTVoiceShortcutAuthority, beforeDeadline: TimeInterval, permit: ChatGPTVoiceResolutionPermit) async -> Date? {
         guard permit.isValid else { return nil }
@@ -89,7 +92,7 @@ extension ChatGPTVoiceMuteTransport {
 /// Accessibility is never used to activate ChatGPT, set focus, press the control, or move the
 /// pointer; the only mutation remains the user-configured keyboard command. VoiceInk++ deliberately
 /// does not poll that tree while recording—the rejected polling experiment caused lag. The only
-/// repeated reads are the bounded background checks at a capture Start or owned Stop (at most
+/// repeated reads are the bounded background checks at a capture Start or Stop (at most
 /// ten, within five seconds, cancelled by the next boundary), which Ethan requested on
 /// 2026-11-28 so a missed or unreadable first attempt can still reach the expected state.
 ///
@@ -166,7 +169,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         var stop: (at: Date, reason: String)?
     }
 
-    /// One local Start or owned-Stop request. Its permit is bound when the request is
+    /// One local Start or Stop request. Its permit is bound when the request is
     /// queued, so an older loop can never borrow a newer request's authority.
     private struct LocalResolutionRequest: Sendable {
         let lease: ChatGPTVoiceCaptureMuteLease
@@ -592,7 +595,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         checking: for delay in ChatGPTVoiceStateResolutionPolicy.checkDelays {
             guard !(microphoneDone && speakerDone), await waitBeforeCheck(delay, request) else { break }
             checks += 1
-            let freshSnapshot = await transport.snapshot()
+            let freshSnapshot = await transport.captureBoundarySnapshot(readMicrophone: !microphoneDone)
             let readAt = shortcutUptime()
             guard isActive(request) else { break }
             guard let snapshot = freshSnapshot else {
@@ -602,13 +605,9 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                 speakerDone = true
                 break
             }
-            var speakerCall = snapshot.call
-            if speakerCall == nil, !snapshot.isInputRunning, !speakerDone, let speaker {
-                // Speaker identity has never required a live input stream (572 parity).
-                speakerCall = await speaker.activeCallForResolution()
-                guard isActive(request) else { break }
-            }
-            if bound == nil { bound = snapshot.call ?? speakerCall }
+            // The recording boundary identifies the unique Voice call even while
+            // Core Audio reports no running input. Only a readable control may act.
+            if bound == nil { bound = snapshot.call }
             guard let call = bound else {
                 // A live input stream without a unique call is an unknown read: retry.
                 if snapshot.isInputRunning { continue }
@@ -622,9 +621,9 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
             progressPresented = true
 
             if !speakerDone, let speaker {
-                if let speakerCall, speakerCall != call {
+                if let current = snapshot.call, current != call {
                     speakerDone = true // Never follow a replacement call.
-                } else if speakerCall == call {
+                } else if snapshot.call == call {
                     let step = await speaker.decideResolution(muted: true, call: call, uptime: shortcutUptime)
                     guard isActive(request) else { break }
                     switch step.decision {
@@ -647,11 +646,6 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
             }
 
             guard !microphoneDone else { continue }
-            guard snapshot.isInputRunning else {
-                microphoneOutcome = .noActiveVoice
-                microphoneDone = true
-                continue
-            }
             guard let microphoneCall = snapshot.call else { continue }
             guard microphoneCall == call else {
                 microphoneOutcome = .noActiveVoice
@@ -716,7 +710,10 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         result.call = owned?.call ?? speakerCall
         microphoneAttemptedAt = nil
         checking: for delay in ChatGPTVoiceStateResolutionPolicy.checkDelays {
-            guard !(microphoneOutcome != nil && speakerDone), await waitBeforeCheck(delay, request) else { break }
+            // Ethan's start/stop check includes recordings that posted no mute.
+            // That Stop gets one read-only check and no restore authority.
+            guard checks == 0 || microphoneOutcome == nil || !speakerDone,
+                  await waitBeforeCheck(delay, request) else { break }
             checks += 1
             if result.call != nil {
                 reportProgress(request, attempt: checks, phase: .checking)
@@ -726,15 +723,19 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
             if microphoneOutcome == nil, pairedSuppressionIsPending { microphoneOutcome = .heldByOtherCapture }
             var freshSnapshot: ChatGPTVoiceInputSnapshot?
             var readAt: TimeInterval = 0
-            if microphoneOutcome == nil {
-                freshSnapshot = await transport.snapshot()
+            if checks == 1 || microphoneOutcome == nil || !speakerDone {
+                freshSnapshot = await transport.captureBoundarySnapshot(
+                    readMicrophone: checks == 1 || microphoneOutcome == nil)
                 readAt = shortcutUptime()
                 guard isActive(request) else { break }
             }
 
-            if !speakerDone, let speaker, let speakerCall {
-                let active = await speaker.activeCallForResolution()
+            if checks == 1, speakerDone, let call = freshSnapshot?.call {
+                await speaker?.checkUnownedState(for: call)
                 guard isActive(request) else { break }
+            }
+            if !speakerDone, let speaker, let speakerCall {
+                let active = freshSnapshot?.call
                 if let active, active != speakerCall {
                     await speaker.relinquishResolution(for: speakerCall)
                     speakerDone = true
@@ -768,8 +769,10 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                 microphoneOutcome = .processChanged
                 continue
             }
-            guard snapshot.isInputRunning else { unresolvedMicrophone = .voiceEnded; continue }
-            guard let current = snapshot.call else { unresolvedMicrophone = .callChanged; continue }
+            guard let current = snapshot.call else {
+                unresolvedMicrophone = snapshot.isInputRunning ? .callChanged : .voiceEnded
+                continue
+            }
             guard current == owned.call else {
                 // A proven replacement call never receives the old call's inverse.
                 ownedMicrophoneMute = nil
@@ -1117,6 +1120,12 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
         }.value
     }
 
+    func captureBoundarySnapshot(readMicrophone: Bool) async -> ChatGPTVoiceInputSnapshot? {
+        await Task.detached(priority: .utility) {
+            Self.readSnapshot(forCaptureBoundary: true, readMicrophone: readMicrophone)
+        }.value
+    }
+
     func postMicrophoneToggle(
         from before: ChatGPTVoiceInputSnapshot,
         toward target: ChatGPTVoiceMicrophoneState,
@@ -1279,7 +1288,7 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
         return nil
     }
 
-    static func readSnapshot() -> ChatGPTVoiceInputSnapshot? {
+    static func readSnapshot(forCaptureBoundary: Bool = false, readMicrophone: Bool = true) -> ChatGPTVoiceInputSnapshot? {
         guard let application = expectedApplication() else { return nil }
         let processObjects = coreAudioProcessObjects()
         let inputIsRunning = processObjects.contains { processObject in
@@ -1295,11 +1304,14 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
         }
         // Bind the AX read to the call observed before it begins. The sender
         // checks this same call again before pressing the shortcut.
-        let call = inputIsRunning ? voiceCall(for: application) : nil
+        // Local Voice can retain a valid call and readable controls while its
+        // input stream is paused or rebuilding. Paired preflight keeps its
+        // existing Core Audio requirement.
+        let call = inputIsRunning || forCaptureBoundary ? voiceCall(for: application) : nil
         return ChatGPTVoiceInputSnapshot(
             applicationPID: application.processIdentifier,
             isInputRunning: inputIsRunning,
-            microphoneState: call != nil
+            microphoneState: call != nil && readMicrophone
                 ? microphoneState(applicationPID: application.processIdentifier)
                 : nil,
             call: call
@@ -1370,8 +1382,13 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
         let windowReadMilliseconds = milliseconds(since: windowReadStarted)
         var rootRoles: [ChatGPTVoiceAXNode: String] = [:]
         let windowRoots: [AXUIElement]
-        if let windows, !windows.isEmpty { windowRoots = windows }
-        else { windowRoots = [application] }
+        if windowStatus == .cannotComplete {
+            // A timed-out AXWindows read is unknown. Traversing that same
+            // unresponsive app root burned this recording's restore window.
+            windowRoots = []
+        } else {
+            windowRoots = windows.flatMap { $0.isEmpty ? nil : $0 } ?? [application]
+        }
         let roots = ChatGPTVoiceControlReader.prioritizingDialogs(
             windowRoots.map(ChatGPTVoiceAXNode.init),
             subrole: { node in
@@ -1461,7 +1478,7 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
         // the clock boundary while preparing telemetry cannot turn that success
         // into a claimed truncated read.
         let expired = result.isMuted == nil && (prepareRefused || !hasTime())
-        result.truncated = result.truncated || expired
+        result.truncated = result.truncated || expired || windowStatus == .cannotComplete
         let channelName: String
         switch channel { case .microphone: channelName = "microphone"; case .speaker: channelName = "speaker" }
         // Counts, statuses and timings distinguish AXWindows failure from a

@@ -54,6 +54,20 @@ The frozen private/public sources passed the production worker lifecycle and nei
 Both browser helper backends failed to start before reaching Chrome. That missing-helper failure was distinct from a browser access-policy denial; the existing native macOS route remained available. Never generalize this successful route into permission to bypass an explicit browser denial. The first native-only status missed startup reconnection; a subsequent status and the final actual worker receipt verified recovery. Retain the partial receipt and independent qualification instead of rerunning a completed replacement. The portable exporter allows only the two specifically named inert Swift fixtures and continues rejecting arbitrary Swift files.
 
 ---
+**Date:** 2026-12-02
+**Trigger:** Ethan asked both recording boundaries to check Codex Voice Accessibility.
+**Evidence:** Installed 584 confirmed a Start mute, then the owned Stop tried five checks
+without a restore post. AXWindows returned cannot-complete and some reads spent more
+than a second on the unresponsive tree. The subsequent Start observed an existing mute
+and had no ownership; Stop ran zero checks.
+**Fix:** Read the exact Voice call at both hardware boundaries even if Core Audio reports
+no running input. An unowned Stop checks once and never takes ownership or posts an
+inverse. Skip a redundant app-root walk after AXWindows cannot-complete. Retain the
+existing bounded retries, spacing, final same-call mismatch and dispatch guards.
+---
+
+---
+
 **Date:** 2026-11-28
 **Trigger:** Ethan requested front-loaded, bounded Voice control retries and a small visible attempt/result window without delaying recording.
 **Verified implementation:** 573 queues local Start and owned Stop independently of capture, with at most ten checks within five seconds, immediate/20/40/80ms early checks and longer backoff. Keep the existing 300ms command spacing, same-call ownership and final dispatch guard; only fresh mismatches post. Both channels share the 500ms settle/two-fresh-contradictions rule. A post is not acceptance, and stale labels or unseen external state changes remain limitations. Opus authored the bounded resolution pass; native165 named checks and the ordinary universal Release passed, then the signed573 runtime/settings were verified.
