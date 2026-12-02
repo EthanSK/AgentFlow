@@ -74,7 +74,7 @@ cat > "$menu_bar_app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$bridge_version</string>
   <key>CFBundleVersion</key>
-  <string>10</string>
+  <string>11</string>
   <key>LSMinimumSystemVersion</key>
   <string>$bridge_minimum_macos</string>
   <key>LSUIElement</key>
@@ -85,7 +85,7 @@ cat > "$menu_bar_app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# The checked-in icon keeps normal builds independent of Python/Pillow.
+# Checked-in exports keep normal builds independent of the artwork renderer.
 cp "$repo_root/assets/AppIcon.icns" "$menu_bar_resources/AppIcon.icns"
 cp "$repo_root/assets/MenuBarIcon.png" "$menu_bar_resources/MenuBarIcon.png"
 

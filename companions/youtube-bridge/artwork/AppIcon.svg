@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+    <title>Bay Day with Agent Flow sky</title>
+    <defs>
+      <clipPath id="tile"><rect width="824" height="824" rx="185" /></clipPath>
+      <linearGradient id="sky" x1="300" y1="100" x2="640" y2="720" gradientUnits="userSpaceOnUse" gradientTransform="translate(-100 -100)">
+      <stop offset="0" stop-color="#FF4F8B" />
+      <stop offset="0.5" stop-color="#FF7A5A" />
+      <stop offset="1" stop-color="#FFBE55" />
+    </linearGradient>
+
+    <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#199BA0" /><stop offset="1" stop-color="#145071" /></linearGradient>
+    </defs>
+    <g transform="translate(100 100)">
+      <g clip-path="url(#tile)">
+        <rect width="824" height="824" fill="url(#sky)" />
+
+    <circle cx="406" cy="268" r="118" fill="#FFD774" />
+    <path d="M0 452Q82 408 169 442T339 450Q453 413 525 441Q653 405 824 448V824H0Z" fill="#91C6B7" />
+    <path d="M0 480Q265 447 478 485T824 463V824H0Z" fill="url(#sea)" />
+    <path d="M0 339Q114 337 207 145C338 347 477 347 609 145Q708 332 824 339" fill="none" stroke="#8B292C" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M107 293V350M316 267V350M410 295V350M501 268V350M718 294V350" fill="none" stroke="#8B292C" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M184 151V508M229 151V508M586 151V508M631 151V508" fill="none" stroke="#8B292C" stroke-width="29" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M182 195H230M182 265H230M585 195H633M585 265H633" fill="none" stroke="#D6523B" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M0 359H824" fill="none" stroke="#8B292C" stroke-width="49" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M0 347H824" fill="none" stroke="#D6523B" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M171 500H241M573 500H644" fill="none" stroke="#8B292C" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M92 535H226M604 538H740" fill="none" stroke="#79CBBA" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M0 598C168 550 286 594 390 659C516 738 636 750 824 686V824H0Z" fill="#146A88" />
+    <path d="M-8 594C168 551 282 593 390 659C526 743 645 748 837 684" fill="none" stroke="#DAFCEF" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M93 697Q175 689 239 720M615 805Q700 803 752 773" fill="none" stroke="#4BB3B5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+    <g transform="translate(125 315) scale(0.58) rotate(-7 512 710)">
+        <g transform="translate(512 748) rotate(10)"><path id="menu-board" d="M-340 6C-345 -24 -320 -38 -262 -38L150 -38C262 -38 336 -20 362 -2C336 18 262 38 150 38L-262 38C-318 38 -338 30 -340 6Z" fill="#FFD65E" /></g>
+        <g id="menu-rider-strokes" fill="none" stroke="#152C43" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M494 518L452 600L384 667" stroke-width="74" />
+        <path d="M508 512L614 580L640 712" stroke-width="82" />
+        <path d="M528 372L432 340L352 272" stroke-width="60" />
+        <path d="M598 386L700 420L794 470" stroke-width="60" />
+        <path d="M588 343L604 308" stroke-width="50" />
+      </g><g id="menu-rider-shapes" fill="#152C43">
+        <path d="M460 545C454 487 470 420 502 372C524 337 569 324 604 343C633 359 633 401 614 433L560 522C544 551 476 564 460 545Z" />
+        <circle cx="612" cy="292" r="56" />
+        <path d="M572 254C540 242 508 252 484 276C516 270 546 278 568 292Z" />
+      </g>
+    </g>
+
+        <rect x="2" y="2" width="820" height="820" rx="183" fill="none" stroke="white" stroke-opacity=".22" stroke-width="4" />
+      </g>
+    </g>
+    </svg>

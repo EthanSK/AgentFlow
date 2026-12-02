@@ -57,6 +57,16 @@
       "artworkSource": "design/agentflow-surfer.svg",
       "menuBuild": 10,
       "unrelatedPrivateChangesExcluded": true
+    },
+    {
+      "kind": "bridge-bay-day-artwork",
+      "designSelection": "Revised Bay Day",
+      "renderer": {
+        "name": "@resvg/resvg-js",
+        "version": "2.6.2"
+      },
+      "menuBuild": 11,
+      "unrelatedPrivateChangesExcluded": true
     }
   ],
   "component": "Agent Flow video bridge",
@@ -117,7 +127,11 @@
     "tests/test-youtube-seek-controls.mjs": "d80bf8931253136d8fb308dfb56e55e6c9c2c6425c887aeb07ae7f712da00651",
     "tests/test-youtube-seek-history.mjs": "849970637991580193ac45374369308cd22abb36840c7a172d45677e3adc048c",
     "tests/test-youtube-shorts.mjs": "3379c91734d24a8e64666d8eadc9027668fd7a1383fed7b9ef59846414f9c81e",
-    "assets/MenuBarIcon.png": "002f5f892894ce29b67824e87bc19c7a88dbd72f1cf2ec70ccb4189e8f05e8dd"
+    "assets/MenuBarIcon.png": "cfae8e22ec635c2879db5569cc9ce3096f5547883705ab9a964732c7958e2eea",
+    "artwork/AppIcon.svg": "6c55dee164203132375f8d47961b811fbb6ac473b1353d795a6d0e62bd582c3c",
+    "artwork/MenuBarIcon.svg": "bfc301256eae57d2892c735f5f079a48eacde322d108d71fb5979effe3202384",
+    "assets/AppIcon.icns": "6b03dfec8c0cd256b4a5cfdd5b5b877f060c0ab3e5b68b259a6f201472fbc6f8",
+    "scripts/generate-icon.sh": "d8781684cd9f17a9df7dfdca49ab25e5406c2b0a98c4d963eaf9a8ae849dba62"
   },
   "schema": 1,
   "sourceBaseCommit": "d6b384cce64c0adbe173617a9ea77ec85bc68125",

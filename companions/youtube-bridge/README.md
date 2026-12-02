@@ -114,8 +114,8 @@ on its own. Agent Flow and Agentic Mouse are separate apps that send the documen
 
 - macOS 13 or later, Google Chrome, and Apple Command Line Tools (`xcode-select --install`).
 - Python 3 for the installer; Node.js 22 or later for tests.
-- Normal builds use the included icon and ad-hoc signing; no Apple Developer account or Pillow is needed.
-- Only regenerating artwork with `scripts/generate-icon.sh` requires Pillow.
+- Normal builds use the included icons and ad-hoc signing.
+- To regenerate the Bay Day artwork, run `./scripts/generate-icon.sh /path/to/@resvg/resvg-js` on macOS with the pinned 2.6.2 renderer. The editable Bridge artwork lives in `artwork/` and the generator exports only the Bridge app and menu-bar assets.
 - The main Agent Flow app has its own Xcode and macOS requirements in [BUILDING.md](../../BUILDING.md).
 
 See [AGENT_SETUP.md](AGENT_SETUP.md) for the agent setup prompt and verification checklist.
