@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# First-use only: updates need a recording-idle check, rollback and an installed
+# First-use only: updates need a recording-idle check, active-swap recovery and an installed
 # release signature. Refusing an existing bundle is safer than pretending this
 # public, ad-hoc build script can perform Ethan's guarded in-place release.
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,6 +16,34 @@ skill_target="$HOME/.agents/skills/interpret-agent-flow-context"
 with_bridge=false
 with_skill=false
 check_only=false
+
+app_installed_or_running() {
+  [[ -e "$app_target" || -L "$app_target" || -e "$system_app" || -L "$system_app" || \
+     -e "$legacy_user_app" || -L "$legacy_user_app" || -e "$legacy_system_app" || -L "$legacy_system_app" ]] ||
+    pgrep -x VoiceInkPlusPlus >/dev/null 2>&1 || pgrep -x AgentFlow >/dev/null 2>&1
+}
+
+build_staged_app() {
+  local candidate="$1" bundle_id
+  [[ "$candidate" == */payload.noindex/AgentFlow.app && -d "$(dirname "$candidate")" ]]
+  echo "Building Agent Flow from this checkout into $(dirname "$candidate")..."
+  make -C "$repo_root" local "LOCAL_APP_OUTPUT=$candidate"
+  if [[ ! -d "$candidate" || -L "$candidate" ]]; then
+    echo "Build completed without the expected app bundle: $candidate" >&2
+    return 1
+  fi
+  bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$candidate/Contents/Info.plist")"
+  if [[ "$bundle_id" != "com.ethansk.VoiceInkPlusPlus" ]]; then
+    echo "Wrong bundle identifier: $bundle_id" >&2
+    return 1
+  fi
+  codesign --verify --deep --strict "$candidate"
+
+  if app_installed_or_running; then
+    echo "Agent Flow or VoiceInk++ appeared during the build. Its installation was left alone." >&2
+    return 1
+  fi
+}
 
 usage() {
   echo "Usage: ./scripts/install-first-use.sh [--all | --with-youtube-bridge] [--with-codex-skill] [--check]"
@@ -36,6 +64,12 @@ wait_for_process() {
   done
   return 1
 }
+
+# The Swift installer owns publication and cleanup. This worker only builds and validates.
+if [[ "${1:-}" == "--build-staged-app" && "$#" == 2 ]]; then
+  build_staged_app "$2"
+  exit 0
+fi
 
 for option in "$@"; do
   case "$option" in
@@ -66,16 +100,19 @@ if "$check_only"; then
   exit 0
 fi
 
-for command in make xcodebuild codesign ditto plutil open defaults; do
+for command in make xcodebuild swift codesign ditto plutil open defaults; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "Missing required command: $command" >&2
     exit 1
   fi
 done
 
-if [[ -e "$app_target" || -L "$app_target" || -e "$system_app" || -L "$system_app" || \
-      -e "$legacy_user_app" || -L "$legacy_user_app" || -e "$legacy_system_app" || -L "$legacy_system_app" ]] || \
-   pgrep -x VoiceInkPlusPlus >/dev/null 2>&1 || pgrep -x AgentFlow >/dev/null 2>&1; then
+staging_tool="$repo_root/scripts/install-first-use-staging.swift"
+if [[ -e "$HOME/Library/Caches/com.ethansk.agentflow.first-install/transaction.json" ||
+      -L "$HOME/Library/Caches/com.ethansk.agentflow.first-install/transaction.json" ]]; then
+  swift "$staging_tool" reconcile "$HOME" "$app_target" "${BASH_SOURCE[0]}"
+fi
+if app_installed_or_running; then
   echo "Agent Flow or VoiceInk++ is already installed or running. This first-use installer will not replace it." >&2
   echo "Use BUILDING.md and the guarded update procedure instead." >&2
   exit 1
@@ -84,7 +121,7 @@ fi
 if "$with_bridge"; then
   if [[ -e "$bridge_app" || -L "$bridge_app" || -e "$bridge_agent" || -L "$bridge_agent" || \
         -e "$bridge_manifest" || -L "$bridge_manifest" ]] || \
-     pgrep -f 'youtube-spotify-media-key-app' >/dev/null 2>&1; then
+     pgrep -x AgentFlowBridge >/dev/null 2>&1 || pgrep -f 'youtube-spotify-media-key-app' >/dev/null 2>&1; then
     echo "The YouTube Bridge is already installed or running. Refusing an in-place companion update." >&2
     exit 1
   fi
@@ -103,31 +140,7 @@ if "$with_skill"; then
 fi
 
 mkdir -p "$HOME/Applications"
-stage_parent="$HOME/Applications/.agentflow-install.noindex"
-mkdir -p "$stage_parent"
-stage_dir="$(mktemp -d "$stage_parent/stage.XXXXXX")"
-candidate="$stage_dir/AgentFlow.app"
-echo "Building Agent Flow from this checkout into $stage_dir..."
-make -C "$repo_root" local "LOCAL_APP_OUTPUT=$candidate"
-if [[ ! -d "$candidate" ]]; then
-  echo "Build completed without the expected app bundle: $candidate. Staging directory retained." >&2
-  exit 1
-fi
-bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$candidate/Contents/Info.plist")"
-if [[ "$bundle_id" != "com.ethansk.VoiceInkPlusPlus" ]]; then
-  echo "Wrong bundle identifier: $bundle_id" >&2
-  exit 1
-fi
-codesign --verify --deep --strict "$candidate"
-
-if [[ -e "$app_target" || -L "$app_target" || -e "$system_app" || -L "$system_app" || \
-      -e "$legacy_user_app" || -L "$legacy_user_app" || -e "$legacy_system_app" || -L "$legacy_system_app" ]] || \
-   pgrep -x VoiceInkPlusPlus >/dev/null 2>&1 || pgrep -x AgentFlow >/dev/null 2>&1; then
-  echo "Destination appeared during build. Staged app retained at $stage_dir; no replacement made." >&2
-  exit 1
-fi
-mv "$candidate" "$app_target"
-rmdir "$stage_dir"
+swift "$staging_tool" build "$HOME" "$app_target" "${BASH_SOURCE[0]}"
 echo "Installed Agent Flow at $app_target"
 
 "$repo_root/scripts/configure-screenshot-capture.sh"
@@ -138,15 +151,15 @@ fi
 
 if "$with_bridge"; then
   "$repo_root/companions/youtube-bridge/scripts/install.sh"
-  bridge_executable="$bridge_app/Contents/MacOS/youtube-spotify-media-key-app"
-  native_host="$repo_root/companions/youtube-bridge/dist/native-host/youtube-spotify-media-key-host"
+  bridge_executable="$bridge_app/Contents/MacOS/AgentFlowBridge"
+  native_host="$repo_root/companions/youtube-bridge/dist/native-host/AgentFlowBridgeHost"
   extension_dir="$repo_root/companions/youtube-bridge/dist/extension"
   if [[ ! -x "$bridge_executable" || ! -x "$native_host" || ! -f "$extension_dir/manifest.json" || \
         ! -f "$bridge_manifest" || ! -f "$bridge_agent" ]] || \
      ! plutil -lint "$bridge_agent" >/dev/null || \
      ! python3 -m json.tool "$bridge_manifest" >/dev/null || \
      ! launchctl print "gui/$(id -u)/com.ethan.youtubeSpotifyMediaKey" >/dev/null 2>&1 || \
-     ! wait_for_process "$bridge_executable" 'youtube-spotify-media-key-app'; then
+     ! wait_for_process "$bridge_executable" AgentFlowBridge; then
     echo "YouTube Bridge installation is incomplete. Check its helper, native host and login LaunchAgent; do not treat Chrome playback as verified." >&2
     exit 1
   fi
