@@ -1,4 +1,5 @@
 import base64
+from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -18,6 +19,7 @@ SOURCE = "a" * 40
 FEED_SHA = "b" * 40
 UPDATE = release.Update("0.3.0", "17")
 POLICY = replace(release.read_policy(), public_key=KEY)
+DRAFT_ID = 467002035
 
 
 def sample_feed(length):
@@ -27,6 +29,17 @@ def sample_feed(length):
     <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
     <enclosure url="{UPDATE.download_url(POLICY)}" length="{length}" sparkle:edSignature="{SIGNATURE}"/>
     </item></channel></rss>""".encode()
+
+
+def sample_draft(directory):
+    assets = []
+    for id_, name in enumerate(publish.release_assets(POLICY, UPDATE), 1):
+        path = directory / name
+        path.write_bytes(name.encode())
+        assets.append({"id": id_, "name": name, "state": "uploaded", "size": path.stat().st_size,
+                       "digest": "sha256:" + release.sha256(path)})
+    return {"id": DRAFT_ID, "draft": True, "prerelease": False, "target_commitish": SOURCE,
+            "author": {"login": "github-actions[bot]"}, "tag_name": UPDATE.tag, "assets": assets}
 
 
 class PackageTests(unittest.TestCase):
@@ -95,35 +108,89 @@ class PublishTests(unittest.TestCase):
     def test_draft_and_published_release_both_preserve_latest(self):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
-            assets = publish.release_assets(POLICY, UPDATE)
-            for name in assets:
-                (directory / name).write_bytes(name.encode())
-            draft = {
-                "draft": True, "target_commitish": SOURCE, "tag_name": UPDATE.tag,
-                "assets": [{"name": name, "state": "uploaded", "digest": f"sha256:{release.sha256(directory / name)}"}
-                           for name in assets],
-            }
+            draft = sample_draft(directory)
+            published = {**draft, "draft": False}
             with (patch.object(publish, "git_reference", return_value=None),
                   patch.object(publish, "verify_archive") as verify,
-                  patch.object(publish, "api", return_value=draft),
+                  patch.object(publish, "draft_ids", side_effect=[[], [DRAFT_ID]]),
+                  patch.object(publish, "api", side_effect=[draft, draft, published]) as api,
                   patch.object(publish, "latest_main_release") as latest,
                   patch.object(publish.subprocess, "run") as command):
                 publish.create_release(POLICY, UPDATE, SOURCE, directory)
                 verify.assert_called_once_with(directory, UPDATE, POLICY, SOURCE)
                 latest.assert_called_once_with(POLICY)
-                create, edit = [call.args[0] for call in command.call_args_list]
+                command.assert_called_once()
+                create = command.call_args.args[0]
                 self.assertIn("--draft", create)
                 self.assertIn("--latest=false", create)
-                self.assertIn("--draft=false", edit)
-                self.assertIn("--latest=false", edit)
+                self.assertEqual([call.args[1] for call in api.call_args_list], [f"releases/{DRAFT_ID}"] * 3)
+                self.assertEqual(api.call_args.kwargs, {"method": "PATCH",
+                                                       "payload": {"draft": False, "make_latest": "false"}})
                 draft["assets"][0]["digest"] = "sha256:" + ("0" * 64)
-                command.reset_mock()
+            with (patch.object(publish, "git_reference", return_value=None),
+                  patch.object(publish, "draft_ids", side_effect=[[], [DRAFT_ID]]),
+                  patch.object(publish, "verify_archive"),
+                  patch.object(publish, "api", return_value=draft) as api,
+                  patch.object(publish.subprocess, "run")):
                 with self.assertRaisesRegex(ValueError, "Draft Bridge files"):
                     publish.create_release(POLICY, UPDATE, SOURCE, directory)
-                command.assert_called_once()
+                api.assert_called_once_with(POLICY, f"releases/{DRAFT_ID}")
             with patch.object(publish, "git_reference", return_value=SOURCE):
                 with self.assertRaisesRegex(ValueError, "already exists"):
                     publish.create_release(POLICY, UPDATE, SOURCE, directory)
+            with (patch.object(publish, "git_reference", return_value=None),
+                  patch.object(publish, "draft_ids", return_value=[DRAFT_ID]),
+                  patch.object(publish.subprocess, "run") as command):
+                with self.assertRaisesRegex(ValueError, "draft already exists"):
+                    publish.create_release(POLICY, UPDATE, SOURCE, directory)
+                command.assert_not_called()
+
+    def test_draft_discovery_searches_authenticated_pages(self):
+        pages = [[{"id": 1, "draft": False, "tag_name": UPDATE.tag}],
+                 [{"id": DRAFT_ID, "draft": True, "tag_name": UPDATE.tag}]]
+        with patch.object(publish.subprocess, "check_output", return_value=json.dumps(pages)) as command:
+            self.assertEqual(publish.draft_ids(POLICY, UPDATE), [DRAFT_ID])
+        args = command.call_args.args[0]
+        self.assertIn("--paginate", args)
+        self.assertIn("--slurp", args)
+        self.assertFalse(any("/releases/tags/" in arg for arg in args))
+
+    def test_draft_recovery_verifies_original_bytes_before_publishing(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            status = sample_draft(directory)
+            bytes_by_id = {a["id"]: (directory / a["name"]).read_bytes() for a in status["assets"]}
+
+            def download(command, *, stdout, check):
+                self.assertIn("Accept: application/octet-stream", command)
+                stdout.write(bytes_by_id[int(command[-1].rsplit("/", 1)[1])])
+
+            with (patch.object(publish, "draft_ids", return_value=[DRAFT_ID]),
+                  patch.object(publish, "api", return_value=status),
+                  patch.object(publish.subprocess, "run", side_effect=download),
+                  patch.object(publish, "verify_archive") as verify,
+                  patch.object(publish, "publish_draft") as promote):
+                output = directory / "recovered"
+                publish.recover_draft(POLICY, UPDATE, SOURCE, DRAFT_ID, output)
+                verify.assert_called_once_with(output, UPDATE, POLICY, SOURCE)
+                promote.assert_called_once_with(POLICY, UPDATE, SOURCE, status)
+                bytes_by_id[1] = b"wrong"
+                verify.reset_mock()
+                promote.reset_mock()
+                with self.assertRaisesRegex(ValueError, "draft asset differs"):
+                    publish.recover_draft(POLICY, UPDATE, SOURCE, DRAFT_ID, directory / "wrong")
+                verify.assert_not_called()
+                promote.assert_not_called()
+
+    def test_concurrent_draft_change_refuses_publication(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            draft = sample_draft(Path(scratch))
+            changed = deepcopy(draft)
+            changed["assets"][0]["digest"] = "sha256:" + ("0" * 64)
+            with patch.object(publish, "api", return_value=changed) as api:
+                with self.assertRaisesRegex(ValueError, "verified Bridge draft changed"):
+                    publish.publish_draft(POLICY, UPDATE, SOURCE, draft)
+                api.assert_called_once_with(POLICY, f"releases/{DRAFT_ID}")
 
     def test_first_feed_contains_only_the_signed_appcast(self):
         body = sample_feed(42)
@@ -182,9 +249,9 @@ class PublishTests(unittest.TestCase):
 
     def test_public_download_size_mismatch_blocks_feed(self):
         assets = [{
-            "name": name, "state": "uploaded", "size": 10,
+            "id": id_, "name": name, "state": "uploaded", "size": 10, "digest": "sha256:" + ("0" * 64),
             "browser_download_url": f"https://github.com/{POLICY.repository}/releases/download/{UPDATE.tag}/{name}",
-        } for name in publish.release_assets(POLICY, UPDATE)]
+        } for id_, name in enumerate(publish.release_assets(POLICY, UPDATE), 1)]
         public = {"draft": False, "prerelease": False, "tag_name": UPDATE.tag, "assets": assets}
 
         def short_download(command, *, check):

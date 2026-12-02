@@ -11,11 +11,15 @@ on:
         required: true
         type: string
       operation:
-        description: Publish new assets or finish a previously published feed
+        description: Publish new assets, recover an exact draft, or finish its feed
         required: true
         type: choice
         default: publish
-        options: [publish, resume-feed]
+        options: [publish, resume-draft, resume-feed]
+      draft_id:
+        description: Exact GitHub draft release ID for resume-draft
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -38,27 +42,31 @@ jobs:
       BRIDGE_SOURCE: ${{ inputs.source }}
       BRIDGE_EXPECTED_BUILD: ${{ inputs.build }}
       BRIDGE_OPERATION: ${{ inputs.operation }}
+      BRIDGE_DRAFT_ID: ${{ inputs.draft_id }}
     steps:
       - name: Validate the requested release source
         shell: bash
         run: |
           [[ "$BRIDGE_SOURCE" =~ ^[a-f0-9]{40}$ && "$BRIDGE_EXPECTED_BUILD" =~ ^[1-9][0-9]*$ ]]
           case "$BRIDGE_OPERATION" in
-            publish) [[ "$BRIDGE_SOURCE" == "$GITHUB_SHA" ]] ;;
-            resume-feed) ;;
+            publish) [[ "$BRIDGE_SOURCE" == "$GITHUB_SHA" && -z "$BRIDGE_DRAFT_ID" ]] ;;
+            resume-draft) [[ "$BRIDGE_DRAFT_ID" =~ ^[1-9][0-9]*$ ]] ;;
+            resume-feed) [[ -z "$BRIDGE_DRAFT_ID" ]] ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check the selected Bridge build and pinned updater identity
         shell: bash
         run: |
-          [[ "$(git rev-parse HEAD)" == "$BRIDGE_SOURCE" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           git merge-base --is-ancestor "$BRIDGE_SOURCE" "$GITHUB_SHA"
-          python3 scripts/bridge-distribution/release.py plan --expected-build "$BRIDGE_EXPECTED_BUILD" >> "$GITHUB_ENV"
+          if [[ "$BRIDGE_OPERATION" == "publish" ]]; then
+            python3 scripts/bridge-distribution/release.py plan --expected-build "$BRIDGE_EXPECTED_BUILD" >> "$GITHUB_ENV"
+          fi
       - name: Verify the Bridge release and companion contracts
         if: inputs.operation == 'publish'
         run: |
@@ -107,6 +115,13 @@ jobs:
         run: |
           python3 scripts/bridge-distribution/publish.py resume-feed --source "$BRIDGE_SOURCE" \
             --expected-build "$BRIDGE_EXPECTED_BUILD"
+      - name: Verify and publish the exact existing Bridge draft
+        if: inputs.operation == 'resume-draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/bridge-distribution/publish.py resume-draft --source "$BRIDGE_SOURCE" \
+            --expected-build "$BRIDGE_EXPECTED_BUILD" --draft-id "$BRIDGE_DRAFT_ID"
       - name: Remove temporary signing credentials
         if: always()
         shell: bash
