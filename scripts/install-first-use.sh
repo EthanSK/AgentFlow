@@ -121,7 +121,7 @@ fi
 if "$with_bridge"; then
   if [[ -e "$bridge_app" || -L "$bridge_app" || -e "$bridge_agent" || -L "$bridge_agent" || \
         -e "$bridge_manifest" || -L "$bridge_manifest" ]] || \
-     pgrep -f 'youtube-spotify-media-key-app' >/dev/null 2>&1; then
+     pgrep -x AgentFlowBridge >/dev/null 2>&1 || pgrep -f 'youtube-spotify-media-key-app' >/dev/null 2>&1; then
     echo "The YouTube Bridge is already installed or running. Refusing an in-place companion update." >&2
     exit 1
   fi
@@ -151,15 +151,15 @@ fi
 
 if "$with_bridge"; then
   "$repo_root/companions/youtube-bridge/scripts/install.sh"
-  bridge_executable="$bridge_app/Contents/MacOS/youtube-spotify-media-key-app"
-  native_host="$repo_root/companions/youtube-bridge/dist/native-host/youtube-spotify-media-key-host"
+  bridge_executable="$bridge_app/Contents/MacOS/AgentFlowBridge"
+  native_host="$repo_root/companions/youtube-bridge/dist/native-host/AgentFlowBridgeHost"
   extension_dir="$repo_root/companions/youtube-bridge/dist/extension"
   if [[ ! -x "$bridge_executable" || ! -x "$native_host" || ! -f "$extension_dir/manifest.json" || \
         ! -f "$bridge_manifest" || ! -f "$bridge_agent" ]] || \
      ! plutil -lint "$bridge_agent" >/dev/null || \
      ! python3 -m json.tool "$bridge_manifest" >/dev/null || \
      ! launchctl print "gui/$(id -u)/com.ethan.youtubeSpotifyMediaKey" >/dev/null 2>&1 || \
-     ! wait_for_process "$bridge_executable" 'youtube-spotify-media-key-app'; then
+     ! wait_for_process "$bridge_executable" AgentFlowBridge; then
     echo "YouTube Bridge installation is incomplete. Check its helper, native host and login LaunchAgent; do not treat Chrome playback as verified." >&2
     exit 1
   fi

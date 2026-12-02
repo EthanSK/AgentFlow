@@ -1,5 +1,9 @@
 # Learnings
 
+## Bridge installer recovery
+
+The public and private Bridge launchers use the same app replacement helper. It records the identities of the installed and staged directories before swapping. On re-entry an uncommitted swap is reversed before another candidate is built. A file outside the recorded payload blocks cleanup so both copies and the foreign file remain available for inspection. The disposable Bridge fixtures exercise an interruption after the swap, recovery, and the foreign-file case.
+
 ## 2026-12-02 — Keep first-use installer staging outside Applications
 
 `scripts/install-first-use.sh` is the reusable first-install entry point and refuses replacements. Its Swift staging coordinator uses the existing destination parent for Foundation’s replacement directory, verifies the filesystem and both Applications exclusions, and publishes the candidate with an exclusive rename. A destination that appears during the build belongs to its installer.
