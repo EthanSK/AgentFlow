@@ -1,0 +1,9 @@
+{
+  "repository": "EthanSK/AgentFlow",
+  "feedBranch": "bridge-appcast",
+  "feedName": "bridge-appcast.xml",
+  "sparkleVersion": "2.10.1",
+  "sparkleArchiveSHA256": "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27",
+  "sparkleLicenseSHA256": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe",
+  "sparklePublicKey": null
+}

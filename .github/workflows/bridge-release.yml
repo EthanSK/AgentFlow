@@ -1,0 +1,117 @@
+name: Release signed Agent Flow Bridge
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Exact reviewed main commit SHA
+        required: true
+        type: string
+      build:
+        description: Bridge build number at that commit
+        required: true
+        type: string
+      operation:
+        description: Publish new assets or finish a previously published feed
+        required: true
+        type: choice
+        default: publish
+        options: [publish, resume-feed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agentflow-bridge-public-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'EthanSK/AgentFlow' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: "1"
+      SPARKLE_ACCOUNT: com.ethan.youtubeSpotifyMediaKey
+      BRIDGE_SOURCE: ${{ inputs.source }}
+      BRIDGE_EXPECTED_BUILD: ${{ inputs.build }}
+      BRIDGE_OPERATION: ${{ inputs.operation }}
+    steps:
+      - name: Validate the requested release source
+        shell: bash
+        run: |
+          [[ "$BRIDGE_SOURCE" =~ ^[a-f0-9]{40}$ && "$BRIDGE_EXPECTED_BUILD" =~ ^[1-9][0-9]*$ ]]
+          case "$BRIDGE_OPERATION" in
+            publish) [[ "$BRIDGE_SOURCE" == "$GITHUB_SHA" ]] ;;
+            resume-feed) ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the selected Bridge build and pinned updater identity
+        shell: bash
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$BRIDGE_SOURCE" ]]
+          git merge-base --is-ancestor "$BRIDGE_SOURCE" "$GITHUB_SHA"
+          python3 scripts/bridge-distribution/release.py plan --expected-build "$BRIDGE_EXPECTED_BUILD" >> "$GITHUB_ENV"
+      - name: Verify the Bridge release and companion contracts
+        if: inputs.operation == 'publish'
+        run: |
+          python3 -m unittest discover -s scripts/bridge-distribution -p 'test_*.py'
+          python3 scripts/vendor-youtube-bridge.py --check
+          bash companions/youtube-bridge/scripts/test.sh
+      - name: Fetch the pinned Sparkle SDK and build the universal Bridge
+        if: inputs.operation == 'publish'
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/BridgeSparkle.noindex"
+          archive="$RUNNER_TEMP/BridgeSparkle.tar.xz"
+          curl --fail --silent --show-error --location --max-time 180 \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$BRIDGE_SPARKLE_VERSION/Sparkle-$BRIDGE_SPARKLE_VERSION.tar.xz" \
+            --output "$archive"
+          printf '%s  %s\n' "$BRIDGE_SPARKLE_SHA256" "$archive" | shasum -a 256 -c -
+          mkdir "$sdk"
+          tar -xf "$archive" -C "$sdk"
+          printf 'SPARKLE_TOOLS=%s/bin\n' "$sdk" >> "$GITHUB_ENV"
+          bash companions/youtube-bridge/scripts/build.sh --release-bundle "$RUNNER_TEMP/BridgeBuild.noindex" \
+            --sparkle-framework "$sdk/Sparkle.framework"
+      - name: Prepare temporary Bridge signing credentials
+        if: inputs.operation == 'publish'
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.BRIDGE_APPLE_APP_SPECIFIC_PASSWORD }}
+          SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.BRIDGE_SPARKLE_ED25519_PRIVATE_KEY }}
+        run: bash scripts/prepare-hosted-signing.sh
+      - name: Sign, notarize and verify the exact Bridge archive
+        if: inputs.operation == 'publish'
+        run: bash scripts/bridge-distribution/package.sh "$BRIDGE_SOURCE" "$BRIDGE_EXPECTED_BUILD"
+      - name: Publish Bridge, verify the public download and advance its feed
+        if: inputs.operation == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/bridge-distribution/publish.py publish --source "$BRIDGE_SOURCE" \
+            --expected-build "$BRIDGE_EXPECTED_BUILD" --package "$RUNNER_TEMP/BridgeRelease.noindex"
+      - name: Verify existing public Bridge assets and finish their feed
+        if: inputs.operation == 'resume-feed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/bridge-distribution/publish.py resume-feed --source "$BRIDGE_SOURCE" \
+            --expected-build "$BRIDGE_EXPECTED_BUILD"
+      - name: Remove temporary signing credentials
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${RELEASE_CERTIFICATE:-}" "${RELEASE_SPARKLE_KEY:-}"
+          if [[ -n "${RELEASE_KEYCHAIN:-}" && -f "$RELEASE_KEYCHAIN" ]]; then
+            security delete-keychain "$RELEASE_KEYCHAIN"
+          fi
