@@ -11,7 +11,11 @@ import json
 
 def build(output, framework):
     root = Path(__file__).resolve().parents[1]
-    output = output.absolute()
+    output = output.resolve()
+    for applications in (Path("/Applications"), Path.home() / "Applications"):
+        protected = applications.resolve()
+        if output == protected or protected in output.parents:
+            raise ValueError("Build release candidates outside Applications")
     framework = framework.resolve()
     if output.exists():
         raise ValueError("The release output directory must be new")
