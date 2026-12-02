@@ -2519,6 +2519,22 @@ final class FocusLockService: ObservableObject {
         guard let element = liveElement(for: target, allowApplicationFallback: allowApplicationFallback) else {
             return nil
         }
+        return readTextSnapshot(from: element)
+    }
+
+    /// After a possible submission, inspect only the original focused wrapper.
+    /// Re-resolving a replacement could read a new draft and hide an uncertain send.
+    func retainedFocusedInputTextSnapshot(for target: Target) -> FocusedInputTextSnapshot? {
+        guard let element = target.element,
+              retainedInputOwnsSystemKeyboardFocus(target),
+              let snapshot = readTextSnapshot(from: element),
+              retainedInputOwnsSystemKeyboardFocus(target) else {
+            return nil
+        }
+        return snapshot
+    }
+
+    private func readTextSnapshot(from element: AXUIElement) -> FocusedInputTextSnapshot? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
             element,
@@ -2549,8 +2565,7 @@ final class FocusLockService: ObservableObject {
     }
 
     /// Cheap, read-only proof for the exact retained wrapper. Unlike full replay-safe
-    /// resolution this performs no task-tree scan, so the uninterrupted Primary path
-    /// can arm optional post-Return verification without delaying its first Return.
+    /// resolution it performs no task-tree scan and never follows a new wrapper.
     func retainedInputOwnsSystemKeyboardFocus(_ target: Target) -> Bool {
         guard let retainedElement = target.element,
               let retainedWindow = target.window,
@@ -3141,6 +3156,8 @@ final class FocusLockService: ObservableObject {
             case .commandNotPosted:
                 logger.error("Targeted OpenAI Send click transport unavailable pid=\(pid, privacy: .public) windowId=\(windowID, privacy: .public) bridgeAvailable=\(SkyLightTargetedMouseEventPost.isAvailable, privacy: .public) elapsedMs=\(elapsedMilliseconds, privacy: .public)")
                 return .failed(AXError.cannotComplete.rawValue)
+            case .dispatchUnconfirmed:
+                return .targetedClick
             case .commandPosted:
                 guard postActionFocusGuard() else {
                     logger.error("Targeted OpenAI Send click violated the non-activating focus boundary pid=\(pid, privacy: .public) windowId=\(windowID, privacy: .public) elapsedMs=\(elapsedMilliseconds, privacy: .public)")

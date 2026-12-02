@@ -90,10 +90,7 @@ class CursorPaster {
         case commandPosted
         case commandNotPosted
         case actionGuardRefused
-
-        var didPostAutoSendCommand: Bool {
-            self == .commandPosted
-        }
+        case dispatchUnconfirmed
     }
 
     enum AutoSendMethod: Equatable {
@@ -879,7 +876,7 @@ class CursorPaster {
         }
         guard preflight?() != false else {
             logger.notice("Cancelled System Events auto-send because the exact-input preflight changed immediately before Return")
-            return .commandNotPosted
+            return .actionGuardRefused
         }
 
         let startedAt = ProcessInfo.processInfo.systemUptime
@@ -894,10 +891,16 @@ class CursorPaster {
                 source: source,
                 timeout: systemEventsAutoSendTimeout
             )
+        } catch BoundedAppleScriptError.launchFailed {
+            // Process.run threw before the helper could issue any Apple Event.
+            logger.error("System Events auto-send helper could not start")
+            return .commandNotPosted
         } catch {
             let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
             logger.error("Bounded System Events auto-send failed key=\(key.rawValue, privacy: .public) elapsed=\(elapsed, format: .fixed(precision: 3))s error=\(error.localizedDescription, privacy: .public) retry=false")
-            return .commandNotPosted
+            // The client can fail after System Events has already received the
+            // command. Its error is not permission to try another transport.
+            return .dispatchUnconfirmed
         }
 
         let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
@@ -923,7 +926,7 @@ class CursorPaster {
         case .posted:
             logger.info("Issued immediate foreground CGEvent auto-send key=\(key.rawValue, privacy: .public)")
             return .commandPosted
-        case .actionGuardRefused: return .commandNotPosted
+        case .actionGuardRefused: return .actionGuardRefused
         case .unavailable, .clipboardLeaseLost: return .commandNotPosted
         }
     }

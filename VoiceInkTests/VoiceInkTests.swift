@@ -6748,57 +6748,35 @@ struct VoiceInkTests {
             verification: .modifiedWithoutSubmit
         ) == .failed)
 
-        #expect(TranscriptionDelivery.foregroundOpenAIAutoSendOutcome(
-            verification: .verifiedCleared,
-            exactTargetStillOwnsKeyboardFocus: false
-        ) == .verified)
-        #expect(TranscriptionDelivery.foregroundOpenAIAutoSendOutcome(
-            verification: .unchanged,
-            exactTargetStillOwnsKeyboardFocus: true
-        ) == .failed)
-        #expect(TranscriptionDelivery.foregroundOpenAIAutoSendOutcome(
-            verification: .modifiedWithoutSubmit,
-            exactTargetStillOwnsKeyboardFocus: true
-        ) == .failed)
-        #expect(TranscriptionDelivery.foregroundOpenAIAutoSendOutcome(
-            verification: .unchanged,
-            exactTargetStillOwnsKeyboardFocus: false
-        ) == .indeterminate)
-        #expect(TranscriptionDelivery.foregroundOpenAIAutoSendOutcome(
-            verification: .modifiedWithoutSubmit,
-            exactTargetStillOwnsKeyboardFocus: false
-        ) == .indeterminate)
-
         #expect(TranscriptionDelivery.shouldRetryForegroundOpenAIReturn(
-            bundleIdentifier: "com.openai.codex",
-            autoSendKey: .enter,
-            verification: .unchanged,
-            exactTargetStillOwnsKeyboardFocus: true
+            originalDispatch: .commandNotPosted,
+            hasUnchangedExactDraft: true
         ))
         #expect(!TranscriptionDelivery.shouldRetryForegroundOpenAIReturn(
-            bundleIdentifier: "com.openai.codex",
-            autoSendKey: .enter,
-            verification: .modifiedWithoutSubmit,
-            exactTargetStillOwnsKeyboardFocus: true
+            originalDispatch: .commandNotPosted,
+            hasUnchangedExactDraft: false
         ))
         #expect(!TranscriptionDelivery.shouldRetryForegroundOpenAIReturn(
-            bundleIdentifier: "com.openai.codex",
-            autoSendKey: .enter,
-            verification: .unchanged,
-            exactTargetStillOwnsKeyboardFocus: false
+            originalDispatch: .commandPosted,
+            hasUnchangedExactDraft: true
         ))
         #expect(!TranscriptionDelivery.shouldRetryForegroundOpenAIReturn(
-            bundleIdentifier: "ru.keepcoder.Telegram",
-            autoSendKey: .enter,
-            verification: .unchanged,
-            exactTargetStillOwnsKeyboardFocus: true
+            originalDispatch: .dispatchUnconfirmed,
+            hasUnchangedExactDraft: true
         ))
         #expect(!TranscriptionDelivery.shouldRetryForegroundOpenAIReturn(
-            bundleIdentifier: "com.openai.codex",
-            autoSendKey: .shiftEnter,
-            verification: .unchanged,
-            exactTargetStillOwnsKeyboardFocus: true
+            originalDispatch: .actionGuardRefused,
+            hasUnchangedExactDraft: true
         ))
+        for observation in [TranscriptionDelivery.BackgroundAutoSendVerification.verifiedCleared,
+                            .unchanged, .modifiedWithoutSubmit, .unreadable] {
+            #expect(TranscriptionDelivery.backgroundAutoSendOutcome(
+                verification: observation, bundleIdentifier: "com.openai.codex"
+            ) == .indeterminate)
+        }
+        #expect(TranscriptionDelivery.backgroundAutoSendOutcome(
+            verification: .verifiedCleared, bundleIdentifier: "ru.keepcoder.Telegram"
+        ) == .verified)
     }
 
     @MainActor
@@ -7068,12 +7046,10 @@ struct VoiceInkTests {
         #expect(!TranscriptionDelivery.isChatComposer(
             bundleIdentifier: "com.apple.Terminal"
         ))
-        #expect(!TranscriptionDelivery.shouldRetryForegroundOpenAIReturn(
+        #expect(TranscriptionDelivery.foregroundAutoSendMethod(
             bundleIdentifier: "ru.keepcoder.Telegram",
-            autoSendKey: .enter,
-            verification: .unchanged,
-            exactTargetStillOwnsKeyboardFocus: true
-        ))
+            autoSendKey: .enter
+        ) == .cgEvent)
     }
 
     @Test func telegramRetainedSessionNeverWritesAXFocusPointers() throws {
@@ -7777,34 +7753,16 @@ struct VoiceInkTests {
     @Test func deferredForegroundAutoSendNeverReactivatesAnExactInput() {
         #expect(TranscriptionDelivery.deferredForegroundAutoSendRoute(
             hasExactInput: true,
-            exactInputOwnsKeyboardFocus: true,
-            targetIsFrontmost: true
+            exactInputOwnsKeyboardFocus: true
         ) == .foregroundExactInput)
         #expect(TranscriptionDelivery.deferredForegroundAutoSendRoute(
             hasExactInput: true,
-            exactInputOwnsKeyboardFocus: false,
-            targetIsFrontmost: false
+            exactInputOwnsKeyboardFocus: false
         ) == .nonActivatingExactInput)
         #expect(TranscriptionDelivery.deferredForegroundAutoSendRoute(
-            hasExactInput: true,
-            exactInputOwnsKeyboardFocus: false,
-            targetIsFrontmost: true
-        ) == .foregroundExactInput)
-        #expect(TranscriptionDelivery.deferredForegroundAutoSendRoute(
-            hasExactInput: true,
-            exactInputOwnsKeyboardFocus: true,
-            targetIsFrontmost: false
-        ) == .foregroundExactInput)
-        #expect(TranscriptionDelivery.deferredForegroundAutoSendRoute(
             hasExactInput: false,
-            exactInputOwnsKeyboardFocus: false,
-            targetIsFrontmost: false
+            exactInputOwnsKeyboardFocus: false
         ) == .failClosed)
-        #expect(TranscriptionDelivery.deferredForegroundAutoSendRoute(
-            hasExactInput: false,
-            exactInputOwnsKeyboardFocus: false,
-            targetIsFrontmost: true
-        ) == .foregroundExactInput)
     }
 
     @Test func foregroundDeliveryRemainsAwaitedInsideSerializedPipeline() throws {
@@ -7965,6 +7923,9 @@ struct VoiceInkTests {
         #expect(primaryBody.contains(
             "primary current-input HID auto-send issued=true"
         ))
+        #expect(primaryBody.contains("return=posted verification=unavailable"))
+        #expect(primaryBody.contains("return=guardRefused"))
+        #expect(primaryBody.contains("return=notPosted"))
         #expect(primaryBody.contains("verification=notRequired"))
         #expect(!primaryBody.contains("method: .systemEvents"))
         #expect(!primaryBody.contains("System Events auto-send"))
@@ -8062,7 +8023,13 @@ struct VoiceInkTests {
         #expect(autoSendBody.contains("foregroundAutoSendMethod"))
         #expect(autoSendBody.contains("method: sendMethod"))
         #expect(autoSendBody.contains("verification=pending"))
-        #expect(autoSendBody.contains("verifyAndRetryForegroundOpenAIReturn"))
+        #expect(autoSendBody.contains("retryUnpostedForegroundOpenAIReturn"))
+        #expect(autoSendBody.contains("case .commandPosted, .dispatchUnconfirmed:"))
+        #expect(autoSendBody.contains("canPost: hasOriginalDraft"))
+        #expect(autoSendBody.contains("snapshot.text == context.textBeforeSubmit"))
+        #expect(autoSendBody.contains("Self.foregroundInputEventCounters() == context.inputCounters"))
+        #expect(autoSendBody.contains("outcome=indeterminate"))
+        #expect(!autoSendBody.contains("frontmostApplication"))
         #expect(autoSendBody.contains("case .actionGuardRefused:"))
         #expect(autoSendBody.contains("return .needsNonActivatingExactInput"))
         #expect(autoSendBody.contains("foregroundOpenAIVerificationContext"))
@@ -8406,6 +8373,7 @@ struct VoiceInkTests {
         #expect(body.contains("BoundedAppleScriptRunner.run("))
         #expect(body.contains("timeout: systemEventsAutoSendTimeout"))
         #expect(body.contains("retry=false"))
+        #expect(body.contains("return .dispatchUnconfirmed"))
         #expect(String(body).components(
             separatedBy: "BoundedAppleScriptRunner.run("
         ).count == 2)

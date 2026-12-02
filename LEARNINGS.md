@@ -1,5 +1,21 @@
 # Learnings
 
+## 2026-12-02 — Keep local Return dispatch separate from Codex acceptance
+
+The normal Primary path still sends one system-focused Return after its 500 ms
+paste allowance. Its privacy-safe dispatch log distinguishes a queued or cancelled
+return, a local transport failure and an issued key. A posted key does not establish
+that the receiver submitted anything.
+
+Saved-input delivery requires the exact composer to own keyboard focus for
+ordinary Return. A failed helper launch can qualify for one HID fallback while the
+same draft, input and context still match and there has been no intervening input.
+A helper timeout can occur after the command reached System Events. Neither that
+timeout nor an unchanged, emptied or replaced OpenAI composer can authorize a
+repeat or confirm that Codex accepted the message. The installed renderer has its
+own asynchronous submit path. The sender has no correlated acceptance signal from
+it today. Keep the Telegram and host-native Terminal evidence rules separate.
+
 ## 2026-12-02 — Share Chrome setup with the Bridge window
 
 The native Bridge and the Agent Flow Dashboard compile the same Chrome setup model and wizard. Keep the shared SwiftUI view compatible with the Bridge’s macOS 13 floor. The two-parameter `onChange` handler requires macOS 14, while the one-parameter handler keeps the same feedback reset on both targets. Version the native menu app separately from the unpacked extension so a window update can leave a compatible, running Chrome installation in place.

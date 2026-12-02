@@ -425,12 +425,20 @@ For an exact saved input whose app is currently backgrounded, VoiceInk++:
    was using remained frontmost.
 5. If auto-send is enabled, uses only a proven semantic Send control or a host-native exact-session
    API. An ordinary HID Return is allowed only while the exact saved input already owns real system
-   keyboard focus. Chat verifies the exact composer clearing/resetting; rendered-message echo is
-   optional telemetry and never required proof.
+   keyboard focus. Telegram verifies the exact composer clearing/resetting. Codex and ChatGPT
+   expose composer state for observation, but an empty or replaced editor and an uncorrelated
+   rendered message do not confirm that a new message was accepted.
 6. Restores the target app's previous internal window/editor state. A pre-mutation/action failure
    copies the transcript to the clipboard and shows a visible error rather than guessing. After one
    irreversible Send attempt, an unreadable/replaced wrapper is indeterminate telemetry: do not
    retry, claim success, or show a false failure.
+
+For a foreground saved Codex or ChatGPT input, ordinary Return requires the exact
+editor to own system keyboard focus. Agent Flow may try a regular HID Return after a
+confirmed failure to dispatch the original Return, if the original raw draft and
+focus are still present and no user input intervened. It checks again at the actual
+key boundary. A posted or uncertain Return is observed with a short bounded backoff
+and never repeated based on editor contents.
 
 ChatGPT 26.727.51351 build 6119 has one narrower preparation exception: it can make a correctly
 captured Codex composer wrapper unreadable only after the app becomes backgrounded. If ordinary

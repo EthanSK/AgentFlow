@@ -66,6 +66,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
     private struct ForegroundOpenAIVerificationContext {
         let target: FocusLockService.Target
         let textBeforeSubmit: String
+        let inputCounters: [UInt32]
     }
 
     static func classifyBackgroundAutoSendVerification(
@@ -120,7 +121,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         }
         // Codex can keep one focused AXTextArea wrapper after submission while its
         // empty visual composer reports the placeholder through AXValue. Treat that
-        // as a proven reset only when AXPlaceholderValue agrees and the pre-submit
+        // as a reset only when AXPlaceholderValue agrees and the pre-submit
         // text was different; dictating the literal placeholder must still be sent.
         if let placeholder,
            !placeholder.isEmpty,
@@ -146,29 +147,19 @@ final class TranscriptionDelivery: TranscriptionDelivering {
     }
 
     static func shouldRetryForegroundOpenAIReturn(
-        bundleIdentifier: String?,
-        autoSendKey: AutoSendKey,
-        verification: BackgroundAutoSendVerification,
-        exactTargetStillOwnsKeyboardFocus: Bool
+        originalDispatch: CursorPaster.AutoSendResult,
+        hasUnchangedExactDraft: Bool
     ) -> Bool {
-        openAIComposerBundleIdentifiers.contains(bundleIdentifier ?? "")
-            && autoSendKey == .enter
-            && verification == .unchanged
-            && exactTargetStillOwnsKeyboardFocus
+        originalDispatch == .commandNotPosted && hasUnchangedExactDraft
     }
 
     static func deferredForegroundAutoSendRoute(
         hasExactInput: Bool,
-        exactInputOwnsKeyboardFocus: Bool,
-        targetIsFrontmost: Bool
+        exactInputOwnsKeyboardFocus: Bool
     ) -> DeferredForegroundAutoSendRoute {
-        // Cmd-V was already guarded by exact keyboard focus immediately before it was
-        // posted. Return follows without an AX-value read-back delay. A transient AX
-        // focus read must not suppress ordinary foreground Return while the same target
-        // app is still frontmost; a genuinely backgrounded target remains on the exact,
-        // non-activating route. Non-activating panels (notably ChatGPT Option-Space)
-        // remain eligible through their real exact system keyboard focus.
-        if exactInputOwnsKeyboardFocus || targetIsFrontmost {
+        // One app can have several live composers. Frontmost PID alone cannot
+        // authorize Return against a different editor in its current window.
+        if exactInputOwnsKeyboardFocus {
             return .foregroundExactInput
         }
         return hasExactInput ? .nonActivatingExactInput : .failClosed
@@ -235,19 +226,13 @@ final class TranscriptionDelivery: TranscriptionDelivering {
             : .modifiedWithoutSubmit
     }
 
-    static func foregroundOpenAIAutoSendOutcome(
+    static func backgroundAutoSendOutcome(
         verification: BackgroundAutoSendVerification,
-        exactTargetStillOwnsKeyboardFocus: Bool
+        bundleIdentifier: String?
     ) -> AutoSendOutcome {
-        // Codex replaces its composer AX wrapper after a successful submission. Once
-        // the frozen wrapper no longer owns keyboard focus, a readable value from that
-        // old wrapper is stale telemetry: it cannot prove that Return was ignored or
-        // that the new composer failed to clear. The irreversible Return has already
-        // happened, so classify that post-state as indeterminate and never retry or
-        // show Ethan a false failure. A readable non-empty value is a real failure only
-        // while the exact same saved composer still owns system keyboard focus.
-        if verification != .verifiedCleared,
-           !exactTargetStillOwnsKeyboardFocus {
+        // A local composer reset can precede acceptance or queuing in OpenAI's
+        // renderer. Keep that observation separate from a receiver acknowledgement.
+        if openAIComposerBundleIdentifiers.contains(bundleIdentifier ?? "") {
             return .indeterminate
         }
         return autoSendOutcome(verification: verification)
@@ -278,8 +263,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         // physical Return for the frontmost OpenAI Electron composer. The previously
         // accepted immediate HID event can be accepted by macOS yet dropped while the
         // just-pasted composer is busy. Keep every background route unchanged, and keep
-        // HID as the bounded retry only after a readable unchanged exact composer proves
-        // that this first foreground action did not submit.
+        // HID is a bounded fallback only for a confirmed local no-dispatch result.
         guard autoSendKey == .enter,
               bundleIdentifier.map(openAIComposerBundleIdentifiers.contains) == true else {
             return .cgEvent
@@ -721,9 +705,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
                 .targetOwnsSystemKeyboardFocus(deliveryInput)
             switch Self.deferredForegroundAutoSendRoute(
                 hasExactInput: deliveryInput.hasExactInput,
-                exactInputOwnsKeyboardFocus: exactInputOwnsKeyboardFocus,
-                targetIsFrontmost: NSWorkspace.shared.frontmostApplication?
-                    .processIdentifier == targetPID
+                exactInputOwnsKeyboardFocus: exactInputOwnsKeyboardFocus
             ) {
             case .nonActivatingExactInput:
                 await performDetachedBackgroundAutoSendAfterForegroundPaste(
@@ -798,7 +780,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
                 title: String(localized: "Couldn’t paste into the current input — transcription copied to clipboard"),
                 type: .error
             )
-            vippLog.error("paste: primary current-input Cmd-V was not posted; copied transcription to clipboard")
+            vippLog.error("paste: primary current-input dispatch paste=notPosted return=notAttempted recovery=clipboard")
             return
         case .commandPosted:
             break
@@ -818,11 +800,11 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         let queuedAutoSend = resolveQueuedAutoSend(autoSendKey)
         vippLog.info("paste: primary queued auto-send decision originalKey=\(queuedAutoSend.originalKey.rawValue, privacy: .public) effectiveKey=\(queuedAutoSend.effectiveKey.rawValue, privacy: .public) suppressed=\(queuedAutoSend.isSuppressed, privacy: .public) suppressionReason=\(queuedAutoSend.suppressionReason.rawValue, privacy: .public) successorCount=\(queuedAutoSend.consecutiveSuccessorCount, privacy: .public) tailSequence=\(queuedAutoSend.queuedTailSequence.map { String($0) } ?? "none", privacy: .public)")
         if queuedAutoSend.isQueuedSuppression {
-            vippLog.info("paste: primary current-input auto-send deferred because a newer recording exists suppressionReason=\(queuedAutoSend.suppressionReason.rawValue, privacy: .public) verification=notRequired")
+            vippLog.notice("paste: primary current-input auto-send deferred because a newer recording exists paste=posted return=notAttempted suppressionReason=\(queuedAutoSend.suppressionReason.rawValue, privacy: .public) verification=notRequired")
             return
         }
         if queuedAutoSend.suppressionReason == .currentCanceled {
-            vippLog.info("paste: primary current-input auto-send skipped because this session was canceled during paste settlement")
+            vippLog.notice("paste: primary current-input auto-send skipped because this session was canceled during paste settlement paste=posted return=notAttempted")
             return
         }
         guard queuedAutoSend.effectiveKey.isEnabled else {
@@ -846,17 +828,23 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         switch sendResult {
         case .commandPosted:
             onQueuedAutoSendIssued()
-            vippLog.info("paste: primary current-input HID auto-send issued=true verification=notRequired settleMs=\(Self.primaryCurrentInputSettleNanoseconds / 1_000_000) key=\(queuedAutoSend.effectiveKey.rawValue, privacy: .public) currentInput=true")
+            // Keep a privacy-safe record of local dispatch even when info logs
+            // are not retained. The recipient's acceptance is a separate event.
+            vippLog.notice("paste: primary current-input HID auto-send issued=true paste=posted return=posted verification=unavailable settleMs=\(Self.primaryCurrentInputSettleNanoseconds / 1_000_000) key=\(queuedAutoSend.effectiveKey.rawValue, privacy: .public)")
         case .actionGuardRefused:
+            vippLog.notice("paste: primary current-input dispatch paste=posted return=guardRefused")
             showAutoSendFailure(
                 "Transcription pasted, but Return could not be issued",
                 detail: "base current-input Return was unexpectedly refused"
             )
         case .commandNotPosted:
+            vippLog.notice("paste: primary current-input dispatch paste=posted return=notPosted")
             showAutoSendFailure(
                 "Transcription pasted, but couldn’t press Return automatically",
                 detail: "base current-input Return was not posted"
             )
+        case .dispatchUnconfirmed:
+            vippLog.notice("paste: primary current-input Return dispatch unconfirmed; no retry")
         }
     }
 
@@ -1141,7 +1129,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         // public HID-source/modifier-boundary sequence is addressed to its already-
         // verified exact composer after a fresh chat-identity check. OpenAI may use
         // one exact PID/window-addressed click. Neither app-specific route may fall
-        // through after its irreversible action; clear/reset remains authoritative.
+        // through after its irreversible action.
         guard autoSendKey == .enter, isChatComposer else {
             showAutoSendFailure(
                 "Transcription inserted, but this saved background input has no safe Send action",
@@ -1176,7 +1164,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
             ) {
             case .commandPosted:
                 submitRoute = "telegramTargetedHIDReturn"
-            case .commandNotPosted, .actionGuardRefused:
+            case .commandNotPosted, .actionGuardRefused, .dispatchUnconfirmed:
                 showAutoSendFailure(
                     "Transcription inserted, but Telegram Return could not be issued safely",
                     detail: "background Telegram targeted Return unavailable targetPid=\(session.processIdentifier)"
@@ -1234,9 +1222,14 @@ final class TranscriptionDelivery: TranscriptionDelivering {
             for: session,
             excludingSavedInput: isChatComposer && autoSendKey == .enter
         )
-        let outcome = Self.autoSendOutcome(verification: verification)
+        let outcome = Self.backgroundAutoSendOutcome(
+            verification: verification, bundleIdentifier: session.bundleIdentifier
+        )
         vippLog.info("paste: background auto-send finished success=\(outcome == .verified, privacy: .public) outcome=\(String(describing: outcome), privacy: .public) key=\(autoSendKey.rawValue, privacy: .public) route=\(submitRoute, privacy: .public) verification=\(String(describing: verification), privacy: .public) verificationElapsedMs=\(observation.elapsedMilliseconds, privacy: .public) verificationSamples=\(observation.sampleCount, privacy: .public) totalElapsedMs=\(totalElapsedMilliseconds, privacy: .public) submittedTextVisible=\(submittedTextVisible, privacy: .public) targetPid=\(session.processIdentifier, privacy: .public) frontmostPid=\(finalFrontmostPID ?? -1, privacy: .public)")
 
+        if Self.openAIComposerBundleIdentifiers.contains(session.bundleIdentifier ?? "") {
+            return
+        }
         switch Self.backgroundAutoSendUserFeedback(verification: verification) {
         case .unchangedComposerError:
             showAutoSendFailure(
@@ -1371,18 +1364,12 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         // on its separate semantic/authenticated verifier, but do not run that machinery
         // for the app Ethan is actively using.
         let canPost: @MainActor () -> Bool = {
-            let exactInputOwnsKeyboardFocus = FocusLockService.shared
-                .targetOwnsSystemKeyboardFocus(target)
-            let targetIsFrontmost = NSWorkspace.shared.frontmostApplication?
-                .processIdentifier == targetPID
-            return Self.deferredForegroundAutoSendRoute(
-                hasExactInput: target.hasExactInput,
-                exactInputOwnsKeyboardFocus: exactInputOwnsKeyboardFocus,
-                targetIsFrontmost: targetIsFrontmost
-            ) == .foregroundExactInput
+            !Task.isCancelled
+                && FocusLockService.shared.targetOwnsSystemKeyboardFocus(target)
         }
 
         guard canPost() else {
+            if Task.isCancelled { return .indeterminate }
             return target.hasExactInput ? .needsNonActivatingExactInput : .failed
         }
         let verificationContext = foregroundOpenAIVerificationContext(
@@ -1402,21 +1389,25 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         )
         switch result {
         case .actionGuardRefused:
+            if Task.isCancelled { return .indeterminate }
             vippLog.notice("paste: foreground changed before immediate HID Return; rerouting to non-activating exact input targetPid=\(targetPID, privacy: .public)")
             return .needsNonActivatingExactInput
         case .commandNotPosted:
-            return .failed
-        case .commandPosted:
+            guard let verificationContext else { return .failed }
+            return await retryUnpostedForegroundOpenAIReturn(
+                key, originalDispatch: result, context: verificationContext,
+                targetPID: targetPID, canPost: canPost
+            )
+        case .commandPosted, .dispatchUnconfirmed:
             guard let verificationContext else {
-                vippLog.info("paste: foreground immediate auto-send issued=true method=\(String(describing: sendMethod), privacy: .public) verification=unavailablePreState key=\(key.rawValue, privacy: .public) targetPid=\(targetPID, privacy: .public)")
+                vippLog.info("paste: foreground auto-send dispatch=\(String(describing: result), privacy: .public) verification=unavailablePreState key=\(key.rawValue, privacy: .public) targetPid=\(targetPID, privacy: .public)")
                 return .indeterminate
             }
-            vippLog.info("paste: foreground immediate auto-send issued=true method=\(String(describing: sendMethod), privacy: .public) verification=pending key=\(key.rawValue, privacy: .public) targetPid=\(targetPID, privacy: .public)")
-            return await verifyAndRetryForegroundOpenAIReturn(
-                key,
+            vippLog.info("paste: foreground auto-send dispatch=\(String(describing: result), privacy: .public) verification=pending key=\(key.rawValue, privacy: .public) targetPid=\(targetPID, privacy: .public)")
+            return await observeForegroundOpenAIReturn(
                 context: verificationContext,
                 targetPID: targetPID,
-                canPost: canPost
+                retried: false
             )
         }
     }
@@ -1438,109 +1429,124 @@ final class TranscriptionDelivery: TranscriptionDelivering {
               target.bundleIdentifier.map(
                   Self.openAIComposerBundleIdentifiers.contains
               ) == true,
-              target.hasExactInput,
-              FocusLockService.shared.retainedInputOwnsSystemKeyboardFocus(target),
+              target.hasExactInput else { return nil }
+
+        let beforeRead = Self.foregroundInputEventCounters()
+        guard FocusLockService.shared.retainedInputOwnsSystemKeyboardFocus(target),
               let snapshot = FocusLockService.shared.focusedInputTextSnapshot(
                   for: target
               ),
-              snapshot.text.contains(verificationText) else {
+              snapshot.text.contains(verificationText),
+              beforeRead == Self.foregroundInputEventCounters() else {
             return nil
         }
         return ForegroundOpenAIVerificationContext(
             target: target,
-            textBeforeSubmit: snapshot.text
+            textBeforeSubmit: snapshot.text,
+            inputCounters: beforeRead
         )
     }
 
-    /// Verify the one already-issued foreground OpenAI Return. Only a readable, raw-
-    /// unchanged composer which still owns exact keyboard focus may receive one retry.
-    /// A newline/non-empty mutation is a proven failure and is never retried; a replaced
-    /// or unreadable wrapper stays indeterminate so successful submission cannot produce
-    /// a false red warning or a duplicate message.
-    private func verifyAndRetryForegroundOpenAIReturn(
+    /// A second attempt is eligible only after a known local no-dispatch. A
+    /// retained draft after an issued or uncertain Return is only telemetry.
+    private func retryUnpostedForegroundOpenAIReturn(
         _ key: AutoSendKey,
+        originalDispatch: CursorPaster.AutoSendResult,
         context: ForegroundOpenAIVerificationContext,
         targetPID: pid_t,
         canPost: @escaping @MainActor () -> Bool
     ) async -> AutoSendOutcome {
-        let firstVerification = await waitForForegroundOpenAIReturnResult(
-            from: context.textBeforeSubmit,
-            target: context.target
-        )
-        let stillOwnsFocus = FocusLockService.shared
-            .targetOwnsSystemKeyboardFocus(context.target)
-        let firstOutcome = Self.foregroundOpenAIAutoSendOutcome(
-            verification: firstVerification,
-            exactTargetStillOwnsKeyboardFocus: stillOwnsFocus
-        )
-        vippLog.info("paste: foreground OpenAI Return observed verification=\(String(describing: firstVerification), privacy: .public) outcome=\(String(describing: firstOutcome), privacy: .public) retry=false targetPid=\(targetPID, privacy: .public)")
+        do {
+            try await Task.sleep(for: .milliseconds(30))
+        } catch {
+            return .indeterminate
+        }
 
+        let hasOriginalDraft: @MainActor () -> Bool = {
+            guard Self.foregroundInputEventCounters() == context.inputCounters,
+                  canPost(),
+                  FocusLockService.shared.retainedInputOwnsSystemKeyboardFocus(context.target),
+                  let snapshot = FocusLockService.shared.focusedInputTextSnapshot(for: context.target),
+                  snapshot.text == context.textBeforeSubmit else { return false }
+            return Self.foregroundInputEventCounters() == context.inputCounters
+                && FocusLockService.shared.retainedInputOwnsSystemKeyboardFocus(context.target)
+        }
         guard Self.shouldRetryForegroundOpenAIReturn(
-            bundleIdentifier: context.target.bundleIdentifier,
-            autoSendKey: key,
-            verification: firstVerification,
-            exactTargetStillOwnsKeyboardFocus: stillOwnsFocus
-        ), canPost() else {
-            return firstOutcome
+            originalDispatch: originalDispatch,
+            hasUnchangedExactDraft: hasOriginalDraft()
+        ) else {
+            return .indeterminate
         }
 
         let retry = await CursorPaster.performAutoSend(
-            key,
-            targetPID: targetPID,
-            method: .cgEvent,
-            canPost: {
-                canPost()
-                    && FocusLockService.shared.targetOwnsSystemKeyboardFocus(
-                        context.target
-                    )
-            }
+            key, targetPID: targetPID, method: .cgEvent, canPost: hasOriginalDraft
         )
-        guard retry == .commandPosted else {
-            return FocusLockService.shared.targetOwnsSystemKeyboardFocus(
-                context.target
-            ) ? .failed : .indeterminate
+        switch retry {
+        case .actionGuardRefused:
+            return .indeterminate
+        case .commandNotPosted:
+            return .failed
+        case .commandPosted, .dispatchUnconfirmed:
+            return await observeForegroundOpenAIReturn(
+                context: context, targetPID: targetPID, retried: true
+            )
         }
+    }
 
-        let retryVerification = await waitForForegroundOpenAIReturnResult(
+    private static func foregroundInputEventCounters() -> [UInt32] {
+        let eventTypes: [CGEventType] = [
+            .keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown,
+            .otherMouseDown, .scrollWheel
+        ]
+        return eventTypes.map {
+            CGEventSource.counterForEventType(.combinedSessionState, eventType: $0)
+        }
+    }
+
+    private func observeForegroundOpenAIReturn(
+        context: ForegroundOpenAIVerificationContext,
+        targetPID: pid_t,
+        retried: Bool
+    ) async -> AutoSendOutcome {
+        let observation = await waitForForegroundOpenAIReturnResult(
             from: context.textBeforeSubmit,
             target: context.target
         )
-        let retryOwnsFocus = FocusLockService.shared
-            .targetOwnsSystemKeyboardFocus(context.target)
-        let retryOutcome = Self.foregroundOpenAIAutoSendOutcome(
-            verification: retryVerification,
-            exactTargetStillOwnsKeyboardFocus: retryOwnsFocus
-        )
-        vippLog.info("paste: foreground OpenAI Return observed verification=\(String(describing: retryVerification), privacy: .public) outcome=\(String(describing: retryOutcome), privacy: .public) retry=true targetPid=\(targetPID, privacy: .public)")
-        return retryOutcome
+        // The renderer may clear, restore or replace a draft around its own async
+        // request. Neither that change nor a retained draft identifies acceptance.
+        vippLog.info("paste: foreground OpenAI Return observed composerState=\(String(describing: observation), privacy: .public) outcome=indeterminate retry=\(retried, privacy: .public) targetPid=\(targetPID, privacy: .public)")
+        return .indeterminate
     }
 
     private func waitForForegroundOpenAIReturnResult(
         from previousText: String,
         target: FocusLockService.Target
     ) async -> BackgroundAutoSendVerification {
-        let deadline = ProcessInfo.processInfo.systemUptime + 0.75
+        let deadline = ContinuousClock.now + .milliseconds(750)
         var latest: BackgroundAutoSendVerification = .unreadable
-        while ProcessInfo.processInfo.systemUptime < deadline {
-            let snapshot = FocusLockService.shared.focusedInputTextSnapshot(
-                for: target
-            )
+        for delay in [0, 25, 50, 100, 200, 350] {
+            let now = ContinuousClock.now
+            guard now < deadline, !Task.isCancelled else { break }
+            if delay > 0 {
+                do {
+                    try await Task.sleep(until: min(now + .milliseconds(delay), deadline))
+                } catch {
+                    return .unreadable
+                }
+            }
+            guard ContinuousClock.now < deadline, !Task.isCancelled,
+                  let snapshot = FocusLockService.shared
+                .retainedFocusedInputTextSnapshot(for: target) else { return .unreadable }
             latest = Self.classifyForegroundOpenAIAutoSendVerification(
                 previousText: previousText,
-                currentText: snapshot?.text,
-                currentPlaceholder: snapshot?.placeholder
+                currentText: snapshot.text,
+                currentPlaceholder: snapshot.placeholder
             )
-            if latest == .verifiedCleared {
+            if latest != .unchanged {
                 return latest
             }
-            try? await Task.sleep(nanoseconds: 20_000_000)
         }
-        let snapshot = FocusLockService.shared.focusedInputTextSnapshot(for: target)
-        return Self.classifyForegroundOpenAIAutoSendVerification(
-            previousText: previousText,
-            currentText: snapshot?.text,
-            currentPlaceholder: snapshot?.placeholder
-        )
+        return latest
     }
 
     private func showAutoSendFailure(_ title: String, detail: String, copyText: String? = nil) {
