@@ -709,6 +709,20 @@ The Developer ID local build was installed through the idle-only restart and
 answered the app readiness check with the same signing requirement and updater
 identity. The verified build 537 rollback is retained.
 
+## 2026-12-02 — Make the bridge-only silhouette legible at menu-bar size
+
+Ethan reported that the symmetrical build 13 silhouette looked like an alien
+face from a distance. The build 14 template gives the Golden Gate motif a
+continuous deck, separated portal towers, broad diagonal cables, and a slight
+perspective. Check the packaged 36-pixel mask at both rendered display scales
+in light and dark; then verify the actual live menu bar at its current scale.
+A centered bounding box or enlarged proof alone does not establish recognition.
+
+The signed resource-only update matched build 13's executable payload and
+the Bay Day app icon. The same exact status-item crop at each build and the
+attached Accessibility menu confirmed the intended visible change and preserved
+menu contents.
+
 ## 2026-12-02 — Make the Bridge status mark a bridge alone
 
 The Bridge's native 18-point slot keeps its 36-pixel monochrome template.

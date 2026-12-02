@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 18 18">
   <title>Agent Flow Bridge menu bar</title>
-  <path
-    d="M1.33 6.7C2.6 5.9 3.6 3.9 4.35 1.8C6.8 6.2 11.2 6.2 13.65 1.8C14.4 3.9 15.4 5.9 16.67 6.7M4.35 1.2V10.6M13.65 1.2V10.6M1.33 7.9H16.67"
-    transform="translate(0 1.1) scale(1 1.34)"
-    fill="none"
-    stroke="#000"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    stroke-width="1.64"/>
+  <g fill="none" stroke="#000">
+    <path d="M1.08 12.95L4.45 2.45L7.9 7.85Q8.65 9 9.4 8.8L12.9 4.25L16.92 10.65" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M7 6.45V12.1M10.55 7.34V11.6" stroke-width=".72"/>
+    <path d="M3.5 1.3V16.7M5.4 1.3V16.7" stroke-width="1.13"/>
+    <path d="M12.2 3.4V14.85M13.7 3.4V14.85" stroke-width=".94"/>
+    <path d="M3.35 4.85H5.55M12.12 6.05H13.8" stroke-width="1.04"/>
+    <path d="M.68 13L17.32 10.8" stroke-width="1.73"/>
+  </g>
 </svg>
