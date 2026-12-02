@@ -123,7 +123,7 @@ is only a local build, even when `codesign --verify --deep --strict` succeeds.
 5. Only after the public ZIP works, update README, setup/build guidance and the Pages site to
    point to the verified download. A source change to the native app also needs the separate
    five-second warned local install/restart and live PID, CDHash, signature, entitlement and
-   rollback checks in `AGENTS.md`.
+   active-swap recovery checks in `AGENTS.md` and `UPDATING.md`.
 
 ## Hosted signing credentials
 

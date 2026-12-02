@@ -69,17 +69,12 @@ blocker instead. Do not turn a release deadline into a forced stop.
 User-requested automatic safe installation — 2026-09-30; verified with the
 guarded build-390 installation recorded in `LEARNINGS.md`.
 
-For every local update, preserve rollback bundles as verified ZIP archives with
-`python3 scripts/archive-local-rollback.py /Applications/AgentFlow.app`, following
-the rollback section of `UPDATING.md`. Never leave dated launchable app backups in
-Applications, Downloads, Application Support or agent outputs: macOS registers
-bundle contents even when the folder is hidden or renamed `.bak`. Verify archive
-extraction, build, executable checksum and deep/strict signature before retiring
-the old copy; retain required checkpoints and never overwrite an archive. The
-archive helper must not quit or replace the app, so the idle-only installation
-contract above still applies. Cleanup uses exact reviewed paths and recoverable
-Trash, not recordings/settings deletion or a global LaunchServices reset.
-User-requested cleanup and recurrence prevention — 2026-10-06; see `LEARNINGS.md`.
+For local updates, use the active-transaction staging and recovery procedure in
+[`UPDATING.md`](../../../UPDATING.md#rebuild-older-versions-from-git). Keep the
+exact source/build receipt and rebuild that commit when Ethan requests an older
+version. Retire the outgoing bundle after verification. Do not retain rollback
+bundles, archives, folders, or Search Privacy exemptions. User-corrected —
+2026-12-02.
 
 1. Resolve the repository root and read its `AGENTS.md`.
 2. Read the newest relevant entries in `LEARNINGS.md` and the matching rejected/superseded sections in `FAILED_APPROACHES.md`. For either mouse button, recording destinations, focus restoration, recorder UI, paste, or auto-send, read `TERMINOLOGY.md` and `RECORDING_DESTINATIONS.md` completely. For background insertion, auto-send, or verification, also read `BACKGROUND_DELIVERY_TEST_MATRIX.md`.

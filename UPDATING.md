@@ -129,7 +129,7 @@ A native AgentFlow fix is not complete when the source builds: install that exac
 replace or stop `/Applications/VoiceInk.app`, which is the separate official app.
 
 For the first AgentFlow release, `/Applications/VoiceInkPlusPlus.app` is the legacy path. After the
-idle check and restart notice, preserve the entire old bundle as a verified ZIP rollback, install the new-named
+idle check and restart notice, use the same guarded replacement below, install the new-named
 bundle, and verify only one instance of bundle ID `com.ethansk.VoiceInkPlusPlus` is running. Keep
 that identifier, preferences, Keychain service, recordings and user settings unchanged; changing
 the app filename and display name is not a data migration. A fresh Accessibility grant may still
@@ -149,9 +149,10 @@ osascript -e 'display notification "AgentFlow will restart in 5 seconds" with ti
 sleep 5
 ```
 
-Only after that delay and a fresh idle check: cooperatively quit the installed app, preserve a verified ZIP rollback, replace it,
-relaunch it, and verify the new PID plus the strict/deep code signature and stable designated
-requirement. Do not claim a live fix while an older PID/build remains running.
+Only after that delay and a fresh idle check: cooperatively quit the installed app, replace it
+through the guarded swap below, relaunch it, and verify the new PID plus the strict/deep code
+signature and stable designated requirement. Do not claim a live fix while an older PID/build
+remains running.
 
 If the all-session veto refuses, leave the running app and staged candidate
 untouched. From build 465, the app observes session, start-reservation, History retry
@@ -177,23 +178,20 @@ Relaunch with `open -g`, never `open -j` or `open -gj`: hiding the application a
 hides its recorder panels. Verify the exact launched process is not hidden;
 background launch and global application hiding are different states.
 
-### Keep rollback backups out of app menus
+### Rebuild older versions from Git
 
-Use `python3 scripts/archive-local-rollback.py /Applications/AgentFlow.app` before a guarded
-replacement. It stores a private ZIP under `~/Library/Application Support/AgentFlow/Release
-Rollbacks/Archives`, extracts it temporarily, and verifies the restored build, executable checksum
-and deep/strict signature before publishing it without overwriting an existing checkpoint.
-The helper never quits, moves or deletes the source; the installer still owns the idle check,
-cooperative termination veto, restart warning and replacement transaction.
+Before replacing the installed app, record its exact source commit and build identity, and
+verify the candidate. Use same-filesystem staging for the active atomic swap. Restore the
+outgoing bundle immediately if verification fails. After installed-runtime verification
+passes, retire the outgoing bundle and its staging directory. Keep the source/build receipt
+instead of an app copy. If Ethan requests an older version, rebuild that exact Git commit,
+then sign, install and verify it through the normal guarded procedure.
 
-Do not leave old unpacked `.app` bundles in `/Applications`, `~/Applications`, Downloads,
-Application Support or agent output folders. Hiding them or adding `.bak` does not prevent
-LaunchServices from registering their bundle contents. Keep required historical checkpoints and
-the pre-update rollback as ZIPs, not extra launchable apps. Retire obsolete copies to Trash and
-unregister only their exact final Trash and stale original LaunchServices paths: registrations
-can follow a moved bundle. Never reset all app registrations. Do not
-delete recordings, settings, prompts, the official VoiceInk app, or Time Machine snapshots.
-User-requested backup cleanup and recurrence prevention — 2026-10-06.
+Do not retain outgoing app bundles, ZIP archives or dedicated rollback folders after a
+transaction, or add rollback folders to Search Privacy. Retire confirmed obsolete app copies
+through Trash and unregister only their exact original and Trash LaunchServices paths.
+Preserve recordings, settings, prompts, the official VoiceInk app, Time Machine snapshots and
+published releases. User-corrected — 2026-12-02.
 
 ## Standalone-fork identity — AgentFlow (separate app from the official VoiceInk)
 

@@ -946,14 +946,12 @@ layer zero alone must never stand in for the user's actual source.
 Application Support and agent output directories, including hidden and `.bak` bundles.
 Moving them out of Applications did not prevent app-picker clutter. Unregistering
 only the original path before a Trash move also left some records at the new path.
-**Use instead:** Preserve required rollbacks as verified ZIPs using
-`scripts/archive-local-rollback.py`; never leave persistent launchable backup bundles.
-For an authorized cleanup, verify exact identities, retain checkpoint archives,
-move obsolete copies to recoverable Trash, then unregister their final retired
-paths and stale original paths. Do not reset all LaunchServices or touch snapshots.
-**Reconsider only if:** A documented macOS app-discovery exclusion is proven to cover
-all app menus, Spotlight and nested bundle registration without changing unrelated
-application discovery; archive storage remains the default until then.
+**Use instead:** Follow the 2026-12-02 [rebuild-from-Git policy](UPDATING.md#rebuild-older-versions-from-git).
+Preserve the source/build receipt and retire the temporary outgoing bundle once
+the replacement passes its installed checks. For authorized cleanup, verify exact
+identities, move obsolete copies to recoverable Trash, then unregister their
+exact retired and stale original paths. Preserve other registrations and snapshots.
+This supersedes the earlier ZIP archive procedure.
 
 ## 2026-10-05 — Hard-muting all capture during spoken reminders — SUPERSEDED
 

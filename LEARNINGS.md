@@ -735,19 +735,29 @@ Wait for the status item to appear after background launch before attempting
 visual verification. The Bridge process can be present before its item is
 available through Accessibility.
 
+## 2026-12-02 — Open Agent Flow from the menu version row
+
+Build 583 uses the exact runtime-version label as a button for the installed
+app's existing `focusMainWindow()` action. Verify the actual row against an
+already registered but minimized background window: a click while that window
+was already visible proved action delivery, but could not show that it restored
+the window. The real build 583 click revealed the same owned window, left one
+main window, closed the menu and preserved the original foreground. The Bridge
+helper has no native main/control window and keeps the informational header.
+
 ## 2026-12-02 — Show the running version in both menu bar menus
 
-The first row reads the running bundle's `CFBundleShortVersionString` and is
-informational. The build number still lives in `CFBundleVersion`. For Bridge
-the personal and public package versions come from their respective extension
-manifests. Validate a public package against its own manifest and an installed
+In main build 582 and Bridge build 12, each informational first row read its
+running bundle's `CFBundleShortVersionString`. The build number lives in
+`CFBundleVersion`. Bridge's personal and public package versions come from their
+respective extension manifests. Validate a public package against its own manifest and an installed
 dropdown against its own plist, especially when those versions differ.
 
 Bridge build 12 uses the approved larger suspension span and surfer in the
 existing 18-point slot. The Bay Day app icon is the same export as build 11.
 The actual menu exposes `Agent Flow Bridge 0.2.21` disabled, six status rows,
-and `Quit Agent Flow Bridge` with Command-Q. The main app displays
-`Agent Flow 2.0` disabled and retains the existing `Quit Agent Flow` action.
+and `Quit Agent Flow Bridge` with Command-Q. Main build 582 displayed
+`Agent Flow 2.0` disabled and retained the existing `Quit Agent Flow` action.
 Build 582 exports the original surfer and board from `design/agentflow-surfer.svg`
 as a 44-pixel template for the main app's 22-point slot. The colored app icon
 and recording feedback retain their existing inputs. The Bridge artwork keeps
@@ -4027,7 +4037,11 @@ quit and delivered five-second warning. Signing, Automation/audio-input,
 unchanged icon and untouched official VoiceInk verified; physical dictation
 smoothness remains separate acceptance.
 
-## 2026-10-06 — Rollback backups must be verified ZIPs, not launchable app copies
+## 2026-10-06 — Historical retirement of launchable backups
+
+The 2026-12-02 [rebuild-from-Git policy](UPDATING.md#rebuild-older-versions-from-git)
+supersedes the ZIP retention procedure below. Keep the exact source/build receipt
+and use the active swap staging only until installed-runtime verification.
 
 **Trigger:** Ethan asked to remove the dated VoiceInk apps cluttering macOS app menus
 and stop release backups creating that clutter again.
@@ -4039,12 +4053,10 @@ so unregister the final retired path as well as stale original paths.
 Use `lsregister -u <exact-app-path>` for the top-level bundle. A recursive
 `-u -R` invocation can report scan error -10814 and leave its moved Trash
 registration present; a plain exact unregister removed that observed entry.
-**Fix:** `scripts/archive-local-rollback.py` creates a private ZIP, restores it in a
-temporary directory, verifies the build/executable checksum and deep/strict signature,
-then publishes without overwriting. It never quits, moves or deletes the source app.
-`UPDATING.md` and the learnings skill require this helper at future guarded updates.
-Historical checkpoints remain archives rather than extra installed apps; cleanup
-uses identity-bound reviewed paths, recoverable Trash and exact LS unregisters.
+**Historical fix:** The retired `scripts/archive-local-rollback.py` created a private
+ZIP, verified extraction, build, executable checksum and deep/strict signature, then
+published without overwriting. The installation instructions previously required it.
+The exact-path Trash and LaunchServices checks remain useful for retiring old copies.
 Recordings, settings, prompts, official VoiceInk and Time Machine snapshots are not
 cleanup targets. No app replacement or restart is needed for this storage change.
 **Commit:** a93fbbd585d9bb3e2c8147ba7287b8602dac9707.
