@@ -9,7 +9,8 @@ app_target="$HOME/Applications/AgentFlow.app"
 system_app="/Applications/AgentFlow.app"
 legacy_user_app="$HOME/Applications/VoiceInkPlusPlus.app"
 legacy_system_app="/Applications/VoiceInkPlusPlus.app"
-bridge_app="$HOME/Applications/YouTube Spotify Media Key.app"
+bridge_app="$HOME/Applications/Agent Flow Bridge.app"
+legacy_bridge_app="$HOME/Applications/YouTube Spotify Media Key.app"
 bridge_agent="$HOME/Library/LaunchAgents/com.ethan.youtubeSpotifyMediaKey.plist"
 bridge_manifest="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.ethan.youtube_spotify_media_key.json"
 skill_target="$HOME/.agents/skills/interpret-agent-flow-context"
@@ -88,7 +89,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 if "$check_only"; then
-  for path in "$system_app" "$app_target" "$legacy_system_app" "$legacy_user_app" "$bridge_app" "$bridge_agent" "$bridge_manifest" "$skill_target"; do
+  for path in "$system_app" "$app_target" "$legacy_system_app" "$legacy_user_app" "$bridge_app" "$legacy_bridge_app" "$bridge_agent" "$bridge_manifest" "$skill_target"; do
     if [[ -e "$path" || -L "$path" ]]; then
       echo "Present: $path"
     else
@@ -119,7 +120,8 @@ if app_installed_or_running; then
 fi
 
 if "$with_bridge"; then
-  if [[ -e "$bridge_app" || -L "$bridge_app" || -e "$bridge_agent" || -L "$bridge_agent" || \
+  if [[ -e "$bridge_app" || -L "$bridge_app" || -e "$legacy_bridge_app" || -L "$legacy_bridge_app" || \
+        -e "$bridge_agent" || -L "$bridge_agent" || \
         -e "$bridge_manifest" || -L "$bridge_manifest" ]] || \
      pgrep -x AgentFlowBridge >/dev/null 2>&1 || pgrep -f 'youtube-spotify-media-key-app' >/dev/null 2>&1; then
     echo "The YouTube Bridge is already installed or running. Refusing an in-place companion update." >&2

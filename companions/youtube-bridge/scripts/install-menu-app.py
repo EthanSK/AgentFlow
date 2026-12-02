@@ -243,9 +243,13 @@ class MenuAppInstall:
             signature = self.command("/usr/bin/codesign", "-d", "--verbose=4", trusted).stderr
             if any(line.startswith("TeamIdentifier=") and line != "TeamIdentifier=not set"
                    for line in signature.splitlines()):
-                requirement = self.command("/usr/bin/codesign", "-d", "-r-", trusted).stderr
+                result = self.command("/usr/bin/codesign", "-d", "-r-", trusted)
+                # With a captured pipe codesign writes the requirement to stdout.
+                # Read both streams so display diagnostics cannot prevent a valid upgrade.
+                # Found and fixed by GPT-6.2 Sol.
+                output = f"{result.stdout}\n{result.stderr}"
                 try:
-                    requirement = next(line[len("designated => "):] for line in requirement.splitlines()
+                    requirement = next(line[len("designated => "):] for line in output.splitlines()
                                        if line.startswith("designated => "))
                 except StopIteration:
                     raise RuntimeError(f"Could not read the signing requirement for {trusted}.") from None
