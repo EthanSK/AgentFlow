@@ -4,15 +4,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Agent Flow Bridge</title>
         <item>
-            <title>0.3.0</title>
-            <pubDate>Wed, 02 Dec 2026 22:52:54 +0000</pubDate>
-            <sparkle:version>17</sparkle:version>
-            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+            <title>0.3.1</title>
+            <pubDate>Wed, 02 Dec 2026 23:25:08 +0000</pubDate>
+            <sparkle:version>18</sparkle:version>
+            <sparkle:shortVersionString>0.3.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/EthanSK/AgentFlow/releases/download/bridge-v0.3.0-build.17/AgentFlowBridge-v0.3.0-build.17-mac-universal.zip" length="2739500" type="application/octet-stream" sparkle:edSignature="6RTsj1JZuOiKHTW8VaCGaAyodYoUvXUYJTt/IEy46VvfkiTJXnIQFcj+3F7SN6N/cRP96LKZoRA9hIs8OKTmCw=="></enclosure>
+            <enclosure url="https://github.com/EthanSK/AgentFlow/releases/download/bridge-v0.3.1-build.18/AgentFlowBridge-v0.3.1-build.18-mac-universal.zip" length="2739690" type="application/octet-stream" sparkle:edSignature="enxwHxBgA9feYSrhrY3hWmj5agtn/KZ1m+8PYrZncjC67VuZeZc5MuewyC86IxF6mnkmBZP1ihCjzZxNLiiACA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: EC8ZWO0BhiOK2wn8nQ2fJUxLSbF2ee1zztc2PgZTK6UD8ZHTEz9LHzV0XSlaY8pXx0wHE83AtI2GCGA20hTGBg==
+edSignature: Wuss0kgUbXqqwV0YV68HeD0mVDj735MFBkRY7/yZOOmuDIszpB1MJ4BPCsukn8tlmoeMr0NDWTdOHCnIxNrwAQ==
 length: 1098
 -->
