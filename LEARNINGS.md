@@ -709,6 +709,19 @@ The Developer ID local build was installed through the idle-only restart and
 answered the app readiness check with the same signing requirement and updater
 identity. The verified build 537 rollback is retained.
 
+## 2026-12-02 — Keep the Bridge status drawing flat
+
+Ethan replaced the perspective silhouette with a flat side elevation and
+asked for a larger opening below the cables. Build 15 uses a single
+horizontal deck, two equal upright portal towers and bold diagonal cable
+spans with a deeper clear opening. Check the 18-point icon at 1× and Retina
+under Aqua and Dark Aqua with the exact packaged template. A separate live
+menu-bar crop establishes the installed appearance in the user's current
+theme without changing system appearance.
+
+The resource-only install preserved the executable payload, Bay Day app icon,
+attached menu rows, native host, extension, preferences and foreground.
+
 ## 2026-12-02 — Make the bridge-only silhouette legible at menu-bar size
 
 Ethan reported that the symmetrical build 13 silhouette looked like an alien
