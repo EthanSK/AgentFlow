@@ -55,6 +55,9 @@ def download(url, target, maximum):
 def fetch_published(directory, policy):
     latest_feed = directory / "published-feed.xml"
     download(policy.feed_url, latest_feed, 4 * 1024 * 1024)
+    # Authenticate the selection itself before trusting its version or asset URLs.
+    subprocess.run(["xcrun", "swift", release.HERE / "verify-signatures.swift",
+                    policy.signing_key(), latest_feed], check=True)
     update, _ = release.feed_item(latest_feed.read_bytes())
     if int(update.build) <= 16:
         raise RuntimeError("The feed does not contain an updater-enabled Bridge.")

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -70,9 +71,23 @@ class FirstUseTests(unittest.TestCase):
                 target.write_text(target.name)
             with patch.object(first_use, "download", side_effect=download), \
                  patch.object(release, "feed_item", return_value=(update, None)), \
-                 patch.object(release, "verify_archive") as verify:
+                 patch.object(release, "verify_archive") as verify, \
+                 patch.object(first_use.subprocess, "run"):
                 with self.assertRaisesRegex(RuntimeError, "disagree"):
                     first_use.fetch_published(root, release.read_policy())
+            verify.assert_not_called()
+
+    def test_unsigned_feed_stops_before_parsing_or_asset_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy = release.read_policy()
+            with patch.object(first_use, "download") as download, \
+                 patch.object(first_use.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "verify-signatures")), \
+                 patch.object(release, "feed_item") as parse, \
+                 patch.object(release, "verify_archive") as verify:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    first_use.fetch_published(Path(directory), policy)
+            download.assert_called_once_with(policy.feed_url, Path(directory) / "published-feed.xml", 4 * 1024 * 1024)
+            parse.assert_not_called()
             verify.assert_not_called()
 
 
