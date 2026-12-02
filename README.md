@@ -147,7 +147,7 @@ cd AgentFlow
 ./scripts/install-first-use.sh
 ```
 
-The first-use installer turns off macOS **Show Floating Thumbnail** so screenshots save immediately, builds an ad-hoc signed app in `~/Applications`, opens it, and refuses to overwrite an existing Agent Flow installation. The source installer’s `--all` option also installs the source-built Bridge and the shared Codex/Claude Code context skill. See the [full setup and verification guide](SETUP.md) for the signed downloads and optional components. `make local` builds to `build.noindex/AgentFlow.app` and refuses an existing output. [BUILDING.md](BUILDING.md) covers prerequisites and troubleshooting.
+The first-use installer turns off macOS **Show Floating Thumbnail** so screenshots save immediately, builds an ad-hoc signed app in `~/Applications`, opens it, and refuses to overwrite an existing Agent Flow installation. The `--all` option also installs the signed Agent Flow Bridge release and the shared Codex/Claude Code context skill. See the [full setup and verification guide](SETUP.md) for the signed downloads and optional components. `make local` builds to `build.noindex/AgentFlow.app` and refuses an existing output. [BUILDING.md](BUILDING.md) covers prerequisites and troubleshooting.
 
 ## Documentation
 

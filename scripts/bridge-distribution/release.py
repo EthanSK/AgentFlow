@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+from typing import Optional
 from xml.etree import ElementTree
 import zipfile
 
@@ -58,7 +59,7 @@ class Policy:
     sparkle_version: str
     sparkle_archive_sha256: str
     sparkle_license_sha256: str
-    public_key: str | None
+    public_key: Optional[str]
 
     @property
     def feed_url(self):
@@ -111,8 +112,12 @@ def read_update():
 
 
 def sha256(path):
+    # The signed first-use installer also runs on macOS's Python 3.9.
+    digest = hashlib.sha256()
     with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+        while chunk := file.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def capture(*args):

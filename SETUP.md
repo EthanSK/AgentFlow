@@ -15,7 +15,7 @@ No private API keys, mouse profiles or personal settings are bundled.
 | [Better Git VS Code](https://marketplace.visualstudio.com/items?itemName=EthanSK.better-git-vscode) 1.2.99+ | Mouse highlights in local code editors; code-editor use is confirmed, while diff editors have isolated-test coverage only | Install from the VS Code Marketplace and activate the updated extension; no extra LaunchAgent or permission grant |
 | Programmable mouse | Optional hands-free Primary and Next buttons | Map in your own mouse software; Agent Flow also works from its keyboard shortcut |
 
-The developer source installer can register the Bridge as a login LaunchAgent. Agent Flow
+The optional Bridge installer can register Bridge to open at login. Agent Flow
 runs as a normal app; its optional update check reads only this repository's Agent Flow releases and is notification-only.
 The old fork auto-update LaunchAgent is intentionally disabled and is **not** part of setup.
 
@@ -114,9 +114,9 @@ installs it in `~/Applications`, and opens it. It refuses an existing Agent Flow
 its older name, rather than overwrite settings or interrupt a recording.
 It also requires a persistent app process before reporting a successful launch.
 
-For the source-built Bridge and Codex context skill, use
+For the signed Bridge release and Codex context skill, use
 `./scripts/install-first-use.sh --all` **on a first installation only**. You can choose just
-`--with-youtube-bridge` for the developer Bridge build or `--with-codex-skill` for the skill.
+`--with-youtube-bridge` for Bridge or `--with-codex-skill` for the skill.
 The read-only `--check` option reports
 which local files exist and whether the floating thumbnail is disabled; it does not prove
 that recording, screenshot capture, Chrome or mouse controls work.
