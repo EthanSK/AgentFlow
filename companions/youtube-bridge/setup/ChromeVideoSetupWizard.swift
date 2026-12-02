@@ -64,7 +64,7 @@ struct ChromeVideoSetupWizard: View {
         .padding(22)
         .frame(width: 520, height: 550)
         .onAppear(perform: model.refresh)
-        .onChange(of: step) { _, _ in feedback = nil }
+        .onChange(of: step) { _ in feedback = nil }
     }
 
     private var bridgeInstructions: some View {

@@ -19,6 +19,7 @@ private struct YouTubeTabState {
 
 private final class MenuBarMediaKeyController {
   private var statusItem: NSStatusItem?
+  @MainActor private var setupWindow: BridgeSetupWindow?
   private var eventTap: CFMachPort?
   private var runLoopSource: CFRunLoopSource?
   private var bridgeHeartbeatTimer: Timer?
@@ -1164,7 +1165,12 @@ private final class MenuBarMediaKeyController {
 
     let menu = NSMenu()
 
-    for title in menuTitles {
+    // The first name/version row and Open both show the app-owned setup window. — GPT-6.2 Sol
+    let identityItem = NSMenuItem(title: identityTitle, action: #selector(openBridge), keyEquivalent: "")
+    identityItem.target = self
+    menu.addItem(identityItem)
+
+    for title in menuTitles.dropFirst() {
       let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
       item.isEnabled = false
       menu.addItem(item)
@@ -1174,8 +1180,17 @@ private final class MenuBarMediaKeyController {
     quitItem.target = self
 
     menu.addItem(NSMenuItem.separator())
+    let openItem = NSMenuItem(title: "Open Agent Flow Bridge", action: #selector(openBridge), keyEquivalent: "")
+    openItem.target = self
+    menu.addItem(openItem)
     menu.addItem(quitItem)
     statusItem?.menu = menu
+  }
+
+  @MainActor
+  @objc private func openBridge() {
+    if setupWindow == nil { setupWindow = BridgeSetupWindow() }
+    setupWindow?.show()
   }
 
   @objc private func quit() {

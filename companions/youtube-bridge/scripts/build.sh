@@ -11,8 +11,8 @@ menu_bar_app="$menu_bar_dist/Agent Flow Bridge.app"
 menu_bar_macos="$menu_bar_app/Contents/MacOS"
 menu_bar_resources="$menu_bar_app/Contents/Resources"
 codesign_identity="${YOUTUBE_SPOTIFY_MEDIA_KEY_CODESIGN_IDENTITY:--}"
-# The extension owns the component version; match the advertised minimum in the actual binary. — GPT-6.1 Sol
-bridge_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$repo_root/extension/manifest.json")"
+# The menu helper has its own release identity. Chrome can stay on an existing compatible version. — GPT-6.2 Sol
+read -r bridge_version bridge_build < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["version"], d["build"])' "$repo_root/scripts/bridge-app-version.json")
 bridge_minimum_macos="13.0"
 
 codesign_binary() {
@@ -74,7 +74,7 @@ cat > "$menu_bar_app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$bridge_version</string>
   <key>CFBundleVersion</key>
-  <string>15</string>
+  <string>$bridge_build</string>
   <key>LSMinimumSystemVersion</key>
   <string>$bridge_minimum_macos</string>
   <key>LSUIElement</key>
@@ -95,6 +95,9 @@ swiftc \
   "$repo_root/shared/GeneratedVideoMusicProtocol.swift" \
   "$repo_root/menu-bar/VideoMusicResumeRelay.swift" \
   "$repo_root/menu-bar/main.swift" \
+  "$repo_root/menu-bar/BridgeSetupWindow.swift" \
+  "$repo_root/setup/ChromeVideoSetupModel.swift" \
+  "$repo_root/setup/ChromeVideoSetupWizard.swift" \
   -o "$menu_bar_macos/AgentFlowBridge" \
   -framework AppKit \
   -framework ApplicationServices

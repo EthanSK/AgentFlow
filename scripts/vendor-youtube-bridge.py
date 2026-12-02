@@ -22,6 +22,7 @@ PUBLIC_PACKAGE_FILES = (
     "assets/AppIcon.icns",
     "assets/MenuBarIcon.png",
     "scripts/build.sh",
+    "scripts/bridge-app-version.json",
     "scripts/generate-icon.sh",
     "setup/ChromeVideoSetupModel.swift",
     "setup/ChromeVideoSetupWizard.swift",
