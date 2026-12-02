@@ -26,8 +26,9 @@ struct MenuBarView: View {
     var body: some View {
         VStack {
             if let runtimeVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                Text(verbatim: "Agent Flow \(runtimeVersion)")
-                    .disabled(true)
+                Button(action: menuBarManager.focusMainWindow) {
+                    Text(verbatim: "Agent Flow \(runtimeVersion)")
+                }
             }
 
             if hasCompletedOnboardingV2 {
