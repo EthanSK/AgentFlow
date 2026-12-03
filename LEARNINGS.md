@@ -1,5 +1,20 @@
 # Learnings
 
+## 2026-12-03 — An accepted Stop owns its entire microphone tail
+
+The microphone, WAV and realtime stream stay open through Ethan's configured
+recording Stop delay. An accepted Stop commits its delivery choice first. While
+the tail runs, ignore fresh recording-time Primary gestures before their duplicate
+filter and refuse provisional clipboard or auto-send changes. Deferred gestures
+must still name the capture they started against. Otherwise a second burst can
+display Won’t paste even though the accepted first Stop will paste. Preserve the
+existing post-stop second-chance gesture and do not shorten the microphone tail.
+
+Source 811f9ea6 passed ten named Mini tests, including a rejected tail press 50 ms
+before the next capture's valid gesture. Signed Agent Flow 587 was installed
+through verified idle and cooperative Quit. The gesture edge was tested in
+isolation without sending to an active composer.
+
 ## 2026-12-03 — Keep all public recorder illustrations in step
 
 Ethan asked for the current thin rainbow outline and white waveform in the
