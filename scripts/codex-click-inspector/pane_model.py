@@ -222,13 +222,19 @@ def is_highlight_gesture(gesture):
     return gesture.click_count > 1 or gesture.drag_points > PLAIN_CLICK_MAX_DRAG_POINTS
 
 
+def is_window_wrapper_hit(sample):
+    """Chromium sometimes reports the outer container for the first hit at a point."""
+    leaf = sample.nodes[0] if sample.nodes else None
+    return bool(leaf and leaf.role in {"AXGroup", "AXWindow", "AXWebArea", "AXScrollArea"}
+                and sample.window and leaf.frame == sample.window
+                and not any(n.conversation or n.role in CONTROL_ROLES for n in sample.nodes))
+
+
 def needs_hit_retest(sample):
     """True when a hit-test gave no usable element or only a window-sized wrapper, so a re-read can do better."""
     if sample.error.startswith("Hit-test unavailable"):
         return True  # Chromium can briefly refuse the first lookup at a new point.
-    leaf = sample.nodes[0] if sample.nodes else None
-    return bool(leaf and sample.window and leaf.frame == sample.window  # Chromium answers a new point from a coarse cache and refines it asynchronously, so the first read is often just the window (measured 2026-11-08: 6 of 8 first reads, exact by the next read about 30 ms later).
-                and not any(node.conversation for node in sample.nodes))
+    return is_window_wrapper_hit(sample)
 
 
 def input_focus_plan(model, observation):
@@ -255,9 +261,11 @@ def input_focus_plan(model, observation):
             return clicked, click_region.frame
     if model.input_state(focus, observation.host, observation.version) != "No editable input focused":
         return None, "No action · an input already has focus or focus is unverified"
-    # Only the measured Codex structure names a pane here: a learned region or a
-    # remembered input could point the caret at the wrong pane.
-    if (not leaf or not leaf.conversation or leaf.frame is None or focus.focus_stable is not True
+    # Only a coarse window hit may borrow the measured Conversation in that window.
+    # A button or link still owns its click when the chat body retains focus.
+    if (not is_window_wrapper_hit(observation.click) or observation.click.layout != focus.layout
+            or not leaf or not leaf.conversation or leaf.frame is None or focus.focus_stable is not True
+            or not leaf.frame.contains(observation.click.x, observation.click.y)
             or focused not in ("Main chat", "Side chat")
             or not focus_reason.startswith("Measured Codex structure") or clicked != focused):
         return None, "No action · the clicked chat area was not proven"
@@ -273,7 +281,7 @@ def describe(model, observation):
     # focused Conversation region containing this click supplies narrower proof;
     # a last-focused text box, another window or stale/changed focus never does.
     focus_leaf = observation.focus.nodes[0] if observation.focus.nodes else None
-    if (clicked == "Unknown" and observation.click.usable_path
+    if (clicked == "Unknown" and observation.click.usable_path and is_window_wrapper_hit(observation.click)
             and focused != "Unknown" and observation.focus.focus_stable is True
             and observation.focus.window is not None and observation.click.window_key != 0
             and observation.click.layout == observation.focus.layout

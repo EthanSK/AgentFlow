@@ -294,6 +294,21 @@ class PaneModelTests(unittest.TestCase):
             clicked = replace(body, nodes=(Node(role, "", "", None),) + body.nodes)
             self.assertIsNone(self.plan(clicked, focused)[0])
 
+    def test_control_click_cannot_borrow_focus_from_the_chat_body(self):
+        for side in (False, True):
+            body = self.measured(side=side, editable=False)
+            for role in ("AXButton", "AXLink", "AXTextArea", "AXSlider"):
+                for frame in (body.nodes[0].frame, body.window):
+                    control = Node(role, "", "", frame)
+                    for path in ((control,) + body.nodes, (control,),
+                                 (Node("AXGroup", "", "", body.window), control)):
+                        with self.subTest(side=side, role=role, frame=frame, depth=len(path)):
+                            self.assertIsNone(self.plan(replace(body, nodes=path), body)[0])
+
+    def test_chat_body_focus_in_another_window_cannot_redirect_a_click(self):
+        body = self.measured(editable=False)
+        self.assertIsNone(self.plan(body, replace(body, window_key=99))[0])
+
     def test_measured_body_click_owns_the_pane_when_old_focus_is_elsewhere(self):
         for side, pane in ((False, "Main chat"), (True, "Side chat")):
             body = self.measured(side=side, editable=False)
