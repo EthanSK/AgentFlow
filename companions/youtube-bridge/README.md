@@ -136,6 +136,8 @@ The menu’s **Check for Updates…** checks Bridge’s own update feed. Future 
 ```
 
 Building writes only to this directory's `dist/`; it does not launch anything or change Chrome.
+The shared native `HelloChatVideoNotification.Action` enum owns the supported video actions. The native host validates that complete typed contract instead of maintaining a second action list. `test-native-video-command-boundary.mjs` compiles the actual menu request handler and host framing, then feeds their output to the production worker in an inert fixture. It covers every action, stale and malformed arguments, unavailable Chrome, and correlated failure replies without posting live notifications or touching media. A recognizable request that cannot safely run receives a rejection; an invalid request identity or another host's request cannot claim an acknowledgement. Reconnecting never replays a command.
+
 To use a signing certificate you own, set `YOUTUBE_SPOTIFY_MEDIA_KEY_CODESIGN_IDENTITY`.
 The installer updates this helper's existing installation and restarts it, so finish any active
 dictation first. Keep this folder in its chosen location after installing: Chrome's native host

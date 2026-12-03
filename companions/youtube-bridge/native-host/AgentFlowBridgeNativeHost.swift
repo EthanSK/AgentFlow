@@ -205,6 +205,20 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
 
   @objc private func handleAppNotification(_ notification: Notification) {
     guard let message = BridgeNotification.decode(notification) else {
+      // A bad argument type can fail Codable before the typed checks below.
+      // Only this exact host may decline a recognizable video request; never
+      // manufacture an acknowledgement for a broadcast or another host.
+      if notification.name == BridgeNotification.appToBridge,
+         let json = notification.userInfo?[BridgeNotification.payloadKey] as? String,
+         let data = json.data(using: .utf8),
+         let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+         raw["bridgeId"] as? String == bridgeId,
+         let type = raw["type"] as? String,
+         type == "hellochat-video-command" || type == "hellochat-video-status-request" {
+        HelloChatVideoNotification.reject(requestId: raw["requestId"] as? String,
+          action: type == "hellochat-video-status-request" ? HelloChatVideoNotification.Action.status.rawValue : raw["videoAction"] as? String,
+          reason: "invalid-request", replyLeaseId: raw["replyLeaseId"] as? String)
+      }
       return
     }
 
@@ -294,25 +308,51 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
       // a fixed supported action. Named Reply actions also require their exact owner UUID. — GPT-6.1 Sol
       case "hellochat-video-status-request", "hellochat-video-command":
         let isCommand = message.type == "hellochat-video-command"
+        func reject(_ reason: String) {
+          HelloChatVideoNotification.reject(requestId: message.requestId,
+            action: isCommand ? message.videoAction : HelloChatVideoNotification.Action.status.rawValue,
+            reason: reason, replyLeaseId: message.replyLeaseId)
+          log("Rejected \(message.type) action=\(message.videoAction ?? "nil") reason=\(reason)")
+        }
         guard let rawId = message.requestId, UUID(uuidString: rawId) != nil,
-              message.issuedAt != nil,
-              isCommand ? (message.videoAction == "pause" || message.videoAction == "play" || message.videoAction == "setVolume") : message.videoAction == nil
-        else {
-          log("Dropped malformed \(message.type) action=\(message.videoAction ?? "nil")")
+              let issuedAt = message.issuedAt, issuedAt >= 0 else {
+          reject("invalid-request")
           return
         }
-        if message.videoAction == "setVolume" {
-          guard let volume = message.volumePercent, (0 ... 100).contains(volume) else { return }
+        guard HelloChatVideoNotification.isFresh(issuedAt: issuedAt, now: BridgeNotification.now()) else {
+          reject("stale-request")
+          return
         }
-        if message.videoAction == HelloChatVideoNotification.Action.adjustVolume.rawValue {
-          guard message.volumePercent == nil, let delta = message.volumeDeltaPercent,
-                HelloChatVideoNotification.relativeVolumeRange.contains(delta) else { return }
-        }
-        if message.videoAction.flatMap(HelloChatVideoNotification.Action.init(rawValue:))?.isReplyHold == true {
-          guard let lease = message.replyLeaseId, UUID(uuidString: lease) != nil,
-                let issuedAt = message.issuedAt, issuedAt >= 0,
-                HelloChatVideoNotification.isFresh(issuedAt: issuedAt, now: BridgeNotification.now())
-          else { return }
+        if isCommand {
+          guard let rawAction = message.videoAction,
+                let action = HelloChatVideoNotification.Action(rawValue: rawAction) else {
+            reject("unsupported-action")
+            return
+          }
+          // Exhaustive typed validation keeps the host and shared action contract
+          // together; adding an action requires an explicit forwarding decision.
+          switch action {
+            case .status:
+              reject("invalid-request"); return
+            case .pause, .play:
+              break
+            case .setVolume:
+              guard let volume = message.volumePercent, (0 ... 100).contains(volume) else {
+                reject("invalid-request"); return
+              }
+            case .adjustVolume:
+              guard message.volumePercent == nil, let delta = message.volumeDeltaPercent,
+                    HelloChatVideoNotification.relativeVolumeRange.contains(delta) else {
+                reject("invalid-request"); return
+              }
+            case .replyHoldAcquire, .replyHoldRenew, .replyHoldRelease:
+              guard let lease = message.replyLeaseId, UUID(uuidString: lease) != nil else {
+                reject("invalid-request"); return
+              }
+          }
+        } else if message.videoAction != nil {
+          reject("invalid-request")
+          return
         }
         if isCommand {
           log("app→Chrome hellochat-video-command action=\(message.videoAction ?? "nil")")

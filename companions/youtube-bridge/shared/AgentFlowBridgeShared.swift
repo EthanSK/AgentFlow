@@ -296,7 +296,7 @@ enum HelloChatVideoNotification {
   static let relativeVolumeRange = -100 ... 100
 
 
-  enum Action: String {
+  enum Action: String, CaseIterable {
     case status
     case replyHoldAcquire, replyHoldRenew, replyHoldRelease
 
@@ -306,6 +306,27 @@ enum HelloChatVideoNotification {
     case pause
     case play
     case setVolume, adjustVolume
+  }
+
+  // Ethan: "Should never drop my commands." A recognizable rejected request
+  // receives its own failure; malformed identities cannot claim another owner.
+  static func rejectionIdentity(requestId: String?, action: String?) -> (requestId: String, action: String)? {
+    guard let rawId = requestId, let id = UUID(uuidString: rawId)?.uuidString,
+          let action, !action.isEmpty, action.utf8.count <= 64 else { return nil }
+    func letter(_ byte: UInt8) -> Bool { (65...90).contains(byte) || (97...122).contains(byte) }
+    let bytes = Array(action.utf8)
+    guard let first = bytes.first, letter(first),
+          bytes.dropFirst().allSatisfy({ letter($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
+    return (id, action)
+  }
+
+  @discardableResult
+  static func reject(requestId: String?, action: String?, reason: String, replyLeaseId: String?) -> Bool {
+    guard let identity = rejectionIdentity(requestId: requestId, action: action) else { return false }
+    postReply(requestId: identity.requestId, action: identity.action, state: .rejected,
+      reason: reason, protocolVersion: protocolVersion, confirmed: false,
+      replyLeaseId: replyLeaseId.flatMap { UUID(uuidString: $0)?.uuidString })
+    return true
   }
 
   enum ReplyState: String {
@@ -376,7 +397,10 @@ enum HelloChatVideoNotification {
 
   static func isFresh(issuedAt: Int, now: Int) -> Bool {
     // Allow a little clock skew forwards; never accept an old command.
-    now - issuedAt <= maximumRequestAgeMilliseconds && issuedAt - now <= 1_000
+    // Reject invalid clocks before subtraction, including Int.min from malformed
+    // local messages; neither a bad request nor its failure reply may crash us.
+    guard issuedAt >= 0, now >= 0 else { return false }
+    return now - issuedAt <= maximumRequestAgeMilliseconds && issuedAt - now <= 1_000
   }
 
   static func postReply(

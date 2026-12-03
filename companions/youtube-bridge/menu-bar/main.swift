@@ -471,6 +471,14 @@ private final class MenuBarMediaKeyController {
   @objc private func handleHelloChatVideoRequest(_ notification: Notification) {
     guard let request = HelloChatVideoNotification.decodeRequest(notification) else {
       log("Rejected malformed H Chat video request")
+      if notification.name == HelloChatVideoNotification.request {
+        let action = notification.userInfo?[HelloChatVideoNotification.actionKey] as? String
+        HelloChatVideoNotification.reject(
+          requestId: notification.userInfo?[HelloChatVideoNotification.requestIdKey] as? String,
+          action: action,
+          reason: action.flatMap(HelloChatVideoNotification.Action.init(rawValue:)) == nil ? "unsupported-action" : "invalid-request",
+          replyLeaseId: notification.userInfo?["replyLeaseId"] as? String)
+      }
       return
     }
     guard HelloChatVideoNotification.isFresh(issuedAt: request.issuedAt, now: BridgeNotification.now()) else {
