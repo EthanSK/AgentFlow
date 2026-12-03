@@ -216,7 +216,7 @@
     "tests/test-generic-rate-bridge.mjs": "50a4374b0209e331c49385f56b7612a1cfe1111c4e6c3182c5df0071a6368230",
     "tests/test-generic-video-background.mjs": "195a9b4630814cae4e365e957b2f6822963254e8cc42f7064b5cd63aa3e7862b",
     "tests/test-generic-video.mjs": "f19a9b8ed22b54cae650f41e62670989eb2d9fe6cf2413a1fb677a7c6a3ddccf",
-    "tests/test-hellochat-play-reveal.mjs": "fa92b64f70648f6f643a66083330756897b98a0ae0ed3906e32d2fc8b20256e9",
+    "tests/test-hellochat-play-reveal.mjs": "ea4a017411cb40996285543824c3d06f97eae0b96f235b4fe769fe85edcbd26c",
     "tests/test-hellochat-reply-video-hold.mjs": "74a6b153d309365509501fa823daf2afd2939eb15e42bd2fbe71852a808c271f",
     "tests/test-hellochat-video-volume-keys.mjs": "7bf2c1def62d1eeb99e6f7169873045648a8bd0009fea564c880b318de2945a6",
     "tests/test-hellochat-youtube-volume-background.mjs": "1b7f992ac046ee75e5f08bd5d56f97c9b1f36c38bd995aff0c69ee818cc94f30",

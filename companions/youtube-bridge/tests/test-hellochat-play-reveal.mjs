@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(new URL(`${process.env.TEST_EXTENSION_DIR |
 const event = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn); } });
 const clone = value => JSON.parse(JSON.stringify(value));
 const requestId = number => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
-function fixture({ playing = false, windowState = 'normal', generic = false } = {}) {
+function fixture({ playing = false, windowState = 'normal', generic = false, fixedClock = false } = {}) {
   const messages = event(), nativeMessages = event(), native = [], commands = [], attention = [], stored = {};
   const targetUrl = generic ? 'https://video.example/intended' : 'https://www.youtube.com/watch?v=intended';
   const tabs = new Map([
@@ -19,7 +19,8 @@ function fixture({ playing = false, windowState = 'normal', generic = false } = 
   const windows = new Map([[1, { id: 1, state: 'normal', focused: true }],
     [2, { id: 2, state: windowState, focused: false, left: 100, top: 200, width: 800, height: 600 }]]);
   let offset = 0, blocked = false;
-  const Clock = class extends Date { static now() { return Date.now() + offset; } };
+  const clockOrigin = Date.now();
+  const Clock = class extends Date { static now() { return (fixedClock ? clockOrigin : Date.now()) + offset; } };
   const chrome = {
     runtime: { id: 'fixture', getURL: path => `chrome-extension://fixture/${path}`, onMessage: messages,
       onInstalled: event(), onStartup: event(), connectNative: () => ({ onMessage: nativeMessages,
@@ -99,7 +100,7 @@ console.log('PASS explicit Play reveals the authoritative same YouTube/generic t
 console.log('PASS tab and last-focused-window discovery run concurrently');
 
 for (const ageAtDiscovery of [2200, 2500]) {
-  const f = fixture();
+  const f = fixture({ fixedClock: true });
   await new Promise(resolve => setImmediate(resolve));
   const query = f.chrome.tabs.query;
   f.chrome.tabs.query = async () => { f.advance(ageAtDiscovery); return query(); };
