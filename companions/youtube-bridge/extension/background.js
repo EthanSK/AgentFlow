@@ -568,19 +568,25 @@ const orderedDictationCandidates = async (includeViewed = false) => {
   const now = Date.now();
   let liveTabs = [];
   let lastFocusedWindowId = null;
-
-  try {
-    liveTabs = await browserCall(() => chrome.tabs.query({ url: youtubeUrlPatterns }), 'candidate-tabs');
-  } catch {
+  // These independent reads describe the same attention decision. Start both together so
+  // a slow tabs query does not consume the command's freshness budget twice.
+  // Found and fixed by GPT-6.1 Sol.
+  const [tabsResult, windowResult] = await Promise.allSettled([
+    browserCall(() => chrome.tabs.query({ url: youtubeUrlPatterns }), 'candidate-tabs'),
+    browserCall(() => chrome.windows.getLastFocused(), 'candidate-window'),
+  ]);
+  if (tabsResult.status === 'fulfilled') {
+    liveTabs = tabsResult.value;
+  } else {
     // The tracked-state tiers below still provide a safe fallback if the live query fails.
   }
 
-  try {
-    const lastFocusedWindow = await browserCall(() => chrome.windows.getLastFocused(), 'candidate-window');
+  if (windowResult.status === 'fulfilled') {
+    const lastFocusedWindow = windowResult.value;
     if (typeof lastFocusedWindow?.id === 'number') {
       lastFocusedWindowId = lastFocusedWindow.id;
     }
-  } catch {
+  } else {
     // Chrome can briefly report no last-focused window while switching apps; active/audible still rank.
   }
 
@@ -975,7 +981,7 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEp
     const result = await sendHelloChatVideoCommand(candidate.tabId, action, expiresAt);
     const response = result.response ?? {};
     const reason = response.reason ?? result.reason ?? '';
-    clog('background', `hellochat-${action} try tab=${candidate.tabId} why=${candidate.why} delivered=${result.delivered} paused=${response.paused} resumed=${response.resumed} reason="${reason}"`);
+    clog('background', `hellochat-${action} request=${requestId} ageMs=${Date.now() - issuedAt} try tab=${candidate.tabId} why=${candidate.why} delivered=${result.delivered} paused=${response.paused} resumed=${response.resumed} reason="${reason}"`);
     const changed = action === 'pause' ? response.paused === true : response.resumed === true;
     // Ethan's "currently playing video" can be in a background tab. A confirmed
     // paused active player is only a fallback, never proof that playback elsewhere
@@ -1698,6 +1704,15 @@ const sendDirectionalToTab = async (tabId, type, canSend = () => true, respectMu
   if (Date.now() >= deadline) return { delivered: false, response: null, reason: 'playback-command-expired' };
   if (!canSend()) return { delivered: false, response: null, reason: 'playback-command-superseded' };
   if (generic) return genericVideoRouter.send(tabId, { type, expiresAt: deadline }, canSend);
+  return sendYouTubeDirectionalToTab(tabId, type, canSend, respectMusicTitle, deadline);
+};
+
+// Send through an already-resolved YouTube adapter; keep the final freshness/owner gate here.
+// A reinjection retry still resolves the adapter afresh in sendDirectionalToTab.
+// Found and fixed by GPT-6.1 Sol. — GPT-6.1 Sol
+const sendYouTubeDirectionalToTab = async (tabId, type, canSend = () => true, respectMusicTitle = false, deadline = Infinity) => {
+  if (Date.now() >= deadline) return { delivered: false, response: null, reason: 'playback-command-expired' };
+  if (!canSend()) return { delivered: false, response: null, reason: 'playback-command-superseded' };
   try { return await browserCall(() => new Promise((resolve) => {
     const expiresAt = Math.min(deadline, Date.now() + (genericVideoRouter?.browserTimeoutMs ?? 2000));
     chrome.tabs.sendMessage(tabId, { type, respectMusicTitle, expiresAt }, (response) => {
@@ -1751,7 +1766,10 @@ const sendDirectionalWithReinject = async (tabId, type, respectMusicTitle = fals
   // A healthy player already has its listener. Reinjecting before every recording
   // start needlessly waits for script evaluation and tears down the old listener.
   // Send first; retain the same bounded recovery when a receiver is actually missing.
-  let result = await sendDirectionalToTab(tabId, type, () => true, respectMusicTitle, deadline);
+  // Music-policy reads above can yield or reinject, so retain their fresh adapter resolution.
+  // Ordinary explicit Play/Pause has no intervening browser work. — GPT-6.1 Sol
+  const sendFirst = respectMusicTitle ? sendDirectionalToTab : sendYouTubeDirectionalToTab;
+  let result = await sendFirst(tabId, type, () => true, respectMusicTitle, deadline);
 
   // No receiver ⇒ the content-script context was likely invalidated (extension reload / tab churn).
   // Re-inject a fresh listener and retry the same tab ONCE — don't abandon the correct target on a

@@ -8372,3 +8372,22 @@ A waveform observer that skipped every second backing pixel could report a2.3529
 ## Public Bridge snapshots must retain complete mouse actions
 
 The standalone public Bridge snapshot predated legacy commit `8f27e8e923ba7a97bded43e7fab94161d281c831`, which added the Agentic Mouse YouTube toggle. Migrating Chrome to the signed bundled host exposed the omission: connection and ordinary seek/volume controls worked while `com.ethansk.agenticmouse.youtube.click` had no native observer. Restore the narrow committed feature through native decoding, the worker and the page receiver; do not import unrelated private work. Verify both play and pause without seeking, duplicate/expiry rejection, and the exact native observer. A connected status alone is not feature parity. The fresh worker capability `agenticMouseYouTubeToggleV1` plus native `relayAgenticMouseYouTubeToggleV1` distinguish complete support. Extension reload alone cannot fix a missing native handler.
+
+## 2026-12-03 — Keep browser discovery inside playback freshness
+
+A valid explicit Play expired before any player message after a slow tab query.
+Start independent tabs and last-focused-window reads together, retaining each
+read's existing timeout and fallback. Resolve the adapter once for the immediate
+healthy YouTube send; policy reads and reinjection retries still resolve afresh.
+Keep the original 2500ms request deadline at the final send and in the page.
+Do not extend expiry, replay uncertain effects or switch players to hide latency.
+
+The actual-worker regression proves concurrent discovery, one adapter lookup, a
+fresh 2400ms send and no expired player/attention effect. Full inert companion
+contracts passed on the Mini. A single H Chat command then reached its correct
+existing player at age26ms; already-playing confirms delivery, not paused-to-play
+or new attention acceptance. Correlated request ID and age remain in bounded logs.
+
+When personal source also contains unfinished receiver work, compose only the
+reviewed delta onto the exact installed worker and preserve every other package
+file. Do not ship unrelated private source merely to update this one route.

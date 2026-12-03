@@ -82,6 +82,51 @@ for (const generic of [false, true]) {
 }
 console.log('PASS explicit Play reveals the authoritative same YouTube/generic tab and window');
 
+{
+  const f = fixture();
+  let releaseTabs;
+  let windowReadStarted = false;
+  const query = f.chrome.tabs.query;
+  f.chrome.tabs.query = () => new Promise(resolve => { releaseTabs = () => resolve(query()); });
+  f.chrome.windows.getLastFocused = async () => { windowReadStarted = true; return { id: 1 }; };
+  const pending = f.run('orderedDictationCandidates(true)');
+  for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+  const concurrent = windowReadStarted;
+  releaseTabs();
+  await pending;
+  assert.equal(concurrent, true, 'The independent attention read must start before a slow tab query finishes');
+}
+console.log('PASS tab and last-focused-window discovery run concurrently');
+
+for (const ageAtDiscovery of [2200, 2500]) {
+  const f = fixture();
+  await new Promise(resolve => setImmediate(resolve));
+  const query = f.chrome.tabs.query;
+  f.chrome.tabs.query = async () => { f.advance(ageAtDiscovery); return query(); };
+  const get = f.chrome.tabs.get;
+  let adapterReads = 0;
+  f.chrome.tabs.get = async id => { adapterReads++; f.advance(200); return get(id); };
+  const sendMessage = f.chrome.tabs.sendMessage;
+  let adapterReadsAtPlay;
+  f.chrome.tabs.sendMessage = (...args) => {
+    if (args[1].type === 'explicit-play-video') adapterReadsAtPlay = adapterReads;
+    return sendMessage(...args);
+  };
+  await f.run(`controlVideoForHelloChat('${requestId(ageAtDiscovery)}', 'play', Date.now())`);
+  const play = f.commands.filter(command => command.action === 'explicit-play-video');
+  if (ageAtDiscovery === 2200) {
+    assert.equal(play.length, 1, 'A fresh 2400ms command must reach its selected player without a duplicate adapter read');
+    assert.equal(play[0].id, 7);
+    assert.equal(adapterReadsAtPlay, 1, 'Resolve the selected adapter once before the first player message');
+    assert.equal(f.native.find(message => message.type === 'hellochat-video-result')?.reason, 'played');
+  } else {
+    assert.equal(play.length, 0, 'The original 2500ms expiry must still refuse every player message');
+    assert.equal(f.native.find(message => message.type === 'hellochat-video-result')?.reason, 'stale-request');
+    assert.equal(f.attention.length, 0);
+  }
+}
+console.log('PASS slow discovery admits a fresh Play once and rejects expiry without playback or attention');
+
 for (const windowState of ['normal', 'minimized', 'maximized', 'fullscreen']) {
   const f = fixture({ playing: true, windowState });
   const bounds = { ...f.windows.get(2) };
