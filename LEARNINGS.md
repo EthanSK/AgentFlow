@@ -1,5 +1,20 @@
 # Learnings
 
+## 2026-12-03 — Keep all public recorder illustrations in step
+
+Ethan asked for the current thin rainbow outline and white waveform in the
+public imagery. Source 5f3f85bf58b2d6d063b1954d7ef63a6ecf0ba62a refreshes the hero, share card, four native
+gallery captures and promo together. Keep the SVG and raster share image
+paired with their page metadata. For new gallery frames, render the real
+Mini and Notch views with synthetic audio and measure their alpha bounds
+before sizing the website crops. Keep the two red outcomes distinct.
+Re-render the promo through the existing audio-reuse route and verify the
+original audio stream and captions plus the new poster and source receipt.
+
+The native test produced the four settled build 586 images. Static site,
+exact local served assets, crop bounds, visual frames, 1,116 video frames
+and matching audio and caption hashes passed.
+
 ## 2026-12-02 — Keep local Return dispatch separate from Codex acceptance
 
 The normal Primary path still sends one system-focused Return after its 500 ms
