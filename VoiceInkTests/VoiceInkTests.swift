@@ -2422,11 +2422,11 @@ struct VoiceInkTests {
             of: "    func finishActiveRecordingToClipboard(modeId: UUID? = nil) async -> Bool {"
         ))
         let toggleStart = try #require(engineSource.range(
-            of: "        await toggleRecord(",
+            of: "        return await toggleRecord(",
             range: engineFinishStart.upperBound..<engineSource.endIndex
         ))
         let engineFinishEnd = try #require(engineSource.range(
-            of: "        return true",
+            of: "\n    }",
             range: toggleStart.upperBound..<engineSource.endIndex
         ))
         let engineFinishBody = engineSource[toggleStart.lowerBound..<engineFinishEnd.lowerBound]
@@ -2437,11 +2437,11 @@ struct VoiceInkTests {
             of: "    func finishActiveRecordingWithoutAutoSend(modeId: UUID? = nil) async -> Bool {"
         ))
         let noAutoToggleStart = try #require(engineSource.range(
-            of: "        await toggleRecord(",
+            of: "        return await toggleRecord(",
             range: noAutoFinishStart.upperBound..<engineSource.endIndex
         ))
         let noAutoFinishEnd = try #require(engineSource.range(
-            of: "        return true",
+            of: "\n    }",
             range: noAutoToggleStart.upperBound..<engineSource.endIndex
         ))
         let noAutoFinishBody = engineSource[

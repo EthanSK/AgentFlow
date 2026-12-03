@@ -153,6 +153,7 @@ class RecordingShortcutManager: ObservableObject {
         let shortcutModeHandler = RecordingShortcutModeHandler(
             canHandleShortcutAction: {
                 Self.canHandleShortcutAction(for: engine.recordingState)
+                    && engine.activeRecordingSession?.pendingStopDelay == nil
             },
             isRecorderVisible: {
                 recorderUIManager.isRecorderPanelVisible
@@ -1464,6 +1465,9 @@ final class RecordingShortcutModeHandler {
             vippLog.notice("primary mouse: activation ignored reason=keyboardHeld")
             return
         }
+        // Stop owns the remaining mic tail. A rejected press cannot advance
+        // Primary's duplicate filter or start a burst for the next capture.
+        if recordingState().isRecordingOrPaused && !canHandleShortcutAction() { return }
         guard !primaryDuplicateChordCoalescer.shouldCoalesce(
             action: .primaryRecording, mode: .toggle, eventTime: eventTime
         ) else {
@@ -1492,6 +1496,7 @@ final class RecordingShortcutModeHandler {
 
         let isPrimaryToggleGesture =
             action == .primaryRecording && mode == .toggle
+        if isPrimaryToggleGesture, recordingState().isRecordingOrPaused, !canHandleShortcutAction() { return }
         if Self.shouldApplyShortcutPressCooldown(
             action: action,
             mode: mode
@@ -2094,6 +2099,7 @@ final class RecordingShortcutModeHandler {
         modeId: UUID?
     ) {
         primaryGestureDecisionTask?.cancel()
+        let sessionID = activeRecordingSessionID()
         let delay = primaryPressCoordinator.normalStopDecisionInterval
         vippLog.info("shortcut: Primary first recording-time press deferred for \(delay, privacy: .public)s awaiting possible double-click")
         primaryGestureDecisionTask = Task { @MainActor [weak self] in
@@ -2109,6 +2115,7 @@ final class RecordingShortcutModeHandler {
                   self.primaryPressCoordinator.consumeDeferredStop(
                       generation: generation
                   ),
+                  self.activeRecordingSessionID() == sessionID,
                   self.recordingState().isRecordingOrPaused,
                   self.isRecorderVisible(),
                   self.canHandleShortcutAction() else {
@@ -2123,6 +2130,7 @@ final class RecordingShortcutModeHandler {
 
     private func schedulePrimaryPausedResume(generation: Int) {
         primaryGestureDecisionTask?.cancel()
+        let sessionID = activeRecordingSessionID()
         let delay = primaryPressCoordinator.normalStopDecisionInterval
         vippLog.info("shortcut: paused Primary first press deferred for \(delay, privacy: .public)s awaiting possible Won't paste double-click")
         primaryGestureDecisionTask = Task { @MainActor [weak self] in
@@ -2138,6 +2146,7 @@ final class RecordingShortcutModeHandler {
                   self.primaryPressCoordinator.consumeDeferredPausedResume(
                       generation: generation
                   ),
+                  self.activeRecordingSessionID() == sessionID,
                   self.recordingState() == .paused,
                   self.isRecorderVisible(),
                   self.canHandleShortcutAction() else {
@@ -2155,6 +2164,7 @@ final class RecordingShortcutModeHandler {
         modeId: UUID?
     ) {
         primaryGestureDecisionTask?.cancel()
+        let sessionID = activeRecordingSessionID()
         let delay = primaryPressCoordinator.triplePressContinuationInterval
         vippLog.notice("shortcut: Primary double-click deferred for \(delay, privacy: .public)s awaiting possible pause/resume triple-click")
         primaryGestureDecisionTask = Task { @MainActor [weak self] in
@@ -2169,7 +2179,8 @@ final class RecordingShortcutModeHandler {
                   !Task.isCancelled,
                   self.primaryPressCoordinator.consumeDeferredClipboardFinish(
                       generation: generation
-                  ) else {
+                  ),
+                  self.activeRecordingSessionID() == sessionID else {
                 return
             }
 
@@ -2210,6 +2221,7 @@ final class RecordingShortcutModeHandler {
         defer { isHandlingTypingToggle = false }
         switch recordingState() {
         case .recording, .paused:
+            guard canHandleShortcutAction() else { return }
             cancelPendingPrimaryDecisions()
             // Bind before the asynchronous stop: looking up "newest" afterward
             // could select another result. Only this normal four-key finish arms

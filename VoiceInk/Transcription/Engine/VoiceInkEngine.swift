@@ -833,7 +833,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
     ) -> Bool {
         guard let active = activeRecordingSession,
               active.liveRecordingState.isRecordingOrPaused,
-              !active.shouldCancel else {
+              !active.shouldCancel,
+              active.pendingStopDelay == nil else {
             return false
         }
         active.completionDisposition = disposition
@@ -846,7 +847,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
     ) -> Bool {
         guard let active = activeRecordingSession,
               active.liveRecordingState.isRecordingOrPaused,
-              !active.shouldCancel else {
+              !active.shouldCancel,
+              active.pendingStopDelay == nil else {
             return false
         }
         active.autoSendDisposition = disposition
@@ -863,18 +865,18 @@ class VoiceInkEngine: NSObject, ObservableObject {
     func finishActiveRecordingToClipboard(modeId: UUID? = nil) async -> Bool {
         guard let active = activeRecordingSession,
               active.liveRecordingState.isRecordingOrPaused,
-              !active.shouldCancel else {
-            vippLog.info("clipboard-only finish ignored because no active recording owns the mic")
+              !active.shouldCancel,
+              active.pendingStopDelay == nil else {
+            vippLog.info("clipboard-only finish ignored because capture cannot accept another Stop")
             return false
         }
 
-        await toggleRecord(
+        return await toggleRecord(
             modeId: modeId,
             stopPasteDestination: .primaryCurrentInput,
             completionDisposition: .clipboardOnly,
             stopPlaybackDisposition: .restoreOwnedPlayback
         )
-        return true
     }
 
     /// Genuine Primary quadruple-click: finish the same capture through ordinary
@@ -884,19 +886,19 @@ class VoiceInkEngine: NSObject, ObservableObject {
     func finishActiveRecordingWithoutAutoSend(modeId: UUID? = nil) async -> Bool {
         guard let active = activeRecordingSession,
               active.liveRecordingState.isRecordingOrPaused,
-              !active.shouldCancel else {
-            vippLog.info("no-auto-send finish ignored because no active recording owns the mic")
+              !active.shouldCancel,
+              active.pendingStopDelay == nil else {
+            vippLog.info("no-auto-send finish ignored because capture cannot accept another Stop")
             return false
         }
 
-        await toggleRecord(
+        return await toggleRecord(
             modeId: modeId,
             stopPasteDestination: .primaryCurrentInput,
             completionDisposition: .normalDelivery,
             autoSendDisposition: .suppressOnce,
             stopPlaybackDisposition: .restoreOwnedPlayback
         )
-        return true
     }
 
     /// The focused HUD editor keeps both finishes on existing session routes:
@@ -994,6 +996,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     //     started session (re-press during the brief start window).
     //   • Otherwise (idle OR only background transcriptions running) → START a fresh
     //     active session.
+    @discardableResult
     func toggleRecord(
         modeId: UUID? = nil,
         isAssistantFollowUp: Bool = false,
@@ -1002,7 +1005,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         autoSendDisposition: RecordingAutoSendDisposition = .configured,
         stopPlaybackDisposition: RecordingStopPlaybackDisposition = .restoreOwnedPlayback,
         reservedStartRequestID: UUID? = nil
-    ) async {
+    ) async -> Bool {
         if let reservedStartRequestID,
            activeRecordingSession != nil {
             // A delayed idle start may only create a new capture. If another route
@@ -1010,17 +1013,17 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // token rather than turning it into a stop of that unrelated session.
             cancelRecordingStartReservation(reservedStartRequestID)
             vippLog.notice("toggleRecord: reserved START refused because another session owns capture requestID=\(reservedStartRequestID.uuidString, privacy: .public)")
-            return
+            return false
         }
 
         // Mid-start re-press: the active session is still starting → cancel it.
         if let active = activeRecordingSession, active.liveRecordingState == .starting {
             await cancelSession(active)
-            return
+            return true
         }
 
         if let active = activeRecordingSession {
-            guard !active.shouldCancel, active.pendingStopDelay == nil else { return }
+            guard !active.shouldCancel, active.pendingStopDelay == nil else { return false }
             // Release the exact browser video at the accepted Stop. AUHAL and
             // realtime still capture the full configured tail independently.
             recorder.recordingActivity.finishVideoPause(for: active.startID, disposition: stopPlaybackDisposition)
@@ -1028,6 +1031,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // run before the final captured words. This is presentation only:
             // the existing real 600 ms tail and its capture owner remain intact.
             RecorderTypingTextView.releaseKeyboardBeforeFinish()
+            // Accept Ethan's selected Stop delivery before the microphone tail.
+            // The live capture stays open, but later clicks cannot rewrite this choice.
+            active.completionDisposition = completionDisposition
+            active.autoSendDisposition = autoSendDisposition
             active.acknowledgeCaptureFinish()
             let stopDelay = RecordingStopDelay.duration(
                 milliseconds: UserDefaults.standard.integer(forKey: RecordingStopDelay.preferenceKey),
@@ -1043,10 +1050,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 do {
                     try await delay.value
                 } catch {
-                    return
+                    return false
                 }
                 guard activeRecordingSession === active,
-                      !active.shouldCancel, !isResettingRecordingSession else { return }
+                      !active.shouldCancel, !isResettingRecordingSession else { return false }
             }
 
             // A completed older normal Primary job may paste while this capture is live,
@@ -1066,8 +1073,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // that inline await is exactly what blocked the next start in the old engine.
             // The function returns as soon as the mic is free, so a record press right after
             // can immediately START a new session.
-            active.completionDisposition = completionDisposition
-            active.autoSendDisposition = autoSendDisposition
             switch stopPasteDestination {
             case .recordingStart:
                 let focusedInput = active.recordingStartFocusedInput
@@ -1198,6 +1203,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     // creation. Together they separate the measured stop→enqueue
                     // interval; the later queue wait is reported at `pipeline run START`.
                     vippLog.info("toggleRecord: stop stages stopPrepMs=\(PipelineStageTimings.milliseconds(from: stopStagesStarted, to: stopPreparedAt), format: .fixed(precision: 1), privacy: .public) micTransitionMs=\(PipelineStageTimings.milliseconds(from: stopPreparedAt, to: microphoneSettledAt), format: .fixed(precision: 1), privacy: .public) hardwareStopMs=\(PipelineStageTimings.milliseconds(from: microphoneSettledAt, to: hardwareStoppedAt), format: .fixed(precision: 1), privacy: .public) recoveryJoinMs=\(PipelineStageTimings.milliseconds(from: hardwareStoppedAt, to: recoveryJoinedAt), format: .fixed(precision: 1), privacy: .public) historySaveMs=\(PipelineStageTimings.milliseconds(from: recoveryJoinedAt, to: historySavedAt), format: .fixed(precision: 1), privacy: .public) enqueueMs=\(PipelineStageTimings.milliseconds(from: historySavedAt, to: ContinuousClock.now), format: .fixed(precision: 1), privacy: .public) session=\(active.id.uuidString, privacy: .public)")
+                    return true
                 } else {
                     // Cancelled while recording → save a canceled record, no pipeline.
                     await finishCanceledRecording(active)
@@ -1219,6 +1225,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     reason: "recording stopped without an audio file"
                 )
             }
+            return false
         } else {
             // ── START branch ─────────────────────────────────────────────────────────
             // Primary idle debounce may already own a synchronous reservation. Other
@@ -1230,21 +1237,21 @@ class VoiceInkEngine: NSObject, ObservableObject {
             } else if let requestID = reserveRecordingStart() {
                 startRequestID = requestID
             } else {
-                return
+                return false
             }
             guard recordingStartReservation.pendingID == startRequestID,
                   let preparedRecordingStart,
                   preparedRecordingStart.requestID == startRequestID else {
                 cancelRecordingStartReservation(startRequestID)
                 vippLog.notice("toggleRecord: stale reserved START refused requestID=\(startRequestID.uuidString, privacy: .public)")
-                return
+                return false
             }
             // Commit only after the pending-result gesture decision has accepted
             // Start. Render acknowledgement before costly setup, without faking
             // .starting. Unused original-input capture remains disabled.
             guard commitRecordingStartPresentation(startRequestID) else {
                 cancelRecordingStartReservation(startRequestID)
-                return
+                return false
             }
             await recorderUIManager?.flushStartupPresentation(requestID: startRequestID)
             // Rendering yields: reset, a disabled mouse gate or a stale callback
@@ -1252,7 +1259,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             guard canCommitRecordingStartReservation(startRequestID) else {
                 cancelRecordingStartReservation(startRequestID)
                 await recorderUIManager?.dismissRecorderPanel()
-                return
+                return false
             }
             self.preparedRecordingStart = nil
 
@@ -1312,6 +1319,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     }
                 }
             }
+            return true
         }
     }
 

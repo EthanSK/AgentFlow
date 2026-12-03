@@ -226,6 +226,35 @@ struct PrimaryMouseInputTests {
         #expect(gate.isReady)
     }
 
+    @Test func primaryMousePressesDuringAcceptedStopTailDoNotSelectClipboardOnly() async {
+        var canAcceptStop = false // The first Stop has already committed, but capture is still open.
+        var captureID = UUID()
+        var completionChoices: [RecordingCompletionDisposition] = []
+        let handler = RecordingShortcutModeHandler(
+            canHandleShortcutAction: { canAcceptStop },
+            isRecorderVisible: { true },
+            recordingState: { .recording },
+            toggleRecorderPanel: { _, _ in },
+            setActiveRecordingCompletionDisposition: { completionChoices.append($0) },
+            activeRecordingSessionID: { captureID },
+            cancelRecording: {}
+        )
+        defer { handler.cancelPendingPrimaryDecisions() }
+
+        // Synthetic event times inside the configured 600 ms microphone tail.
+        await handler.handlePrimaryMouseActivation(eventTime: 10.52)
+        await handler.handlePrimaryMouseActivation(eventTime: 10.72)
+        await handler.handlePrimaryMouseActivation(eventTime: 11.02)
+        #expect(completionChoices.isEmpty)
+
+        // The ignored 11.02 press must not absorb a genuine press 50 ms later.
+        captureID = UUID()
+        canAcceptStop = true
+        await handler.handlePrimaryMouseActivation(eventTime: 11.07)
+        await handler.handlePrimaryMouseActivation(eventTime: 11.27)
+        #expect(completionChoices == [.clipboardOnly])
+    }
+
     @Test func primaryMouseAsyncStartDoesNotHoldKeyboardLatchOrCoalesceLaterGesture() async throws {
         var state = RecordingState.idle
         var starts = 0

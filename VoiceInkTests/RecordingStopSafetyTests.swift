@@ -125,13 +125,17 @@ struct RecordingStopSafetyTests {
         let finishYouTube = try #require(stopBody.range(
             of: "recordingActivity.finishVideoPause(for: active.startID, disposition: stopPlaybackDisposition)"
         ))
+        let completion = try #require(stopBody.range(of: "active.completionDisposition = completionDisposition"))
+        let autoSend = try #require(stopBody.range(of: "active.autoSendDisposition = autoSendDisposition"))
         let acknowledge = try #require(stopBody.range(of: "active.acknowledgeCaptureFinish()"))
         let wait = try #require(stopBody.range(of: "try await delay.value"))
         let sameSession = try #require(stopBody.range(of: "guard activeRecordingSession === active"))
         let transcribing = try #require(stopBody.range(of: "active.phase = .transcribing"))
         let releaseAudio = try #require(stopBody.range(of: "await recorder.stopRecording("))
         #expect(duplicateGuard.lowerBound < finishYouTube.lowerBound)
-        #expect(finishYouTube.lowerBound < acknowledge.lowerBound)
+        #expect(finishYouTube.lowerBound < completion.lowerBound)
+        #expect(completion.lowerBound < acknowledge.lowerBound)
+        #expect(autoSend.lowerBound < acknowledge.lowerBound)
         #expect(acknowledge.lowerBound < wait.lowerBound)
         #expect(wait.lowerBound < sameSession.lowerBound)
         #expect(sameSession.lowerBound < transcribing.lowerBound)
