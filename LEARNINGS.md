@@ -1,5 +1,22 @@
 # Learnings
 
+## 2026-12-03 — Mouse-owned activation cancels remembered Codex focus
+
+The Codex focus helper remains separate from Primary delivery. Its app-return
+handler advanced the request generation after a mouse-down and could therefore
+restore the previously remembered input while the activation click was still
+held. An inert fixture against the actual worker reproduced that permitted
+restore. It does not establish the cause of Ethan's reported first-click miss.
+
+Commit dddfa5fe makes the existing restore predicate reject both an outstanding
+left press and AppKit's nonzero pressed-button mask, including when a press begins
+during the bounded restore. It discards the attempt without a delay, poller or
+new listener. Keyboard-only return, released-click pane targeting, capture waits
+and Primary delivery retain their existing paths. All 220 helper tests passed,
+including six app-return cases. The first guarded reload attempt refused current
+physical input, leaving the running helper unchanged; actual activation evidence
+is retained separately under ~/.codex/repair-notes/codex-pane-focus/2026-12-03-first-click/.
+
 ## 2026-12-03 — An accepted Stop owns its entire microphone tail
 
 The microphone, WAV and realtime stream stay open through Ethan's configured
