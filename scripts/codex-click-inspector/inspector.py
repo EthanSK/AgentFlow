@@ -823,8 +823,14 @@ class Inspector(NSObject):
     @objc.python_method
     def process_request(self, request):
         if isinstance(request, AppFocusRequest):
+            # Returning by mouse can enqueue activation after mouse-down has
+            # already advanced sequence. Let that in-progress click choose the
+            # chat instead of restoring the previous input underneath it.
+            # Recheck at each restore boundary, without adding a settling delay.
+            # Found and fixed by GPT-6.1 Sol.
             current = lambda: (request.sequence == self.sequence and not self.paused and self.focus_inputs
-                               and request.keys == self.key_count())
+                               and request.keys == self.key_count() and self.mouse_down_point is None
+                               and K.NSEvent.pressedMouseButtons() == 0)
             if request.leaving:
                 if not self.paused and self.focus_inputs:
                     self.focuser.remember(request.pid, request.host)  # Read the app-owned input after departure; never activate it.

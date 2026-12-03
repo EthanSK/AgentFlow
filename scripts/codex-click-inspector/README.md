@@ -163,6 +163,14 @@ executable when generating it. Logs in `~/Library/Logs/AgentFlow/` contain lifec
 messages only. Runtime locks are under `~/Library/Application Support/AgentFlow/CodexFocusHelper/`.
 The helper is Python application code, not a Codex or Claude skill.
 
+Returning to Codex while a mouse button is held must leave that click in charge.
+The app-return path checks both the pending press and AppKit's current button
+mask before its existing focus writes. It discards that return attempt rather
+than waiting or restoring the previously remembered input under the click.
+Keyboard-only app returns and the separate released-click pane selection keep
+their existing behavior. This closes an event-order gap; it is not proof that
+every report of a missed first chat click came from this helper.
+
 The existing mouse and distributed-notification listeners are re-registered
 when macOS wakes, the user session becomes active, or a local Codex/ChatGPT app
 launches. Old listeners are removed first and pending clicks

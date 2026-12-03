@@ -409,9 +409,16 @@ class LifecycleTests(unittest.TestCase):
 
 
 class AppReturnTests(unittest.TestCase):
+    def setUp(self):
+        self.buttons = patch.object(inspector.K, "NSEvent",
+                                    SimpleNamespace(pressedMouseButtons=Mock(return_value=0)))
+        self.buttons.start()
+        self.addCleanup(self.buttons.stop)
+
     def owner(self):
         owner = inspector.Inspector.alloc().init()
         owner.sequence, owner.paused, owner.focus_inputs = 10, False, True
+        owner.mouse_down_point = None
         owner.focuser = Mock()
         return owner
 
@@ -450,6 +457,41 @@ class AppReturnTests(unittest.TestCase):
         owner.process_request(inspector.AppFocusRequest(True, 42, "ChatGPT.app", 10, 5))
         owner.focuser.remember.assert_not_called()
         owner.focuser.forget.assert_called_once()
+
+    def test_mouse_activation_does_not_restore_the_previous_input_during_a_press(self):
+        for pending_down, buttons in ((object(), 0), (None, 1), (None, 2), (None, 4), (None, 16)):
+            with self.subTest(pending_down=pending_down is not None, buttons=buttons):
+                owner = self.owner()
+                owner.mouse_down_point = pending_down
+                with patch.object(inspector.Inspector, "key_count", return_value=5), \
+                     patch.object(inspector.K.NSEvent, "pressedMouseButtons", return_value=buttons):
+                    owner.process_request(inspector.AppFocusRequest(False, 42, "ChatGPT.app", 10, 5))
+                owner.focuser.restore.assert_not_called()
+                owner.focuser.forget.assert_called_once()
+
+    def test_press_during_restore_invalidates_its_existing_write_guard(self):
+        owner = self.owner()
+        checked = []
+        def restore(pid, current):
+            checked.append(current())
+            owner.mouse_down_point = object()
+            checked.append(current())
+        owner.focuser.restore.side_effect = restore
+        with patch.object(inspector.Inspector, "key_count", return_value=5):
+            owner.process_request(inspector.AppFocusRequest(False, 42, "ChatGPT.app", 10, 5))
+        self.assertEqual(checked, [True, False])
+
+    def test_native_press_during_restore_invalidates_its_existing_write_guard(self):
+        owner = self.owner()
+        checked = []
+        def restore(pid, current):
+            checked.append(current())
+            with patch.object(inspector.K.NSEvent, "pressedMouseButtons", return_value=1):
+                checked.append(current())
+        owner.focuser.restore.side_effect = restore
+        with patch.object(inspector.Inspector, "key_count", return_value=5):
+            owner.process_request(inspector.AppFocusRequest(False, 42, "ChatGPT.app", 10, 5))
+        self.assertEqual(checked, [True, False])
 
 if __name__ == "__main__":
     unittest.main()
