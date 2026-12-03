@@ -96,9 +96,11 @@ node render.mjs --reuse-audio --work "$W"                               # publis
 - A preview (`--out`) writes `<name>.mp4`, `.vtt`, `-poster.jpg` and `.receipt.json` beside it.
   Without `--out`, the video and poster in `docs/assets` are replaced, the captions are left
   as they are, and `promo/published-video.json` is updated. Needs ffmpeg/ffprobe 4.4 or later.
-- `docs/index.html` already asks for the video and poster as `?v=513-file-prompt` for this
-  redraw; the captions keep their query because they don't change. A later re-render needs a new
-  value there, and that is a website change (Opus-authored, see `AGENTS.md`).
+- `docs/index.html` asks for the video and poster as `?v=rainbow-recorder` for the 2026-12-03
+  redraw (rainbow outline and white measured waveform); the captions keep their query because
+  they don't change. Publish that value only together with the redraw's MP4, poster and
+  `published-video.json`. A later re-render needs a new value there, and that is a website
+  change (Opus-authored, see `AGENTS.md`).
 
 ## Story
 
@@ -132,9 +134,14 @@ Flow's prompt viewer under "…so your agent can see what you were looking at."
   screenshot path are the website demo's invented example; never put real selections, paths or
   messages in the scene.
 - The recorder is the website's stylized recorder (black panel, live words, Stop and Pause
-  controls, mint waveform), not a pixel copy of the app. Like the native panel since build 457,
-  its bottom edge sits on the screen's bottom edge. Codex appears only as a plain text label,
-  with no logo.
+  controls), not a pixel copy of the app. Like the native panel since build 457, its bottom
+  edge sits on the screen's bottom edge. Codex appears only as a plain text label, with no logo.
+- Its outline and waveform follow the native panel's rules (`scene.html` names the sources):
+  a thin rainbow stroke whose colours are spread evenly along the edge and flow clockwise, one
+  lap per 5 seconds, then run the other way, faster and faster, after Stop; and white bars, one
+  per 100 ms of the dictation's measured loudness, newest at the right. Silence draws nothing,
+  so the strip is blank until the first dictated word. The outline's draw-around entrance, its
+  speed-up as words arrive and its cyan/purple fill for a captured reference are left out.
 - After the stop, Codex's message mirrors `AgentFlowPromptPreview.make` in build 513, which
   treats every Codex message alike, however short, and the prompt viewer mirrors
   `AgentFlowPromptViewer.html`. The message is plain and editable: a `↗` link to the full
@@ -144,10 +151,11 @@ Flow's prompt viewer under "…so your agent can see what you were looking at."
   has no "Your words" or "Full source" copy. The Codex Mode shown has auto-send on, so the
   raw paste is visible for an instant before it renders. Every link is a local file; nothing
   is uploaded.
-- The published MP4 and poster were redrawn from this scene with `--reuse-audio`, so they
-  show the build 513 message; `published-video.json` records the source and output hashes.
-- The website's Recorder band shows the native panel (Mini and Notch, with the rainbow
-  outline) from real view renders. The video keeps its stylized recorder, so changes to the
-  native panel's look don't need a re-render unless the scene starts claiming them.
+- The published MP4 and poster are redrawn from this scene with `--reuse-audio`, so they show
+  the build 513 message and the native outline and waveform; `published-video.json` records
+  the source and output hashes.
+- The website's Recorder band shows the native panel (Mini and Notch) from real view renders.
+  The video keeps its stylized recorder, so other changes to the native panel's look don't need
+  a re-render; a change to the outline's or waveform's rules above does.
 - When the site's demo or those claims change, update `narration.json` and the scene to match,
   then re-render.

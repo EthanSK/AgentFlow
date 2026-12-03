@@ -511,6 +511,38 @@ main:focus {
   font-family: var(--system);
 }
 
+/*
+  The native recorder's outline (RecorderCaptureOutline): one thin, sharp rainbow stroke
+  just inside the card edge, with no glow and no colour bleeding into the black panel.
+  Claude Opus 5.5, 2026-12-03, for Ethan's request that the site match the new outline.
+  The colours are RecorderNeonSpectrum's seven anchors, with half-way blends between them,
+  held still as Reduce Motion holds them. The native outline spreads colour evenly along
+  the perimeter rather than evenly by angle; these stop angles do the same for a card about
+  2.2 times as wide as it is tall, the HUD's shape on a desktop screen. 1px matches the
+  native 1pt stroke at the HUD's size. It is decorative and only covers the HUD's padding,
+  so it changes no layout. Without mask-composite the ring would fill the whole panel, so
+  it is drawn only where that is supported.
+*/
+@supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+  .hud::before {
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: conic-gradient(
+      #ff29cc 0deg, #cc3be6 42.44deg, #994dff 61.33deg, #6166ff 78.26deg,
+      #2980ff 101.74deg, #14b5ff 118.67deg, #00ebff 137.56deg, #1af5c2 180deg,
+      #33ff85 222.44deg, #99f25c 241.33deg, #ffe633 258.26deg, #ffa630 281.74deg,
+      #ff662e 298.67deg, #ff477d 317.56deg, #ff29cc 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none;
+    content: "";
+  }
+}
+
 .hud-text {
   font-size: 0.9rem;
   line-height: 1.5;
@@ -669,34 +701,42 @@ main:focus {
 .hud-pause::before { left: 9px; }
 .hud-pause::after { right: 9px; }
 
+/*
+  The native waveform (AudioVisualizer): white bars of measured sound, one per 100 ms
+  slice, newest at the right. Claude Opus 5.5, 2026-12-03. It is not a clock-driven
+  ripple: each bar keeps its slice's level. Slices before the first sound and silent
+  slices draw nothing, so the strip's left side stays blank until the recording is long
+  enough to fill it. index.html holds one <i> per slice of the demo's three seconds, each
+  with its level as --s (0-1); a .silent slice takes its slot but shows nothing. Sizes are
+  the native points: 3 wide, 2 apart, 4 to 28 tall, opacity 0.4 + 0.55 × level, and the
+  oldest bars fade into the left edge over three slots. A narrow screen shows fewer slices,
+  as a narrow native canvas does: the oldest fall off the left.
+*/
 .wave {
   display: flex;
   flex: 1;
   align-items: center;
-  justify-content: space-between;
-  gap: 3px;
+  justify-content: flex-end;
+  gap: 2px;
   min-width: 0;
   height: 28px;
   overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.2), #000 15px);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.2), #000 15px);
 }
 
 .wave i {
-  flex: 1 1 0;
-  min-width: 2px;
-  max-width: 5px;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--mint);
-  transform: scaleY(var(--s, 0.4));
+  flex: none;
+  width: 3px;
+  height: calc(4px + 24px * var(--s, 0));
+  border-radius: 1.5px;
+  background: #fff;
+  opacity: calc(0.4 + 0.55 * var(--s, 0));
 }
 
-.wave i:nth-child(7n + 1) { --s: 0.34; }
-.wave i:nth-child(7n + 2) { --s: 0.7; }
-.wave i:nth-child(7n + 3) { --s: 0.5; }
-.wave i:nth-child(7n + 4) { --s: 0.94; }
-.wave i:nth-child(7n + 5) { --s: 0.28; }
-.wave i:nth-child(7n + 6) { --s: 0.62; }
-.wave i:nth-child(7n + 7) { --s: 0.82; }
+.wave .silent {
+  visibility: hidden;
+}
 
 .demo-step {
   display: flex;
@@ -932,34 +972,30 @@ main:focus {
   transition: none;
 }
 
+/* An empty recorder has captured no sound yet, so its waveform is blank. While
+   recording, the measured slices arrive at the right edge and slide left, one 5px
+   slot per 100 ms (31 slots in the 3.05 s before data-stop-at), as the native strip
+   does. The slide ends where the finished, static strip sits, so Stop never jumps. */
+.demo-armed .wave i,
+.is-playing:not(.is-recording):not(.is-stopped) .wave i {
+  visibility: hidden;
+}
+
 .is-recording .wave i {
-  animation: talk 0.7s ease-in-out infinite alternate;
-}
-
-.is-recording .wave i:nth-child(3n) {
-  animation-duration: 0.55s;
-}
-
-.is-recording .wave i:nth-child(3n + 1) {
-  animation-duration: 0.85s;
-  animation-delay: -0.3s;
-}
-
-.is-recording .wave i:nth-child(4n) {
-  animation-delay: -0.45s;
+  animation: wave-arrive 3.05s linear both;
 }
 
 .is-stopped .demo-step {
   color: var(--mint-ink);
 }
 
-@keyframes talk {
+@keyframes wave-arrive {
   from {
-    transform: scaleY(0.14);
+    translate: 155px 0;
   }
 
   to {
-    transform: scaleY(var(--s, 0.4));
+    translate: 0 0;
   }
 }
 
@@ -1022,12 +1058,15 @@ main:focus {
   purple in this band are the app's own pixels. Each screen holds one recorder,
   because Mini and Notch are alternatives and only one panel shows at a time.
 
-  Every picture is a 1x render on a transparent canvas, used byte for byte. .crop
+  Every picture is a render on a transparent canvas, used byte for byte. .crop
   shows only the panel's box, measured from the PNG's alpha bounds plus 2px on the
   free sides (the anchored side is the canvas edge, so the panel meets the screen
-  edge). The box is capped at one image pixel per CSS pixel, so wide screens show the
+  edge). The box is capped at one point per CSS pixel, so wide screens show the
   panel at its rendered point size and nothing is upscaled past it; narrower screens
-  scale it down evenly. --iw is the canvas width; --x/--y/--w/--h is the crop box.
+  scale it down evenly. --iw is the canvas width; --x/--y/--w/--h is the crop box,
+  all in points. Since 2026-12-03 the four active-recorder pictures are 2x (Retina)
+  renders of build 586, so --iw and the boxes stay in points (half their pixels) and
+  the extra pixels only sharpen them. The red end bars are 1x.
 */
 
 .shots {
@@ -1097,7 +1136,8 @@ main:focus {
   padding-bottom: clamp(2.5rem, 6vw, 4.5rem);
 }
 
-/* Narrower side padding keeps both Notch bars near full size in the 7:4 row. */
+/* Narrower side padding gives both Notch bars more room in the 7:4 row. The build 586
+   slim bar still shows at about 0.72 of its point size there; the red bar at about 0.9. */
 .screen-short {
   padding-inline: clamp(0.5rem, 1.5vw, 1rem);
   padding-bottom: clamp(1.75rem, 4vw, 2.75rem);
@@ -1121,12 +1161,16 @@ main:focus {
   height: auto;
 }
 
-/* Alpha bounds: mini-expanded (0,79)-(640,300); mini-compact (158,260)-(482,300);
-   notch-expanded (0,0)-(1100,219); notch-compact (220,0)-(880,38). */
+/* Build 586 alpha bounds in points (provenance.json's 2x pixels halved):
+   mini-expanded (0,79)-(640,300) and mini-compact (80,260)-(560,300) on 640x300;
+   notch-expanded (0,0)-(1100,219) and notch-compact (70,0)-(1030,38) on 1100x300.
+   The build 586 slim bars are wider than build 561's (480 and 960 points against
+   324 and 660), so at the 72rem wrap both show at about 0.72 of their point size in
+   their columns; the expanded views stay near 1:1. */
 .crop-mini-expanded { --iw: 640; --x: 0; --y: 77; --w: 640; --h: 223; }
-.crop-mini-compact { --iw: 640; --x: 156; --y: 258; --w: 328; --h: 42; }
+.crop-mini-compact { --iw: 640; --x: 78; --y: 258; --w: 484; --h: 42; }
 .crop-notch-expanded { --iw: 1100; --x: 0; --y: 0; --w: 1100; --h: 221; }
-.crop-notch-compact { --iw: 1100; --x: 218; --y: 0; --w: 664; --h: 40; }
+.crop-notch-compact { --iw: 1100; --x: 68; --y: 0; --w: 964; --h: 40; }
 /* Red end bars: mini-cancelled (64,0)-(288,40) on a 352x40 canvas; its stroke
    touches the top and bottom canvas edges, so only the sides get 2px.
    notch-wont-paste fills its 420x38 canvas, wings included. */
@@ -1440,19 +1484,19 @@ kbd {
   color: var(--graphite);
 }
 
-/* Narrow phones: fewer waveform bars so the HUD row never overflows. */
-@media (max-width: 30rem) {
-  .wave i:nth-child(n + 29) {
-    display: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  /* Replay with Reduce Motion: the waveform steps one whole 5px slot per slice, as the
+     native strip steps under Reduce Motion, instead of sliding or showing every bar
+     before its words. — Claude Opus 5.5 */
+  .is-recording .wave i {
+    animation: wave-arrive 3.05s steps(31, end) both !important;
   }
 }
 
@@ -1471,5 +1515,9 @@ kbd {
   .routes,
   .commands {
     border: 1px solid CanvasText;
+  }
+
+  .hud::before {
+    display: none;
   }
 }

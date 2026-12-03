@@ -31,6 +31,16 @@
     the active run stays in the editor and joins the live words when focus leaves it. The
     Pause control beside Stop stands for RecorderPauseButton; the real bar's Cancel,
     raw-mode, microphone and app icons are left out of this stylized bar.
+  - Two parts follow the native panel exactly in kind, since Ethan asked on 2026-12-03 for
+    every public recorder to show them (Claude Opus 5.5): the thin rainbow outline
+    (RecorderCaptureOutline and RecorderNeonSpectrum: colour spread evenly along the edge,
+    one clockwise lap per 5 s, then reversing and accelerating after Stop) and the white
+    measured waveform (AudioVisualizer and MicrophoneLevelHistory: one bar per 100 ms
+    slice holding its loudest measured level, newest at the right, nothing drawn for
+    silence, so the strip starts blank). The outline's draw-around entrance (the card
+    rises over the same 0.45 s), its speed-up as words arrive and its cyan/purple fill when
+    a reference is captured are left out; the references' own cyan and purple cues and
+    flights stay as they were.
   - A normal stop pastes into the input focused when the result arrives, so Codex is brought
     forward (focused composer) before the stop. This Codex Mode has auto-send turned on, so
     the paste is sent as one message. Markdown renders only once sent, so the composer
@@ -634,21 +644,37 @@
     box-shadow: 0 0 18px var(--mint);
   }
 
+  /* The native outline: one thin, sharp rainbow stroke just inside the card edge, with no
+     glow or colour in the black panel. renderAt() writes its conic gradient each frame from
+     the card's current size; the mask keeps only the padding ring, whose width init() sets
+     from RING.width. It is decorative and changes no layout. */
+  #hudRing {
+    position: absolute;
+    inset: 0;
+    padding: 2px;
+    border-radius: inherit;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+
+  /* The native waveform strip. renderAt() places each white bar; the strip keeps the old
+     40px row, so the recorder's layout and the camera's framing don't move. */
   #wave {
+    position: relative;
     flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 5px;
     height: 40px;
+    overflow: hidden;
   }
 
   #wave i {
-    flex: 1 1 0;
-    max-width: 7px;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--mint);
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: none;
+    border-radius: 2px;
+    background: #fff;
   }
 
   /* ---------- Captured references in flight to the recorder ---------- */
@@ -933,6 +959,7 @@
       <div id="shotFlash"></div>
 
       <div id="hud">
+        <span id="hudRing"></span>
         <div id="hudTextBox"><p id="hudText"></p></div>
         <div id="hudEditor"><span id="hudTyped"></span><span id="hudCaret"></span><span id="hudPlaceholder">Click to type</span></div>
         <div class="hud-bar">
@@ -1055,8 +1082,102 @@
 
   const tr = (x, y, s = 1) => `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${s.toFixed(4)})`;
 
-  // Dictation loudness for this frame, 0–1 (render.mjs measures it from the voice takes).
-  const level = (t) => P.level[Math.max(0, Math.min(P.level.length - 1, Math.round(t * P.fps)))] || 0;
+  // ---------- The native outline and waveform (Claude Opus 5.5, 2026-12-03) ----------
+
+  // RecorderNeonSpectrum's seven anchors, blended in a straight line from one to the next
+  // and round the loop. None is pure red, which stays the app's Stop and Won't paste colour.
+  const NEON = [
+    [1, 0.16, 0.8], [0.6, 0.3, 1], [0.16, 0.5, 1], [0, 0.92, 1],
+    [0.2, 1, 0.52], [1, 0.9, 0.2], [1, 0.4, 0.18],
+  ];
+
+  function neon(position) {
+    const p = (position - Math.floor(position)) * NEON.length;
+    const i = Math.min(Math.floor(p), NEON.length - 1);
+    const a = NEON[i];
+    const b = NEON[(i + 1) % NEON.length];
+    const c = a.map((v, j) => Math.round(255 * (v + (b[j] - v) * (p - i))));
+    return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+  }
+
+  // RecorderCaptureOutlineStyle: 1 pt at native size is 2px on this larger card (and stays
+  // visible through H.264); one lap per 5 s; after Stop it reverses at 2 laps per 5 s and
+  // keeps accelerating (initial speed 2, gain 1.5).
+  const RING = { width: 2, samples: 120, lap: 5, processingSpeed: 2, processingGain: 1.5 };
+
+  // How far round the colours have flowed at time t, in laps. Clockwise while recording,
+  // then from the same colour at Stop the native transcribing flow runs the other way.
+  function ringPhase(t) {
+    const flowing = (Math.min(t, M.stop) - M.hudIn) / RING.lap;
+    const e = Math.max(0, t - M.stop);
+    return flowing - (RING.processingSpeed * e + (RING.processingGain / 3) * e * e * e) / RING.lap;
+  }
+
+  // The outline's conic gradient for a w×h card with corner radius r, as
+  // RecorderCaptureOutlineTrace builds it: equal steps along the stroke's centre line,
+  // each placed at its clockwise angle from the card's centre and coloured by its distance
+  // round the edge, so long edges don't crowd the spectrum. The walk starts at the top
+  // centre, where a conic gradient's 0deg is, so the stops run from 0 to 360deg.
+  function ringGradient(w, h, r, phase) {
+    const inset = RING.width / 2;
+    const hw = w / 2 - inset;
+    const hh = h / 2 - inset;
+    const rr = Math.max(0, Math.min(r - inset, hw, hh));
+    const sx = hw - rr;
+    const sy = hh - rr;
+    const arc = (Math.PI / 2) * rr;
+    // y grows downward, so a growing angle turns clockwise on screen.
+    const corner = (cx, cy, fromDeg, s) => {
+      const a = (fromDeg * Math.PI) / 180 + s / rr;
+      return [cx + rr * Math.cos(a), cy + rr * Math.sin(a)];
+    };
+    const legs = [
+      [sx, (s) => [s, -hh]],
+      [arc, (s) => corner(sx, -sy, -90, s)],
+      [2 * sy, (s) => [hw, -sy + s]],
+      [arc, (s) => corner(sx, sy, 0, s)],
+      [2 * sx, (s) => [sx - s, hh]],
+      [arc, (s) => corner(-sx, sy, 90, s)],
+      [2 * sy, (s) => [-hw, sy - s]],
+      [arc, (s) => corner(-sx, -sy, 180, s)],
+      [sx, (s) => [-sx + s, -hh]],
+    ].filter(([length]) => length > 0);
+    const total = legs.reduce((sum, [length]) => sum + length, 0);
+    const pointAt = (d) => {
+      for (const [length, at] of legs) {
+        if (d <= length) return at(d);
+        d -= length;
+      }
+      return [0, -hh];
+    };
+    const stops = [];
+    for (let i = 0; i <= RING.samples; i++) {
+      const u = i / RING.samples;
+      const [x, y] = pointAt(u * total);
+      let deg = (Math.atan2(x, -y) * 180) / Math.PI;
+      if (deg < 0) deg += 360;
+      if (i === 0) deg = 0;
+      if (i === RING.samples) deg = 360;
+      stops.push(`${neon(u - phase)} ${deg.toFixed(3)}deg`);
+    }
+    return `conic-gradient(${stops.join(", ")})`;
+  }
+
+  // AudioVisualizerLayout and MicrophoneLevelHistory, scaled from the native 28 pt strip to
+  // this 40px one: 3 pt bars every 5 pt become 4px bars every 7px, the 4 pt shortest bar
+  // becomes 6px, opacity runs 0.4 to 0.95 with level, and the oldest bars fade into the
+  // left edge over three slots. Each 100 ms slice keeps the loudest level measured in it.
+  // P.level is render.mjs's published dictation loudness, zero outside the dictation lines,
+  // and its release tail dies away below `floor`; at or below it a slice is silence and
+  // draws nothing, as the native meter's quiet floor does.
+  const WAVE = { slice: 0.1, pitch: 7, bar: 4, minHeight: 6, quiet: 0.4, loud: 0.95, fadeSlots: 3, minFade: 0.2, floor: 0.04 };
+
+  // The display level of slice k, counting only frames captured by frame `upTo`.
+  function sliceLevel(k, upTo) {
+    let v = 0;
+    for (const f of (k >= 0 && L.slices[k]) || []) if (f <= upTo) v = Math.max(v, P.level[f] || 0);
+    return Math.max(0, (v - WAVE.floor) / (1 - WAVE.floor));
+  }
 
   // The invented example, shared by the recorder, the Codex message and the prompt viewer.
   const SELECTED = "func loadRows(from cache: Cache)";
@@ -1088,8 +1209,26 @@
   }
 
   function init() {
+    // Waveform: one bar element per slot that fits the strip (plus the one sliding in),
+    // and each video frame's 100 ms slice. Recording starts as the recorder rises, as the
+    // old waveform's did; frames after Stop take no sound.
     const wave = $("wave");
-    for (let i = 0; i < 64; i++) wave.appendChild(document.createElement("i"));
+    L.wave = { width: wave.clientWidth, height: wave.clientHeight, bars: [] };
+    for (let i = 0; i <= Math.ceil(L.wave.width / WAVE.pitch); i++) {
+      const bar = wave.appendChild(document.createElement("i"));
+      bar.style.width = `${WAVE.bar}px`;
+      L.wave.bars.push(bar);
+    }
+    L.recStart = M.hudIn - 0.2;
+    L.slices = [];
+    for (let f = Math.max(0, Math.ceil(L.recStart * P.fps - 1e-6)); f <= Math.round(M.stop * P.fps); f++) {
+      const k = Math.floor((f / P.fps - L.recStart) / WAVE.slice + 1e-6);
+      (L.slices[k] = L.slices[k] || []).push(f);
+    }
+
+    // Outline: its stroke width and the card's corner radius, read once.
+    $("hudRing").style.padding = `${RING.width}px`;
+    L.hudRadius = parseFloat(getComputedStyle($("hud")).borderTopLeftRadius) || 0;
 
     // Recorder parts: live words from the dictation takes, and the two references, in the
     // order they happen. Captions and this text come from the same narration.json lines.
@@ -1442,6 +1581,9 @@
     let height = L.baseHeight;
     L.parts.forEach((part) => (height += part.delta * prog(t, part.at, part.at + 0.28, easeOut)));
     $("hudTextBox").style.height = `${Math.min(height, L.capHeight).toFixed(2)}px`;
+    // The outline follows the card's height as it grows with the words.
+    const hudBox = $("hud");
+    $("hudRing").style.background = ringGradient(hudBox.offsetWidth, hudBox.offsetHeight, L.hudRadius, ringPhase(t));
     L.parts.forEach((part) => {
       part.el.style.display = t >= part.at ? "inline" : "none";
       part.el.style.opacity = prog(t, part.at, part.at + 0.18, easeOut).toFixed(3);
@@ -1465,16 +1607,27 @@
     const focusK = win(t, M.typeClick, M.seal + 0.1, 0.15, 0.2);
     $("hudEditor").style.background = `rgba(255, 255, 255, ${(0.07 * focusK).toFixed(3)})`;
 
-    // Waveform: driven by the dictation takes, a quiet shimmer otherwise, flat after stop.
-    const recording = t >= M.hudIn - 0.2 && t < M.stop;
-    const settle = 1 - prog(t, M.stop, M.stop + 0.35);
-    const lvl = level(t);
-    [...$("wave").children].forEach((bar, i) => {
-      const travel = 0.5 + 0.5 * Math.sin(i * 0.23 - t * 3.1);
-      const flicker = Math.abs(Math.sin(t * (7.3 + (i % 7) * 1.1) + i * 0.9) * Math.cos(t * 3.7 + i * 1.7));
-      const idle = recording ? 0.08 + 0.08 * flicker : 0;
-      const v = 0.1 + (idle + lvl * (0.3 + 0.7 * travel) * (0.3 + 0.7 * flicker)) * settle;
-      bar.style.transform = `scaleY(${Math.min(1, Math.max(0.1, v)).toFixed(3)})`;
+    // Waveform: a pure function of the levels measured by now, with no clock-driven motion.
+    // The newest slice sits at the right edge and the strip slides left by the share of it
+    // already captured. It freezes at Stop, where capture ends, and leaves with the card.
+    const waveNow = Math.min(t, M.stop);
+    const captured = (waveNow - L.recStart) / WAVE.slice;
+    const nowFrame = Math.round(waveNow * P.fps);
+    const current = Math.floor(captured + 1e-6);
+    const slide = Math.min(1, Math.max(0, captured - current));
+    L.wave.bars.forEach((bar, age) => {
+      const lvl = captured > 0 ? sliceLevel(current - age, nowFrame) : 0;
+      const x = L.wave.width - WAVE.bar - (age + slide) * WAVE.pitch;
+      if (lvl <= 0 || x + WAVE.bar <= 0) {
+        bar.style.display = "none";
+        return;
+      }
+      const h = WAVE.minHeight + lvl * (L.wave.height - WAVE.minHeight);
+      const fade = Math.min(1, Math.max(WAVE.minFade, (x + WAVE.bar / 2) / (WAVE.fadeSlots * WAVE.pitch)));
+      bar.style.display = "block";
+      bar.style.height = `${h.toFixed(2)}px`;
+      bar.style.opacity = ((WAVE.quiet + (WAVE.loud - WAVE.quiet) * lvl) * fade).toFixed(3);
+      bar.style.transform = `translate(${x.toFixed(2)}px, ${((L.wave.height - h) / 2).toFixed(2)}px)`;
     });
     const press = win(t, M.stop - 0.05, M.stop + 0.25, 0.05, 0.2);
     $("stopBtn").style.transform = `scale(${(1 - 0.1 * press).toFixed(3)})`;

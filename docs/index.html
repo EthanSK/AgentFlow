@@ -10,18 +10,19 @@
   <meta property="og:title" content="Agent Flow">
   <meta property="og:description" content="Speech to text for Mac that pastes your words with the text you highlight and the paths of screenshots you take.">
   <meta property="og:url" content="https://ethansk.github.io/AgentFlow/">
-  <meta property="og:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=3">
+  <meta property="og:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=4">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Agent Flow recorder with spoken words, a cyan Codex selection, a purple screenshot reference, and a mint waveform">
+  <meta property="og:image:alt" content="Agent Flow recorder with a thin rainbow outline, spoken words, a cyan Codex selection, a purple screenshot reference, and a white waveform">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=3">
+  <meta name="twitter:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=4">
+  <meta name="twitter:image:alt" content="Agent Flow recorder with a thin rainbow outline, spoken words, a cyan Codex selection, a purple screenshot reference, and a white waveform">
   <link rel="canonical" href="https://ethansk.github.io/AgentFlow/">
   <link rel="icon" href="assets/agentflow-icon.png">
   <link rel="apple-touch-icon" href="assets/agentflow-icon-512.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=recorder-no-paste">
+  <link rel="stylesheet" href="styles.css?v=rainbow-recorder">
   <script>
     // Pre-hide the demo before first paint so autoplay never flashes the finished
     // example. If script.js hasn't taken over within 2.5 s, show everything.
@@ -117,9 +118,12 @@
               The cyan wash is the selection that
               the HUD's Selected Text cue captures; its data-at reveals it just before
               that cue, and it is fully drawn without JavaScript or with reduced motion.
-              This HUD is the same stylized recorder as promo/scene.html, so it stays in
-              step with the published video rather than with the native panel. The
-              #recorder band below shows the native panel itself. — Claude Opus 5.5
+              This HUD is the same stylized recorder as promo/scene.html. Since 2026-12-03
+              both draw the native panel's thin rainbow outline and white measured waveform
+              (styles.css explains each); the rest stays stylized. Here the outline holds
+              still, as Reduce Motion holds it, so the hero's motion still ends within one
+              five-second pass. The #recorder band below shows the native panel itself.
+              — Claude Opus 5.5
             -->
             <div class="mac">
               <div class="mac-menubar" aria-hidden="true">
@@ -168,7 +172,15 @@
                   <div class="hud-bar" aria-hidden="true">
                     <span class="hud-stop"></span>
                     <span class="hud-pause"></span>
-                    <span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    <!--
+                      Exactly 31 slices, oldest first: slice k reaches the right edge about
+                      k × 100 ms into the demo, so it matches the data-at times above.
+                      Silent before the first word, between the phrases while the line is
+                      highlighted, and around the screenshot; faint while the name is typed,
+                      as the native meter draws typing small; silent again before Stop.
+                      styles.css's 155px slide (31 × 5px) depends on this count.
+                    -->
+                    <span class="wave"><i class="silent"></i><i style="--s:.46"></i><i style="--s:.82"></i><i style="--s:.58"></i><i style="--s:.9"></i><i style="--s:.52"></i><i class="silent"></i><i class="silent"></i><i class="silent"></i><i class="silent"></i><i style="--s:.5"></i><i style="--s:.78"></i><i style="--s:.42"></i><i style="--s:.92"></i><i style="--s:.6"></i><i style="--s:.84"></i><i style="--s:.3"></i><i style="--s:.74"></i><i style="--s:.66"></i><i style="--s:.88"></i><i style="--s:.48"></i><i style="--s:.16"></i><i class="silent"></i><i class="silent"></i><i class="silent"></i><i style="--s:.1"></i><i style="--s:.16"></i><i style="--s:.08"></i><i style="--s:.13"></i><i class="silent"></i><i class="silent"></i></span>
                   </div>
                 </div>
               </div>
@@ -209,23 +221,28 @@
     </section>
 
     <!--
-      The native recorder, as it looks in build 561. Authored by Claude Opus 5.5,
-      2026-11-26.
+      The native recorder. Authored by Claude Opus 5.5, 2026-11-26; pictures replaced
+      with build 586 renders on 2026-12-03 for Ethan's request that the site show the
+      current rainbow outline and white waveform.
 
       Pictures: four PNGs rendered from the production MiniRecorderView and
-      NotchRecorderView SwiftUI views by isolated native tests, with invented example
-      text (the words describe the outline itself). They are not a screen capture of
-      anyone's Mac and contain no real dictation, chat, path or user screenshot. The files
-      are copied byte for byte from the candidates' provenance.json (sha256 in the
-      2026-11-26 website report); never redraw, retouch or re-encode them. Each is a 1x
-      render with a transparent canvas. styles.css crops that canvas with .crop, so the
-      pixels stay untouched and the panel can sit on the right screen edge. Replace them
-      only with new captures of the real views, and update the crop boxes in styles.css.
+      NotchRecorderView SwiftUI views by the native appearance fixture
+      (RecorderCaptureOutlineTests.compactExpandedAndFinishingPanelAppearance, build 586
+      source 72aba040, synthetic meter, test-only settling), with invented example text
+      (the words describe the outline itself). They are not a screen capture of anyone's
+      Mac and contain no real dictation, chat, path or user screenshot; the globe and the
+      generic app icon are the fixture's, not a user's apps. The files are copied byte
+      for byte from the gallery's provenance.json (sha256 and alpha bounds there); never
+      redraw, retouch or re-encode them. Each is a 2x render with a transparent canvas;
+      width and height below stay in points. styles.css crops that canvas with .crop, so
+      the pixels stay untouched and the panel can sit on the right screen edge. Replace
+      them only with new captures of the real views, and update the crop boxes in
+      styles.css.
 
       Mini and Notch are alternatives (Settings → Interface → Recorder Style), so each
       gets its own screen and they never share one. Mini sits on the bottom edge and Notch
       hangs from the top, as the native panels do. Each layout is shown expanded and as
-      the slim bar. Copy checked against build 561 source:
+      the slim bar. Copy checked against build 561 source, and still true of build 586:
         - outline: RecorderCaptureOutline.swift (on by default; Settings → Interface →
           Recording Outline turns it off; Reduce Motion holds it still; processing runs
           anticlockwise and keeps accelerating);
@@ -246,8 +263,9 @@
       extra PNGs (recorder-mini-cancelled, recorder-notch-wont-paste) are production
       RecorderNoPasteFeedbackView renders from the build 563 source, made in isolated
       test panels; they also carry no user content and are used byte for byte (sha256 in
-      the website-red563 report). The four pictures above stay build 561 renders: the
-      red work changed no part of the panels they show. Each red bar has its own screen
+      the website-red563 report). They stay as they are: the build 586 renders above
+      replace only the active panels, and red is never repainted as rainbow. Each red
+      bar has its own screen
       beside its layout's slim bar, so no screen ever shows two recorders. Copy checked
       against source:
         - RecorderContextSweep.swift: Kind.noPaste uses RecorderContextColor.noPaste
@@ -282,13 +300,13 @@
           <div class="shot-row shot-row-mini">
             <div class="screen screen-bottom">
               <div class="crop crop-mini-expanded">
-                <img src="assets/recorder-mini-expanded.png?v=561" width="640" height="300" loading="lazy" decoding="async" alt="Mini recorder on the bottom edge of the screen, with two lines of example text above its controls and a thin rainbow outline">
+                <img src="assets/recorder-mini-expanded.png?v=586" width="640" height="300" loading="lazy" decoding="async" alt="Mini recorder on the bottom edge of the screen with a thin rainbow outline: two lines of example text above its controls, a Microphone menu and a white waveform">
               </div>
             </div>
             <div class="shot-stack">
               <div class="screen screen-bottom">
                 <div class="crop crop-mini-compact">
-                  <img src="assets/recorder-mini-compact.png?v=561" width="640" height="300" loading="lazy" decoding="async" alt="Mini recorder as a slim bar with a rainbow outline: version, Stop, X and Pause, the waveform, then the Mode icon and Chrome as the current app">
+                  <img src="assets/recorder-mini-compact.png?v=586" width="640" height="300" loading="lazy" decoding="async" alt="Mini recorder as a slim bar with a thin rainbow outline: version, Stop, X, Pause, a Microphone menu, a white waveform, then a globe and a generic app icon">
                 </div>
               </div>
               <div class="screen screen-bottom">
@@ -305,13 +323,13 @@
           <div class="shot-row">
             <div class="screen screen-top">
               <div class="crop crop-notch-expanded">
-                <img src="assets/recorder-notch-expanded.png?v=561" width="1100" height="300" loading="lazy" decoding="async" alt="Notch recorder hanging from the top of the screen, with its controls above two lines of example text and a thin rainbow outline">
+                <img src="assets/recorder-notch-expanded.png?v=586" width="1100" height="300" loading="lazy" decoding="async" alt="Notch recorder hanging from the top of the screen with a thin rainbow outline: its controls, a Microphone menu and a white waveform above two lines of example text">
               </div>
             </div>
             <div class="shot-pair">
               <div class="screen screen-top screen-short">
                 <div class="crop crop-notch-compact">
-                  <img src="assets/recorder-notch-compact.png?v=561" width="1100" height="300" loading="lazy" decoding="async" alt="Notch recorder as a slim bar at the top of the screen, with Stop, X and Pause on the left and the waveform, Mode icon and Chrome on the right">
+                  <img src="assets/recorder-notch-compact.png?v=586" width="1100" height="300" loading="lazy" decoding="async" alt="Notch recorder as a slim bar at the top of the screen with a thin rainbow outline: version, Stop, X, Pause and a Microphone menu on the left, and a white waveform, a globe and a generic app icon on the right">
                 </div>
               </div>
               <div class="screen screen-top screen-short">
@@ -334,14 +352,15 @@
       promo/scene.html now draws build 513: the recorder on the screen's bottom edge with its
       Pause control, the plain Codex opening with inline <selection>/<screenshot> markers,
       the plain "Read the full prompt before answering." footer instead of a timeline, and
-      the prompt viewer without a "Your words" copy. The MP4 and poster are redrawn by
-      render.mjs's reuse-audio mode (see promo/README.md), which keeps the published
-      soundtrack packet for packet and the captions byte for byte; their ?v= values were
-      rotated to 513-file-prompt for that redraw, and the captions' value stays. That
-      redraw is published: promo/published-video.json's source and output hashes match
-      the files here (checked 2026-11-26, Claude Opus 5.5). The video keeps the stylized
-      recorder; the #recorder band shows the native one, so the outline added since then
-      doesn't require a re-render.
+      the prompt viewer without a "Your words" copy. On 2026-12-03 its stylized recorder
+      gained the native panel's thin flowing rainbow outline and white measured waveform
+      (blank before the first word), as the hero's has, for Ethan's request that every
+      public recorder show them. The MP4 and poster are redrawn by render.mjs's
+      reuse-audio mode (see promo/README.md), which keeps the published soundtrack packet
+      for packet and the captions byte for byte. Their ?v= values were rotated to
+      rainbow-recorder for that redraw and must ship only with its MP4, poster and
+      promo/published-video.json receipt; the captions' value stays. Before publishing,
+      check that the receipt's source and output hashes match the files here.
       Ethan asked for no visible title, subtitle or transcript here (2026-09-27): the video
       sits in the page like a normal embedded promo. The section keeps id="video" for the
       top navigation and takes its accessible name from aria-label. The captions track
@@ -352,11 +371,11 @@
       <div class="wrap">
         <figure class="promo-video">
           <video controls playsinline preload="metadata" width="1920" height="1080"
-            poster="assets/agentflow-promo-poster.jpg?v=513-file-prompt"
+            poster="assets/agentflow-promo-poster.jpg?v=rainbow-recorder"
             aria-label="Agent Flow in use: dictating, highlighting a function, taking a screenshot and typing a name in the recorder, then sending one short message to Codex and opening its full prompt">
-            <source src="assets/agentflow-promo.mp4?v=513-file-prompt" type="video/mp4">
+            <source src="assets/agentflow-promo.mp4?v=rainbow-recorder" type="video/mp4">
             <track kind="captions" src="assets/agentflow-promo.vtt?v=963678fc" srclang="en" label="English">
-            <a href="assets/agentflow-promo.mp4?v=513-file-prompt">Agent Flow video (MP4)</a>
+            <a href="assets/agentflow-promo.mp4?v=rainbow-recorder">Agent Flow video (MP4)</a>
           </video>
         </figure>
       </div>
@@ -486,6 +505,6 @@ cd AgentFlow
     </div>
   </footer>
 
-  <script src="script.js?v=latest-release-download"></script>
+  <script src="script.js?v=rainbow-recorder"></script>
 </body>
 </html>

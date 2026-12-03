@@ -48,6 +48,10 @@
       root.classList.remove("is-recording", "is-stopped");
       root.classList.add("is-playing");
       document.documentElement.classList.remove("demo-armed");
+      // Apply the empty state before play() adds .is-recording again. Without this
+      // flush, Replay during a pass would leave the waveform's CSS slide mid-way
+      // while the words restart. — Claude Opus 5.5
+      void root.offsetWidth;
     };
 
     var play = function () {

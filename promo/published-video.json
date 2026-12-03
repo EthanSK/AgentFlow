@@ -18,13 +18,13 @@
   },
   "picture": {
     "sources": {
-      "scene.html": "4b05e862872a56a05a2ff895e807cca519c18be329e7b9ff319648bfe01d2d01",
+      "scene.html": "bf204bc07782e5bbc0b5afd78a771e926d5ec4454c6460fca9d346ce7dc0abb1",
       "timeline.mjs": "97a342fb64e34dd9e03ee9039f8fe9b6926d0e4ba0798afee12bdccbf912e620",
       "render.mjs": "a9fb0c79a305e24455ae04b24d25ff1c9c0111f5e28e8e125fc0a91cd3c57143",
       "music.mjs": "968a9cb21a1b75f12c6a2c6cec7c5497171218134517bc568031b5daf66f023f",
       "narration.json": "f75f06ce2b7ac73fc0294944ef38c9a91936a3a5a902a93a13014393787a67bf"
     },
-    "deviceScale": 1
+    "deviceScale": 2
   },
   "audio": {
     "streamSha256": "734aff5cccc17a8623f17dfc8390855dd9c5f91b1199181cd83e7463d3dcf4b4",
@@ -33,7 +33,7 @@
     "channels": 2,
     "reusedFrom": {
       "file": "docs/assets/agentflow-promo.mp4",
-      "sha256": "35eaacae9025080ddd480a79f363e52befbbe9b82253f6499d2f5a4b9a51d1c6"
+      "sha256": "4657697dd4a9d8dff40c26853e0d1b91835cdebbed87b92d266774eb929054d8"
     },
     "voiceTakes": "not used: the published soundtrack (voice, music and interface sounds) is copied unchanged"
   },
@@ -106,7 +106,7 @@
   "output": {
     "video": {
       "file": "docs/assets/agentflow-promo.mp4",
-      "sha256": "4657697dd4a9d8dff40c26853e0d1b91835cdebbed87b92d266774eb929054d8"
+      "sha256": "2007558afb7dad7f5ce08c025fe84c8a4332d2253dd70483c355d75b81931b90"
     },
     "captions": {
       "file": "docs/assets/agentflow-promo.vtt",
@@ -114,8 +114,8 @@
     },
     "poster": {
       "file": "docs/assets/agentflow-promo-poster.jpg",
-      "sha256": "a63ec06b7810aed35aefb5e23929b0125b45dc3aaf1c978490f84294afa9f28c"
+      "sha256": "1bc0d81877ecef729565609ff17477da3f136b8b8433289174719b9057276764"
     },
-    "chrome": "157.0.8103.51"
+    "chrome": "158.0.8127.107"
   }
 }
