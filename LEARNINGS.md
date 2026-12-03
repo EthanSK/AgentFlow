@@ -1,5 +1,11 @@
 # Learnings
 
+## 2026-12-03 — A control click keeps ownership when the chat body retains focus
+
+The Codex helper could reject a button or link in its usual body-click path, then let its fallback focus the composer because the Conversation retained keyboard focus. The fallback could also match identically named panes in different windows. Reproduce both with a focused Conversation in the fixture. A focused composer alone misses these cases.
+
+Commit 0d7b4e14 restricts fallback to a coarse window container at the click point in the same process and window. All 222 helper tests passed. The running helper loaded the change after Agent Flow reported idle. The cause of the reported first sidebar click remains unverified.
+
 ## 2026-12-03 — Mouse-owned activation cancels remembered Codex focus
 
 The Codex focus helper remains separate from Primary delivery. Its app-return
