@@ -33,6 +33,11 @@ handling and the existing recorder-to-Bridge routes. Fixture results do not
 establish audibility on an installed Codex Voice call. The Developer ID build
 ran on both paired Macs with matching code signatures, and read-only readiness
 replies reported both bindings and Accessibility ready in both directions.
+Two ordinary M4 Max recordings on 5 December produced matching acquisition
+and release receipts on both Macs (14:10–14:12 UK time). The M1 observed its
+microphone and speaker muted and restored on both recordings. Ethan confirmed
+the live test worked with the existing Voice call kept open. The reverse
+direction was checked for readiness without starting a competing Voice call.
 
 ## 2026-12-03 — A control click keeps ownership when the chat body retains focus
 
