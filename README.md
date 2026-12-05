@@ -133,11 +133,13 @@ The optional Agent Flow Bridge pauses a playing YouTube video when dictation sta
 
 For the separate, advanced Codex speech integration, the optional [OBS spoken-reply companion](companions/obs-replies/README.md) reads the next15 seconds from an existing OBS microphone recording after a spoken reminder ends. It needs explicit setup, a current-model adapter and verified recording tracks; it is not enabled by the app download or `--all`. Question replies stay with the waiting agent, while completed-message replies use Agent Bridge's existing guarded chat delivery.
 
-## Voice mute across paired Macs (optional)
+## Voice mute across paired Macs
 
-[Paired Voice mute](PAIRED_VOICE_MUTE.md) lets a microphone recording on one Mac also mute ChatGPT Voice on explicitly configured Macs through an existing Agent Bridge pairing. Both Macs need Agent Flow build 491 or later; each recipient uses its own validated microphone shortcut and Accessibility grant. Typing-only sessions leave Voice alone. This is separate from the Chrome video bridge and the OBS companion, and adds no login helper. Read the setup and limitations before enabling it: remote mute follows the network round trip, and an unreadable, already-muted Voice control retains the existing toggle risk.
+[Paired Voice mute](PAIRED_VOICE_MUTE.md) lets an Agent Flow recording mute the microphone and speaker in a Codex Voice call on a paired Mac. With Agent Flow build 589 or later on both Macs, discovery is automatic. The Voice Mac needs the two Codex mute shortcuts and Accessibility access.
 
-[Paired Vocabulary sync](PAIRED_VOCABULARY.md) shares Vocabulary terms between compatible Macs over existing Agent Bridge pairings. The checkbox is in Agent Flow Settings and is on by default.
+## Vocabulary across paired Macs
+
+[Paired Vocabulary sync](PAIRED_VOCABULARY.md) shares Vocabulary terms between compatible Macs over existing Agent Bridge pairings. In build 590 or later, the checkbox is in Agent Flow Settings and is on by default.
 
 ## Build from source
 
