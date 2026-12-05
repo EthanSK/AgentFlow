@@ -6,8 +6,8 @@ import os
 /// Recipient side of paired Voice suppression: an owner-only UNIX stream socket that the paired
 /// source reaches through its Agent Bridge SSH login plus the system `nc`.
 ///
-/// It lives inside the recipient's running Agent Flow so the only input ever posted is the same
-/// PID-targeted ChatGPT microphone command, sent with this Mac's own validated binding for it,
+/// It lives inside the recipient's running Agent Flow, which uses this Mac's configured
+/// PID-targeted ChatGPT microphone and speaker commands under its existing rules,
 /// under the Accessibility permission Agent Flow already holds. No helper binary, shell
 /// interpreter or new permission owner exists on this side.
 ///
@@ -104,6 +104,7 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
     static func systemReadiness() -> String {
         readiness(
             shortcut: SystemChatGPTVoiceMuteTransport.deviceShortcutResolution(),
+            speakerShortcut: SystemChatGPTVoiceMuteTransport.speakerShortcutResolution(),
             accessibilityTrusted: AXIsProcessTrusted()
         )
     }
@@ -112,11 +113,17 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
     /// a recipient keeps whatever validated shortcut its user already has for this command.
     static func readiness(
         shortcut: ChatGPTVoiceShortcutResolution,
+        speakerShortcut: ChatGPTVoiceShortcutResolution,
         accessibilityTrusted: Bool
     ) -> String {
         switch shortcut {
         case .missing: return "shortcutMissing"
         case .unsupported: return "shortcutUnsupported"
+        case .resolved: break
+        }
+        switch speakerShortcut {
+        case .missing: return "speakerShortcutMissing"
+        case .unsupported: return "speakerShortcutUnsupported"
         case .resolved: return accessibilityTrusted ? "ready" : "accessibilityMissing"
         }
     }

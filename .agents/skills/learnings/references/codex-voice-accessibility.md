@@ -39,6 +39,15 @@ undo it. Reads cannot attribute an unseen external change, so this is not atomic
 ownership. A Stop that never becomes readable within 5 s can leave Voice muted.
 The start sound no longer waits for the first mute attempt.
 
+### Paired-Mac recording holds
+
+From build 588, paired Agent Flow requests use the same bounded mic and speaker
+checks on the recipient. Preserve separate channel ownership and wait for the
+last local or paired hold before restoring. A new capture must invalidate the
+older Stop's final-dispatch permit before waiting on the transition queue.
+Renewal extends the existing hold without a Voice read. See [paired setup and
+acceptance](../../../../PAIRED_VOICE_MUTE.md) for readiness and log receipts.
+
 ### Recording-control progress (build 574)
 
 `ChatGPTVoiceControlProgressPresenter` displays the actual local Start/owned Stop

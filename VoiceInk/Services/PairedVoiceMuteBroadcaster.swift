@@ -226,7 +226,8 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
         let session = String(request.session.prefix(8))
         switch delivery {
         case .responded(let response):
-            logger.notice("Paired Voice mute \(operation, privacy: .public) seq=\(sequence, privacy: .public) session=\(session, privacy: .public) recipient=\(recipient, privacy: .private) status=\(response.status.rawValue, privacy: .public) detail=\(response.detail ?? "none", privacy: .public)")
+            let speaker = response.speakerConfirmed.map { $0 ? "confirmed" : "unconfirmed" } ?? "notReported"
+            logger.notice("Paired Voice mute \(operation, privacy: .public) seq=\(sequence, privacy: .public) session=\(session, privacy: .public) recipient=\(recipient, privacy: .private) status=\(response.status.rawValue, privacy: .public) mic=\(response.detail ?? "none", privacy: .public) speaker=\(speaker, privacy: .public)")
         case .notPaired:
             logger.error("Paired Voice mute \(operation, privacy: .public) seq=\(sequence, privacy: .public) session=\(session, privacy: .public) recipient=\(recipient, privacy: .private) is not a usable Agent Bridge pairing; nothing was sent")
         case .unreachable:
@@ -371,9 +372,10 @@ struct AgentBridgePairedVoiceMuteTransport: PairedVoiceMuteTransport {
     static let maximumOutputBytes = 8 * 1024
 
     /// `$HOME` is expanded by the recipient's own login shell for the paired account, which is
-    /// the same home its Agent Flow binds under. `-w` bounds an idle socket on that side too.
+    /// the same home its Agent Flow binds under. Allow its existing five-second Voice
+    /// resolution deadline to return the result before `nc` closes an idle socket.
     static let remoteCommand =
-        "exec /usr/bin/nc -U -w 4 \"$HOME/\(PairedVoiceMuteReceiver.relativeSocketPath)\""
+        "exec /usr/bin/nc -U -w 7 \"$HOME/\(PairedVoiceMuteReceiver.relativeSocketPath)\""
 
     private let configURL: URL
 

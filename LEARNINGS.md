@@ -9,6 +9,30 @@ truth. Build 22 restores the exact 18-point bridge-and-surfer template from
 `b1c2bf07`; the app icon and Chrome artwork keep the same bytes. The separate
 Agent Bridge menu app owns the plain span from `7de80ecf`.
 
+## 2026-12-05 — Paired recording holds share microphone and speaker ownership
+
+Build 491's recording-time Agent Bridge route and H Chat's duplicate-call
+resolution are separate. The former held the recipient microphone; it never
+ended a Voice call. Build 588 extends the existing receiver to both channels
+using the local bounded state checks. The source retains its background SSH
+delivery and one lease per capture interval. The optional speaker confirmation
+in a reply keeps older peers compatible.
+
+The old recipient path only owned the microphone. Reusing the local speaker
+toggle without changing ownership would allow a local Stop to restore under
+another Mac's recording. Both channels now wait for the last owner. A newly
+admitted hold invalidates the previous restore's dispatch permit before it can
+pass an off-actor state check. An overlapping paired hold performs no fresh
+mute, and a renewal performs no Voice read. Unknown state grants no dispatch.
+
+Validation on the Mini used two disjoint canonical Xcode selections: 73 tests
+in 6 suites and 54 in 8 suites. They cover both channels and their reported
+states, pre-muted and unreadable speakers, manual unmute, local/paired overlap,
+expiry, an inverse held at the dispatch boundary, backward-compatible wire
+handling and the existing recorder-to-Bridge routes. Fixture results do not
+establish audibility on an installed Codex Voice call. The Developer ID build
+ran on both paired Macs with matching code signatures, and read-only readiness
+replies reported both bindings and Accessibility ready in both directions.
 
 ## 2026-12-03 — A control click keeps ownership when the chat body retains focus
 

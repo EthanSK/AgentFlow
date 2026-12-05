@@ -1,4 +1,4 @@
-// Owns only the local Voice speaker change made by a real Agent Flow microphone capture.
+// Owns this Mac's Voice speaker change made for local or paired Agent Flow capture.
 import Foundation
 import SQLite3
 import os
@@ -195,7 +195,7 @@ actor ChatGPTVoiceCaptureSpeaker {
         _ = await transport.speakerObservation(for: call)
     }
 
-    func decideResolution(muted target: Bool, call: ChatGPTVoiceCall,
+    func decideResolution(muted target: Bool, call: ChatGPTVoiceCall, preservingOwnedState: Bool = false,
                           uptime: @Sendable () -> TimeInterval) async
         -> (decision: ChatGPTVoiceResolutionDecision, observation: ChatGPTVoiceSpeakerObservation?) {
         guard automaticControlEnabled else { return (.satisfied, nil) }
@@ -204,6 +204,11 @@ actor ChatGPTVoiceCaptureSpeaker {
         if !target, ownedCall != call { return (.satisfied, nil) }
         let observed = await transport.speakerObservation(for: call)
         let read = observed?.call == call ? observed?.isMuted : nil
+        if target, preservingOwnedState, ownedCall == call {
+            // Another capture joining a local hold cannot overwrite a manual
+            // unmute of the already-owned speaker. Its final Stop still rechecks.
+            return (.satisfied, read == nil ? nil : observed)
+        }
         let decision = resolutionSettle.decide(read: read, target: target, call: call, now: uptime())
         // A readable unmuted speaker at Stop wins: our restore landed or Ethan/H Chat
         // already unmuted it. A pre-muted Start stays unowned and untouched.

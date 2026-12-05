@@ -210,17 +210,22 @@ struct PairedVoiceMuteResponse: Equatable, Sendable {
 
     let status: Status
     let detail: String?
+    /// Start/Stop target observed on the recipient, when the speaker path could
+    /// report an outcome. Absent on older receivers and releases with no speaker ownership.
+    let speakerConfirmed: Bool?
 
-    init(status: Status, detail: String? = nil) {
+    init(status: Status, detail: String? = nil, speakerConfirmed: Bool? = nil) {
         self.status = status
         self.detail = detail
+        self.speakerConfirmed = speakerConfirmed
     }
 
     func encodedLine() -> Data {
         var data = (try? JSONEncoder().encode(Wire(
             v: PairedVoiceMuteRequest.protocolVersion,
             status: status.rawValue,
-            detail: detail
+            detail: detail,
+            speakerConfirmed: speakerConfirmed
         ))) ?? Data()
         data.append(0x0A)
         return data
@@ -235,7 +240,8 @@ struct PairedVoiceMuteResponse: Equatable, Sendable {
                   let wire = try? JSONDecoder().decode(Wire.self, from: Data(line)),
                   wire.v == PairedVoiceMuteRequest.protocolVersion,
                   let status = Status(rawValue: wire.status) else { continue }
-            return PairedVoiceMuteResponse(status: status, detail: wire.detail)
+            return PairedVoiceMuteResponse(status: status, detail: wire.detail,
+                                           speakerConfirmed: wire.speakerConfirmed)
         }
         return nil
     }
@@ -244,6 +250,7 @@ struct PairedVoiceMuteResponse: Equatable, Sendable {
         let v: Int
         let status: String
         let detail: String?
+        let speakerConfirmed: Bool?
     }
 }
 
