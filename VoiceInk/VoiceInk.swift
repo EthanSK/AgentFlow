@@ -58,21 +58,28 @@ struct VoiceInkApp: App {
 
         let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "Initialization")
         // Keep existing model order stable; append new models after synced entities.
-        let schema = Schema([
+        var models: [any PersistentModel.Type] = [
             Transcription.self,
             VocabularyWord.self,
             WordReplacement.self,
             SessionMetric.self
-        ])
+        ]
+        #if LOCAL_BUILD
+        models.append(VocabularySyncLedger.self)
+        #endif
+        let schema = Schema(models)
         let resolvedContainer: ModelContainer
+        let persistentStorageReady: Bool
 
         // Attempt 1: Try persistent storage
         do {
             resolvedContainer = try Self.createPersistentContainer(schema: schema, logger: logger)
+            persistentStorageReady = true
         } catch let persistentError {
             // Attempt 2: Try in-memory storage
             do {
                 resolvedContainer = try Self.createInMemoryContainer(schema: schema, logger: logger)
+                persistentStorageReady = false
                 logger.warning("Using in-memory storage as fallback. Data will not persist between sessions.")
 
                 DispatchQueue.main.async {
@@ -188,6 +195,9 @@ struct VoiceInkApp: App {
         _prewarmService = StateObject(wrappedValue: prewarmService)
 
         appDelegate.menuBarManager = menuBarManager
+        #if LOCAL_BUILD
+        if persistentStorageReady { appDelegate.vocabularySyncContext = resolvedContainer.mainContext }
+        #endif
         // Cooperative quits (including Codex's signed-app replacement flow) must
         // consult the live session collection before terminating. This prevents a
         // release restart from cutting off microphone audio or queued transcription.
@@ -276,10 +286,11 @@ struct VoiceInkApp: App {
             cloudKitDatabase: .none
         )
 
-        let dictionarySchema = Schema([VocabularyWord.self, WordReplacement.self])
         #if LOCAL_BUILD
+        let dictionarySchema = Schema([VocabularyWord.self, WordReplacement.self, VocabularySyncLedger.self])
         let dictionaryCloudKit: ModelConfiguration.CloudKitDatabase = .none
         #else
+        let dictionarySchema = Schema([VocabularyWord.self, WordReplacement.self])
         // iCloud container intentionally left as the upstream id — it must match a PROVISIONED
         // CloudKit container in the Apple Developer account, and we haven't created a new one.
         // This branch only runs in signed (non-LOCAL_BUILD) builds; Ethan's `make local` path uses

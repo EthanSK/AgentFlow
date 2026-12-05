@@ -8,10 +8,15 @@ enum ViewType: String, CaseIterable, Identifiable {
     case transcribeAudio = "Transcribe Audio"
     case history = "History"
     case audio = "Audio"
-    case dictionary = "Dictionary"
+    case vocabulary = "Vocabulary"
     case settings = "Settings"
 
     var id: String { rawValue }
+
+    static func destination(named name: String) -> Self? {
+        // Older internal callers may still use Ethan's previous name, “Dictionary”.
+        name == "Dictionary" ? .vocabulary : Self(rawValue: name)
+    }
 
     static func openingDestination(requested: Self? = nil) -> Self {
         // Opening the app is usually transcript recovery, not a dashboard visit.
@@ -41,7 +46,7 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .navigateToDestination)) { notification in
             if let destination = notification.userInfo?["destination"] as? String,
-               let viewType = ViewType.allCases.first(where: { $0.rawValue == destination }) {
+               let viewType = ViewType.destination(named: destination) {
                 logger.notice("navigateToDestination received: \(destination, privacy: .public)")
                 selectedView = viewType
             }
@@ -81,8 +86,8 @@ struct ContentView: View {
             InlineHistoryView()
         case .audio:
             AudioSetupView()
-        case .dictionary:
-            DictionarySettingsView()
+        case .vocabulary:
+            VocabularyPage()
         case .modes:
             ModeView()
         case .settings:

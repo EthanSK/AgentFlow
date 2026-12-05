@@ -594,8 +594,25 @@ struct AgentBridgePairedVoiceMuteTransport: PairedVoiceMuteTransport {
     }
 
     private static func run(arguments: [String], input: Data) -> PairedVoiceMuteDelivery {
+        switch PairedSSHProcess.run(arguments: arguments, input: input, maximumOutputBytes: maximumOutputBytes) {
+        case .launchFailed: return .launchFailed
+        case .timedOut: return .timedOut
+        case let .exited(status, output, error):
+            return classify(exitStatus: status, stdout: output, stderr: String(decoding: error, as: UTF8.self))
+        }
+    }
+}
+
+enum PairedSSHProcess {
+    enum Result {
+        case exited(Int32, Data, Data)
+        case timedOut
+        case launchFailed
+    }
+
+    static func run(arguments: [String], input: Data, maximumOutputBytes: Int) -> Result {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: sshExecutable)
+        process.executableURL = URL(fileURLWithPath: AgentBridgePairedVoiceMuteTransport.sshExecutable)
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
         // A GUI app's PATH omits Homebrew, where a Tailscale `ProxyCommand` helper may live.
@@ -610,7 +627,7 @@ struct AgentBridgePairedVoiceMuteTransport: PairedVoiceMuteTransport {
         process.standardError = errorPipe
 
         let output = PairedVoiceMuteBoundedBuffer(limit: maximumOutputBytes)
-        let errorOutput = PairedVoiceMuteBoundedBuffer(limit: maximumOutputBytes)
+        let errorOutput = PairedVoiceMuteBoundedBuffer(limit: AgentBridgePairedVoiceMuteTransport.maximumOutputBytes)
         let drainGroup = DispatchGroup()
         drain(outputPipe.fileHandleForReading, into: output, group: drainGroup)
         drain(errorPipe.fileHandleForReading, into: errorOutput, group: drainGroup)
@@ -626,15 +643,21 @@ struct AgentBridgePairedVoiceMuteTransport: PairedVoiceMuteTransport {
             return .launchFailed
         }
 
-        // The request is a few hundred bytes, well under the pipe buffer, so this write cannot
-        // block on a remote side that never reads. `ssh` can already have exited, and this app
-        // does not ignore SIGPIPE: without this flag a failed connection could terminate Agent
-        // Flow mid-recording instead of returning an ordinary write error.
+        // A failed SSH can close stdin before this write. Suppress SIGPIPE and use a
+        // background writer so a vocabulary-sized payload cannot block the process deadline.
         _ = fcntl(inputPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        try? inputPipe.fileHandleForWriting.write(contentsOf: input)
-        try? inputPipe.fileHandleForWriting.close()
+        let sendInput: @Sendable () -> Void = {
+            try? inputPipe.fileHandleForWriting.write(contentsOf: input)
+            try? inputPipe.fileHandleForWriting.close()
+        }
+        if input.count <= 4_096 {
+            sendInput()
+        } else {
+            DispatchQueue.global(qos: .utility).async(execute: sendInput)
+        }
 
-        guard termination.wait(timeout: .now() + processDeadlineSeconds) == .success else {
+        let deadline = AgentBridgePairedVoiceMuteTransport.processDeadlineSeconds
+        guard termination.wait(timeout: .now() + deadline) == .success else {
             process.terminate()
             if termination.wait(timeout: .now() + 0.5) != .success, process.isRunning {
                 _ = kill(process.processIdentifier, SIGKILL)
@@ -644,13 +667,8 @@ struct AgentBridgePairedVoiceMuteTransport: PairedVoiceMuteTransport {
             return .timedOut
         }
         _ = drainGroup.wait(timeout: .now() + 1)
-        // stderr is used only to classify the failure and is then discarded: SSH diagnostics
-        // can contain the paired host, user or key path.
-        return classify(
-            exitStatus: process.terminationStatus,
-            stdout: output.data(),
-            stderr: String(data: errorOutput.data(), encoding: .utf8) ?? ""
-        )
+        // The caller may classify SSH diagnostics, but never logs their contents.
+        return .exited(process.terminationStatus, output.data(), errorOutput.data())
     }
 
     private static func drain(

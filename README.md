@@ -137,6 +137,8 @@ For the separate, advanced Codex speech integration, the optional [OBS spoken-re
 
 [Paired Voice mute](PAIRED_VOICE_MUTE.md) lets a microphone recording on one Mac also mute ChatGPT Voice on explicitly configured Macs through an existing Agent Bridge pairing. Both Macs need Agent Flow build 491 or later; each recipient uses its own validated microphone shortcut and Accessibility grant. Typing-only sessions leave Voice alone. This is separate from the Chrome video bridge and the OBS companion, and adds no login helper. Read the setup and limitations before enabling it: remote mute follows the network round trip, and an unreadable, already-muted Voice control retains the existing toggle risk.
 
+[Paired Vocabulary sync](PAIRED_VOCABULARY.md) shares Vocabulary terms between compatible Macs over existing Agent Bridge pairings. The checkbox is in Agent Flow Settings and is on by default.
+
 ## Build from source
 
 Building instead of using the [public download](#download) requires **macOS 14.4 or later**, Xcode and Git. There is no Agent Flow Homebrew cask.

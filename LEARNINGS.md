@@ -8455,3 +8455,9 @@ or new attention acceptance. Correlated request ID and age remain in bounded log
 When personal source also contains unfinished receiver work, compose only the
 reviewed delta onto the exact installed worker and preserve every other package
 file. Do not ship unrelated private source merely to update this one route.
+
+## Vocabulary sync preserves deletions across offline Macs
+
+A Vocabulary count is independent of the Word Replacements count. Builds that still open Dictionary on Word Replacements can show an empty page with a populated vocabulary. Read the live dictionary through its actual SwiftData store before reconciling data. A fresh copy matters when the user is pruning a list during the work.
+
+The standalone dictionary schema can add the Vocabulary replication model in the same store. A migration check against a private copy of an existing dictionary retained every term and applied a synthetic incoming term through the real receiver. Save the vocabulary changes and their revisions together so a replay is a no-op. Record a deletion when the word was present locally or already replicated, so a previously offline Mac cannot re-add its old copy. The compatibility probe carries no vocabulary. Require existing SSH host-key verification before sending text, even though the status-only Voice mute path historically uses Agent Bridge's permissive host-key policy.

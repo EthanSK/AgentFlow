@@ -56,22 +56,13 @@ struct AppSidebar: View {
     }
 }
 
-private extension ViewType {
-    var title: LocalizedStringKey {
-        switch self {
-        case .transcribeAudio:
-            return "Transcribe"
-        default:
-            return LocalizedStringKey(rawValue)
-        }
-    }
-
+extension ViewType {
     static let primaryItems: [ViewType] = [
         .history,
         .dashboard,
         .modes,
         .transcribeAudio,
-        .dictionary,
+        .vocabulary,
         .models,
         .audio
     ]
@@ -86,6 +77,17 @@ private extension ViewType {
         assert(Set(sidebarItems) == Set(allCases) && sidebarItems.count == allCases.count)
         #endif
     }
+}
+
+private extension ViewType {
+    var title: LocalizedStringKey {
+        switch self {
+        case .transcribeAudio:
+            return "Transcribe"
+        default:
+            return LocalizedStringKey(rawValue)
+        }
+    }
 
     var icon: String {
         switch self {
@@ -95,7 +97,7 @@ private extension ViewType {
         case .models: return "cpu"
         case .modes: return "sparkles.square.fill.on.square"
         case .audio: return "mic.fill"
-        case .dictionary: return "text.book.closed.fill"
+        case .vocabulary: return "text.book.closed.fill"
         case .settings: return "gearshape.fill"
         }
     }
@@ -110,7 +112,7 @@ private extension ViewType {
             return .init(background: AppTheme.Sidebar.models)
         case .audio:
             return .init(background: AppTheme.Sidebar.fallback)
-        case .dictionary:
+        case .vocabulary:
             return .init(background: AppTheme.Sidebar.dictionary)
         case .history:
             return .init(background: AppTheme.Sidebar.audio)

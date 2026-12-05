@@ -26,6 +26,9 @@ struct SettingsView: View {
     private var recordingOutlineEnabled = RecorderCaptureOutlinePreference.defaultValue
     @AppStorage(ChatGPTVoiceControlProgressPreference.key)
     private var voiceControlProgressEnabled = ChatGPTVoiceControlProgressPreference.defaultValue
+    #if LOCAL_BUILD
+    @AppStorage(VocabularySyncPreference.key) private var syncVocabulary = true
+    #endif
     @State private var showResetOnboardingAlert = false
     @State private var hasCancelRecordingShortcut = ShortcutStore.shortcut(for: .cancelRecorder) != nil
 
@@ -77,6 +80,20 @@ struct SettingsView: View {
                 Text("Shortcuts")
             }
 
+            #if LOCAL_BUILD
+            Section("Vocabulary") {
+                Toggle("Sync Vocabulary across Agent Bridge", isOn: $syncVocabulary)
+                    .toggleStyle(.checkbox)
+                    .onChange(of: syncVocabulary) {
+                        VocabularySyncService.shared.preferenceChanged()
+                    }
+            }
+            #endif
+
+            Section("Word Replacements") {
+                WordReplacementView()
+            }
+
             Section("New Chats") {
                 // Double Top reads this same preference once per request. The receiver and
                 // native launcher deliberately keep no second app choice that could drift.
@@ -88,6 +105,11 @@ struct SettingsView: View {
             }
 
             Section("Additional Shortcuts") {
+                LabeledContent("Quick Add to Dictionary") {
+                    ShortcutRecorder(action: .quickAddToDictionary)
+                        .controlSize(.small)
+                }
+
                 LabeledContent("Paste Last Transcription (Original)") {
                     ShortcutRecorder(action: .pasteLastTranscription) {
                         recordingShortcutManager.updateShortcutStatus()

@@ -2,6 +2,7 @@ import Cocoa
 import SwiftUI
 import UniformTypeIdentifiers
 import Combine
+import SwiftData
 
 /// A rejected quit remains a quit request. Wait for actual work-state changes,
 /// then retry ordinary termination so its fresh all-session guard runs again.
@@ -51,6 +52,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     weak var menuBarManager: MenuBarManager?
     weak var voiceInkEngine: VoiceInkEngine?
     weak var newChatRecordingService: NewChatRecordingService?
+    #if LOCAL_BUILD
+    var vocabularySyncContext: ModelContext?
+    #endif
     @MainActor private lazy var deferredTermination = DeferredTerminationCoordinator(
         isBlocked: { [weak self] in self?.terminationIsBlocked ?? true },
         retry: { NSApp.terminate(nil) }
@@ -111,6 +115,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // coordinator. Binding is unconditional and cheap; every acquire is refused unless
         // this Mac opted in, and no request can do more than the existing mute ownership.
         PairedVoiceMuteReceiver.shared.startForApplication()
+        #if LOCAL_BUILD
+        if let vocabularySyncContext, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            VocabularySyncService.shared.start(context: vocabularySyncContext)
+        }
+        #endif
         // Metadata-only binding; PlaybackController remains lazy until its normal
         // recording/settings owner needs it. No player read or launch at startup.
         RecordingSpotifyMusicContextBridge.shared.startForApplication()
