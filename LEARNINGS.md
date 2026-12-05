@@ -19,6 +19,12 @@ The tests cover absent and legacy settings, explicit opt-outs, pairing alias and
 endpoint spelling, unreachable and old receivers, a readiness result after Stop,
 and matching receiver identity and readiness at the private socket.
 
+After the signed update, read-only automatic discovery found exactly one ready
+receiver from each MacBook, and the same probe excluded the reachable build 588
+receiver before the update. Both explicit device configurations were preserved.
+An ordinary M4 Max recording after the update produced matching acquire, renew,
+and release receipts. The M1 Max verified both Voice channels muted and restored.
+
 ## 2026-12-05 — Separate Agent Bridge and Agent Flow Bridge artwork
 
 The installed Agent Flow Bridge 0.3.4 app icon and Chrome extension artwork
