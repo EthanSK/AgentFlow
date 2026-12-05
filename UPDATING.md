@@ -184,6 +184,14 @@ Relaunch with `open -g`, never `open -j` or `open -gj`: hiding the application a
 hides its recorder panels. Verify the exact launched process is not hidden;
 background launch and global application hiding are different states.
 
+### Spoken notice when an Agent Flow update is waiting
+
+For an authorized, ready local update, check the exact running process and build with Agent Flow's own readiness and cooperative quit mechanisms. A missing or unknown reply, active capture or unfinished typing, transcription or delivery keeps the candidate staged. The capture-only speech probe cannot establish all-session readiness. Retain the five-second notice and recheck immediately before replacement.
+
+If the user has authorized one spoken update-waiting notice, send it once for this pending update, together with the normal native notification. Say that the update is ready and ask the user to wrap up so it can be installed. In the written notice, state the confirmed work still running. Prepare the reply and announcement before requesting the existing [one-shot speech grant](scripts/allow-next-announcement.swift). Require Agent Flow's acknowledgement immediately before handing off through the normal shared queue. Preserve the Codex Voice gate.
+
+The grant admits the next announcement. If something else is queued or playing, the intended next speaker is uncertain, or the grant expires, is revoked or cannot be verified, keep the native notice and report speech as unconfirmed. Do not repeatedly re-arm the grant, bypass the speaker, send recording shortcuts, simulate user input or change the microphone. Wait for the verified process-exit event and revalidate the candidate. Never stop or cancel the recording or force-quit the app to make an update proceed.
+
 ### Rebuild older versions from Git
 
 For local first installs and guarded replacements, follow Development Workflow’s
