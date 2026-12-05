@@ -1,5 +1,15 @@
 # Learnings
 
+## 2026-12-05 — Separate Agent Bridge and Agent Flow Bridge artwork
+
+The installed Agent Flow Bridge 0.3.4 app icon and Chrome extension artwork
+already showed the Bay Day bridge and surfer. Only its menu template was the
+plain Golden Gate span. Use the public companion's artwork as the source of
+truth. Build 22 restores the exact 18-point bridge-and-surfer template from
+`b1c2bf07`; the app icon and Chrome artwork keep the same bytes. The separate
+Agent Bridge menu app owns the plain span from `7de80ecf`.
+
+
 ## 2026-12-03 — A control click keeps ownership when the chat body retains focus
 
 The Codex helper could reject a button or link in its usual body-click path, then let its fallback focus the composer because the Conversation retained keyboard focus. The fallback could also match identically named panes in different windows. Reproduce both with a focused Conversation in the fixture. A focused composer alone misses these cases.
