@@ -141,6 +141,12 @@ The recorder bar renders `v<MARKETING_VERSION>` on its first row and
 have a unique build number. Do not reuse a build number after changing native source, and do not call
 source-only work released or installed.
 
+Ethan's MacBooks can stay in ordinary use during an authorized Agent Flow update.
+If Agent Flow is recording, let the recording finish and resume the install
+automatically. The cooperative guard also protects pending transcription and delivery.
+Existing authorization continues when the app reports that it can restart.
+User-corrected — 2026-12-05.
+
 Before every update that quits or replaces the running AgentFlow app, warn Ethan and give him a real
 five-second recovery window:
 
