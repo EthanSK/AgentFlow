@@ -34,8 +34,13 @@ protocol PairedVoiceMuteTransport: Sendable {
     ) async -> PairedVoiceMuteDelivery
 }
 
+struct ReadyPairedVoicePeer: Sendable {
+    let name: String
+    let receiverID: String
+}
+
 /// Source side of paired Voice suppression: turns this Mac's capture leases into ordered
-/// acquire/renew/release requests for the explicitly configured recipients.
+/// acquire/renew/release requests for explicit or automatically discovered recipients.
 ///
 /// Every request is sent independently in the background and ordered on the recipient by its
 /// sequence number, so a slow or asleep recipient never holds up another recipient, local
@@ -48,21 +53,30 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
         recipients: { PairedVoiceMuteSettings.recipients() },
         transport: AgentBridgePairedVoiceMuteTransport(),
         renewalTimer: TaskPairedVoiceMuteLeaseTimer(),
-        activity: .shared
+        activity: .shared,
+        discover: { found in await AgentBridgePairedVoiceMuteTransport().discoverReadyPeers(found) }
     )
 
     /// Minted per app launch. A restarted source gets a fresh sequence space, and its previous
     /// instance's leases simply expire on the recipients instead of being misordered.
     let sourceID: String
 
+    private struct Recipient: Sendable {
+        let name: String
+        var receiverID: String? = nil
+    }
+
     private struct ActiveSession {
         let localLeaseID: UInt64
         let session: String
-        let recipients: [String]
+        let automatic: Bool
+        var recipients: [Recipient]
+        var discovery: Task<Void, Never>?
         var renewal: PairedVoiceMuteScheduledTimer?
     }
 
-    private let recipientsProvider: @Sendable () -> [String]
+    private let recipientsProvider: @Sendable () -> [String]?
+    private let discover: @Sendable (@Sendable (ReadyPairedVoicePeer) -> Void) async -> Void
     private let transport: any PairedVoiceMuteTransport
     private let renewalTimer: any PairedVoiceMuteLeaseTimer
     private let leaseSeconds: Int
@@ -77,14 +91,16 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
 
     init(
         sourceID: String = UUID().uuidString.lowercased(),
-        recipients: @escaping @Sendable () -> [String],
+        recipients: @escaping @Sendable () -> [String]?,
         transport: any PairedVoiceMuteTransport,
         renewalTimer: any PairedVoiceMuteLeaseTimer,
         leaseSeconds: Int = PairedVoiceMuteRequest.defaultLeaseSeconds,
-        activity: PairedVoiceMuteActivity? = nil
+        activity: PairedVoiceMuteActivity? = nil,
+        discover: @escaping @Sendable (@Sendable (ReadyPairedVoicePeer) -> Void) async -> Void = { _ in }
     ) {
         self.sourceID = sourceID.lowercased()
         self.recipientsProvider = recipients
+        self.discover = discover
         self.transport = transport
         self.renewalTimer = renewalTimer
         self.activity = activity
@@ -97,37 +113,44 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
     func captureBegan(localLeaseID: UInt64) {
         // Read once per capture and keep for this session, so changing the list mid-recording
         // still releases exactly the Macs that were asked to mute.
-        let recipients = recipientsProvider()
+        let selection = recipientsProvider()
         let session = UUID().uuidString.lowercased()
         var outgoing: [(recipient: String, request: PairedVoiceMuteRequest)] = []
 
         lock.lock()
+        // Carry an already discovered peer into a rapid automatic successor. The
+        // new acquire revalidates that receiver, so no restore/mute gap is inserted.
+        let carried = active.flatMap { $0.automatic ? $0.recipients : nil } ?? []
+        let recipients = selection?.map { Recipient(name: $0) } ?? carried
         if let previous = active {
             // The local coordinator lets a newer capture supersede one that was never released.
             // A recipient still on the list has that older session replaced by the new acquire;
             // one removed from the list is released now rather than waiting for expiry.
             previous.renewal?.cancel()
+            previous.discovery?.cancel()
             for recipient in previous.recipients
-            where !recipients.contains(where: { $0.caseInsensitiveCompare(recipient) == .orderedSame }) {
+            where !recipients.contains(where: { $0.name.caseInsensitiveCompare(recipient.name) == .orderedSame }) {
                 outgoing.append((
-                    recipient: recipient,
-                    request: nextRequestLocked(.release, session: previous.session)
+                    recipient: recipient.name,
+                    request: nextRequestLocked(.release, session: previous.session, receiverID: recipient.receiverID)
                 ))
             }
             active = nil
         }
-        if !recipients.isEmpty {
+        if selection == nil || !recipients.isEmpty {
             for recipient in recipients {
                 outgoing.append((
-                    recipient: recipient,
-                    request: nextRequestLocked(.acquire, session: session)
+                    recipient: recipient.name,
+                    request: nextRequestLocked(.acquire, session: session, receiverID: recipient.receiverID)
                 ))
             }
             active = ActiveSession(
                 localLeaseID: localLeaseID,
                 session: session,
+                automatic: selection == nil,
                 recipients: recipients,
-                renewal: scheduleRenewal(session: session)
+                discovery: selection == nil ? startDiscovery(session: session) : nil,
+                renewal: recipients.isEmpty ? nil : scheduleRenewal(session: session)
             )
         }
         lock.unlock()
@@ -140,12 +163,13 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
         lock.lock()
         if let current = active, current.localLeaseID == localLeaseID {
             current.renewal?.cancel()
+            current.discovery?.cancel()
             // Send release even when the acquire's outcome was unknown: a recipient that never
             // got the acquire answers `unknownSession`, which is harmless.
             for recipient in current.recipients {
                 outgoing.append((
-                    recipient: recipient,
-                    request: nextRequestLocked(.release, session: current.session)
+                    recipient: recipient.name,
+                    request: nextRequestLocked(.release, session: current.session, receiverID: recipient.receiverID)
                 ))
             }
             active = nil
@@ -160,8 +184,8 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
         if var current = active, current.session == session {
             for recipient in current.recipients {
                 outgoing.append((
-                    recipient: recipient,
-                    request: nextRequestLocked(.renew, session: session)
+                    recipient: recipient.name,
+                    request: nextRequestLocked(.renew, session: session, receiverID: recipient.receiverID)
                 ))
             }
             current.renewal = scheduleRenewal(session: session)
@@ -171,11 +195,48 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
         dispatch(outgoing)
     }
 
+    private func startDiscovery(session: String) -> Task<Void, Never> {
+        let discover = discover
+        return Task.detached(priority: .userInitiated) { [weak self] in
+            guard !Task.isCancelled else { return }
+            await discover { [weak self] peer in self?.joinDiscoveredPeer(peer, session: session) }
+        }
+    }
+
+    private func joinDiscoveredPeer(_ peer: ReadyPairedVoicePeer, session: String) {
+        let receiverID = peer.receiverID.lowercased()
+        guard receiverID != sourceID else { return }
+        lock.lock()
+        // A probe is read-only. If recording ended before it answered, there is
+        // nothing to release and no acquire is ever sent to this peer.
+        guard var current = active, current.session == session,
+              !current.recipients.contains(where: { $0.receiverID == receiverID }) else {
+            lock.unlock()
+            return
+        }
+        if let index = current.recipients.firstIndex(where: { $0.name.caseInsensitiveCompare(peer.name) == .orderedSame }) {
+            // The same pairing now answers from a restarted receiver. Its old
+            // instance no longer has a hold, and cannot accept a delayed acquire.
+            current.recipients.remove(at: index)
+        }
+        guard current.recipients.count < PairedVoiceMuteSettings.maximumRecipients else {
+            lock.unlock()
+            return
+        }
+        current.recipients.append(Recipient(name: peer.name, receiverID: receiverID))
+        if current.renewal == nil { current.renewal = scheduleRenewal(session: session) }
+        active = current
+        let request = nextRequestLocked(.acquire, session: session, receiverID: receiverID)
+        lock.unlock()
+        dispatch([(recipient: peer.name, request: request)])
+    }
+
     /// Caller holds `lock`. Assigning the sequence here, in intent order, is what lets the
     /// recipient discard a late release or a late acquire regardless of SSH arrival order.
     private func nextRequestLocked(
         _ operation: PairedVoiceMuteRequest.Operation,
-        session: String
+        session: String,
+        receiverID: String?
     ) -> PairedVoiceMuteRequest {
         sequence &+= 1
         return PairedVoiceMuteRequest(
@@ -183,7 +244,8 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
             source: sourceID,
             sequence: sequence,
             session: session,
-            leaseSeconds: leaseSeconds
+            leaseSeconds: leaseSeconds,
+            receiverID: receiverID
         )
     }
 
@@ -243,7 +305,7 @@ final class PairedVoiceMuteBroadcaster: PairedVoiceMuteFanOut, @unchecked Sendab
 }
 
 /// One Agent Bridge pairing resolved to the endpoint Agent Bridge itself would use.
-struct AgentBridgePeerEndpoint: Equatable, Sendable {
+struct AgentBridgePeerEndpoint: Hashable, Sendable {
     let user: String
     let host: String
     let port: Int
@@ -265,16 +327,49 @@ enum AgentBridgePeerDirectory {
 
     static let maximumConfigBytes = 256 * 1024
 
+    private static func readConfig(_ configURL: URL) -> String? {
+        guard let data = try? Data(contentsOf: configURL, options: .mappedIfSafe),
+              data.count <= maximumConfigBytes else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func automaticCandidates(configURL: URL = defaultConfigURL) -> [String] {
+        guard let text = readConfig(configURL) else { return [] }
+        let localNameURL = configURL.deletingLastPathComponent().appendingPathComponent("machine-name")
+        let pinnedName = try? String(contentsOf: localNameURL, encoding: .utf8)
+        let localName = ProcessInfo.processInfo.environment["AGENT_BRIDGE_MACHINE_NAME"]
+            ?? pinnedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            ?? Host.current().localizedName
+        return automaticCandidates(configText: text, localName: localName,
+                                   homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path)
+    }
+
+    static func automaticCandidates(configText: String, localName: String?, homeDirectory: String) -> [String] {
+        let (names, sections) = pairings(in: configText)
+        var seen: Set<AgentBridgePeerEndpoint> = []
+        var candidates: [String] = []
+        for name in names {
+            let key = name.lowercased()
+            guard key != localName?.lowercased(), !PairedVoiceMuteSettings.reservedLocalAliases.contains(key),
+                  let fields = sections[key], let peer = endpoint(values: fields, homeDirectory: homeDirectory)
+            else { continue }
+            let host = peer.host.lowercased()
+            let aliasKey = AgentBridgePeerEndpoint(user: peer.user, host: host, port: peer.port,
+                                                   identityFile: peer.identityFile)
+            guard host != "localhost", host != "::1", !host.hasPrefix("127."),
+                  seen.insert(aliasKey).inserted else { continue }
+            candidates.append(name)
+            if candidates.count == PairedVoiceMuteSettings.maximumRecipients { break }
+        }
+        return candidates
+    }
+
     static func endpoint(
         named name: String,
         configURL: URL = defaultConfigURL,
         homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
     ) -> AgentBridgePeerEndpoint? {
-        guard let data = try? Data(contentsOf: configURL),
-              data.count <= maximumConfigBytes,
-              let text = String(data: data, encoding: .utf8) else {
-            return nil
-        }
+        guard let text = readConfig(configURL) else { return nil }
         return endpoint(named: name, configText: text, homeDirectory: homeDirectory)
     }
 
@@ -284,23 +379,37 @@ enum AgentBridgePeerDirectory {
         homeDirectory: String
     ) -> AgentBridgePeerEndpoint? {
         guard PairedVoiceMuteSettings.isValidMachineName(name) else { return nil }
-        let wanted = name.lowercased()
-        var values: [String: String] = [:]
-        var inSection = false
+        guard let values = pairings(in: configText).sections[name.lowercased()] else { return nil }
+        return endpoint(values: values, homeDirectory: homeDirectory)
+    }
+
+    private static func pairings(in configText: String) -> (names: [String], sections: [String: [String: String]]) {
+        var names: [String] = []
+        var sections: [String: [String: String]] = [:]
+        var currentSection: String?
         // `isNewline`, not a "\n" separator: Swift treats CRLF as one Character, so a "\n" split
         // would leave a CRLF file as a single line and hide every pairing in it.
         for rawLine in configText.split(omittingEmptySubsequences: false, whereSeparator: { $0.isNewline }) {
             let line = String(rawLine)
             if line.hasPrefix("["), line.hasSuffix("]"), line.count > 2 {
-                inSection = line.dropFirst().dropLast().lowercased() == wanted
+                let name = String(line.dropFirst().dropLast())
+                let key = name.lowercased()
+                currentSection = PairedVoiceMuteSettings.isValidMachineName(name) ? key : nil
+                if currentSection != nil, sections[key] == nil {
+                    names.append(name)
+                    sections[key] = [:]
+                }
                 continue
             }
-            guard inSection, let separator = line.firstIndex(of: "=") else { continue }
+            guard let section = currentSection, let separator = line.firstIndex(of: "=") else { continue }
             let key = String(line[..<separator])
             let value = String(line[line.index(after: separator)...])
-            if values[key] == nil { values[key] = value }
+            if sections[section]?[key] == nil { sections[section]?[key] = value }
         }
+        return (names, sections)
+    }
 
+    private static func endpoint(values: [String: String], homeDirectory: String) -> AgentBridgePeerEndpoint? {
         let internetHost = values["internet_host"].flatMap { $0.isEmpty ? nil : $0 }
         let hostValue: String?
         let portValue: String?
@@ -387,9 +496,38 @@ struct AgentBridgePairedVoiceMuteTransport: PairedVoiceMuteTransport {
         _ request: PairedVoiceMuteRequest,
         to recipient: String
     ) async -> PairedVoiceMuteDelivery {
+        await exchange(request.encodedLine(), with: recipient,
+                       priority: request.operation == .acquire ? .userInitiated : .utility)
+    }
+
+    func discoverReadyPeers(_ found: @Sendable (ReadyPairedVoicePeer) -> Void) async {
+        // Probe in parallel and deliver each result as it comes back. A sleeping
+        // peer cannot hold up a ready Mac or any part of local capture.
+        let candidates = AgentBridgePeerDirectory.automaticCandidates(configURL: configURL)
+        await withTaskGroup(of: ReadyPairedVoicePeer?.self) { group in
+            for candidate in candidates {
+                _ = group.addTaskUnlessCancelled {
+                    let delivery = await exchange(PairedVoiceMuteMessage.statusLine(), with: candidate,
+                                                  priority: .userInitiated)
+                    return Self.readyPeer(named: candidate, from: delivery)
+                }
+            }
+            for await peer in group {
+                if let peer, !Task.isCancelled { found(peer) }
+            }
+        }
+    }
+
+    static func readyPeer(named name: String, from delivery: PairedVoiceMuteDelivery) -> ReadyPairedVoicePeer? {
+        guard case .responded(let response) = delivery, response.status == .ready, response.detail == "ready",
+              let id = response.receiverID, UUID(uuidString: id) != nil else { return nil }
+        return ReadyPairedVoicePeer(name: name, receiverID: id.lowercased())
+    }
+
+    private func exchange(_ input: Data, with recipient: String, priority: DispatchQoS.QoSClass) async -> PairedVoiceMuteDelivery {
         let configURL = self.configURL
         return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: request.operation == .acquire ? .userInitiated : .utility).async {
+            DispatchQueue.global(qos: priority).async {
                 guard let endpoint = AgentBridgePeerDirectory.endpoint(
                     named: recipient,
                     configURL: configURL
@@ -399,7 +537,7 @@ struct AgentBridgePairedVoiceMuteTransport: PairedVoiceMuteTransport {
                 }
                 continuation.resume(returning: Self.run(
                     arguments: Self.sshArguments(for: endpoint),
-                    input: request.encodedLine()
+                    input: input
                 ))
             }
         }

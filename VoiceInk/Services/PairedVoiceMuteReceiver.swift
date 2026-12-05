@@ -46,6 +46,7 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
 
     static let shared = PairedVoiceMuteReceiver(
         path: defaultSocketPath,
+        receiverID: PairedVoiceMuteBroadcaster.shared.sourceID,
         isEnabled: { PairedVoiceMuteSettings.receiverEnabled() },
         readiness: { PairedVoiceMuteReceiver.systemReadiness() },
         handler: { request in
@@ -59,6 +60,7 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
     }
 
     private let path: String
+    private let receiverID: String?
     private let isEnabled: @Sendable () -> Bool
     private let readiness: @Sendable () -> String
     private let handler: @Sendable (PairedVoiceMuteRequest) async -> PairedVoiceMuteResponse
@@ -80,11 +82,13 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
 
     init(
         path: String,
+        receiverID: String? = nil,
         isEnabled: @escaping @Sendable () -> Bool,
         readiness: @escaping @Sendable () -> String,
         handler: @escaping @Sendable (PairedVoiceMuteRequest) async -> PairedVoiceMuteResponse
     ) {
         self.path = path
+        self.receiverID = receiverID?.lowercased()
         self.isEnabled = isEnabled
         self.readiness = readiness
         self.handler = handler
@@ -93,7 +97,7 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
 
     deinit { stop() }
 
-    /// Acquire and renew need the opt-in. Release never does: refusing it would only keep a
+    /// Acquire and renew need an enabled receiver. Release never does: refusing it would only keep a
     /// paired lease (and possibly the mute) alive until expiry after the user turned this off.
     static func admits(_ request: PairedVoiceMuteRequest, receiverEnabled: Bool) -> Bool {
         receiverEnabled || request.operation == .release
@@ -264,7 +268,7 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
         switch message {
         case .status:
             let response = isEnabled()
-                ? PairedVoiceMuteResponse(status: .ready, detail: readiness())
+                ? PairedVoiceMuteResponse(status: .ready, detail: readiness(), receiverID: receiverID)
                 : PairedVoiceMuteResponse(status: .disabled)
             finish(client, response: response)
             return
@@ -274,6 +278,18 @@ final class PairedVoiceMuteReceiver: @unchecked Sendable {
         guard Self.admits(request, receiverEnabled: isEnabled()) else {
             finish(client, response: PairedVoiceMuteResponse(status: .disabled))
             return
+        }
+        if let expectedReceiver = request.receiverID {
+            guard expectedReceiver == receiverID, request.source != receiverID else {
+                finish(client, response: .init(status: .rejected, detail: "receiverChanged"))
+                return
+            }
+            // Readiness may have changed since discovery. Only acquire needs a
+            // fresh binding and Accessibility check; release must remain possible.
+            if request.operation == .acquire, readiness() != "ready" {
+                finish(client, response: .init(status: .rejected, detail: "receiverNotReady"))
+                return
+            }
         }
         let handler = self.handler
         Task.detached(priority: .userInitiated) { [self] in

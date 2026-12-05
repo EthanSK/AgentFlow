@@ -803,7 +803,7 @@ success on disposable Electron does not establish support in the live Codex host
 Self-improved — 2026-11-14: the installed request returned an unsupported attribute
 and actual capture still missed restoration.
 
-For explicitly configured paired-Mac Voice mute, read [PAIRED_VOICE_MUTE.md](../../../PAIRED_VOICE_MUTE.md)
+For paired-Mac Voice mute and automatic discovery, read [PAIRED_VOICE_MUTE.md](../../../PAIRED_VOICE_MUTE.md)
 before changing the transport, receiver, ownership or setup. Ethan requested generic configured-device
 support, not an M1-only command. Preserve the source's accepted local shortcut and each recipient's
 validated existing binding, hardware-only capture hooks, nonblocking fan-out and last-owner restoration.

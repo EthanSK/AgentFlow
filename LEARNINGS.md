@@ -1,5 +1,24 @@
 # Learnings
 
+## 2026-12-05 — Paired Voice mute defaults to ready Agent Bridge peers
+
+Build 589 distinguishes absent configuration from stored overrides. An absent
+recipient list uses the existing Agent Bridge pairing directory. A stored list or
+legacy string keeps its scope, an empty list stops outgoing requests, and a stored
+receiver false still disables incoming leases. The default receiver requires a
+usable pairing. No preference migration writes or Agent Bridge settings are needed.
+
+Automatic discovery reads a bounded readiness response over the established paired
+transport. A per-launch receiver ID deduplicates aliases and binds automatic leases
+to the instance that reported readiness. Earlier receivers cannot apply the new
+automatic request format. Explicit routes still use the established format. A
+late readiness result has no acquire authority once its source capture ends.
+
+The Mini passed 133 tests across 14 focused suites on the final native source.
+The tests cover absent and legacy settings, explicit opt-outs, pairing alias and
+endpoint spelling, unreachable and old receivers, a readiness result after Stop,
+and matching receiver identity and readiness at the private socket.
+
 ## 2026-12-05 — Separate Agent Bridge and Agent Flow Bridge artwork
 
 The installed Agent Flow Bridge 0.3.4 app icon and Chrome extension artwork

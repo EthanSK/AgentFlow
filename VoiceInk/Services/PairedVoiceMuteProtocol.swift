@@ -1,6 +1,6 @@
 import Foundation
 
-// Paired-Mac Voice microphone suppression.
+// Paired-Mac Voice microphone and speaker suppression.
 //
 // When Agent Flow opens its microphone on one Mac (the *source*), the same ChatGPT Voice
 // microphone suppression can be requested on explicitly configured paired Macs (the
@@ -14,25 +14,23 @@ import Foundation
 //
 // Long-form setup, limits and verification live in PAIRED_VOICE_MUTE.md.
 
-/// Explicit per-machine configuration. Both values default to off/empty so an unconfigured
-/// Agent Flow never contacts another Mac and never accepts a request from one.
+/// Per-machine overrides for automatic participation in the existing Agent Bridge pairing.
 enum PairedVoiceMuteSettings {
-    /// Agent Bridge machine names (sections in `~/.agent-bridge/config`) that should mute
-    /// their ChatGPT Voice microphone while this Mac captures speech. Explicit recipients
-    /// only: Agent Flow never broadcasts to every pairing, because a pairing can be another
-    /// OS, an alias of a Mac already listed, or a machine the user did not mean to control.
+    /// An absent list discovers ready paired Macs. A stored list keeps its exact scope,
+    /// including an empty list that explicitly disables outbound requests.
     static let recipientsKey = "VIPPPairedVoiceMuteRecipients"
-    /// Opt-in for this Mac to accept requests from paired Macs. Release is always accepted
-    /// so a source can end a lease after the user turns this off; acquire and renew are not.
+    /// A stored value overrides the paired default. Release still works when disabled.
     static let receiverEnabledKey = "VIPPPairedVoiceMuteReceiverEnabled"
     static let maximumRecipients = 8
     /// Mirrors Agent Bridge's reserved same-machine aliases. SSH loopback is pointless and
     /// Agent Bridge itself rejects `run` against them.
     static let reservedLocalAliases: Set<String> = ["local", "self", "localhost"]
 
-    static func recipients(defaults: UserDefaults = .standard) -> [String] {
+    static func recipients(defaults: UserDefaults = .standard) -> [String]? {
         let raw: [String]
         switch defaults.object(forKey: recipientsKey) {
+        case nil:
+            return nil
         case let names as [String]:
             raw = names
         case let text as String:
@@ -45,8 +43,10 @@ enum PairedVoiceMuteSettings {
         return normalizedRecipients(raw)
     }
 
-    static func receiverEnabled(defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: receiverEnabledKey)
+    static func receiverEnabled(defaults: UserDefaults = .standard,
+                                hasPairings: () -> Bool = { !AgentBridgePeerDirectory.automaticCandidates().isEmpty }) -> Bool {
+        guard defaults.object(forKey: receiverEnabledKey) != nil else { return hasPairings() }
+        return defaults.bool(forKey: receiverEnabledKey)
     }
 
     /// Case-insensitive de-duplication matches Agent Bridge's case-insensitive section lookup.
@@ -92,6 +92,8 @@ struct PairedVoiceMuteRequest: Equatable, Sendable {
     }
 
     static let protocolVersion = 1
+    /// An older receiver must refuse automatic leases before they can reach its controls.
+    static let automaticProtocolVersion = 2
     static let maximumEncodedBytes = 512
     /// A vanished source (sleep, network loss, crash) must not hold a recipient's Voice muted
     /// forever. The source renews every third of this while capture is live.
@@ -103,18 +105,22 @@ struct PairedVoiceMuteRequest: Equatable, Sendable {
     let sequence: UInt64
     let session: String
     let leaseSeconds: Int
+    /// Binds an automatically discovered lease to the exact app instance that answered readiness.
+    let receiverID: String?
 
     init(
         operation: Operation,
         source: String,
         sequence: UInt64,
         session: String,
-        leaseSeconds: Int = PairedVoiceMuteRequest.defaultLeaseSeconds
+        leaseSeconds: Int = PairedVoiceMuteRequest.defaultLeaseSeconds,
+        receiverID: String? = nil
     ) {
         self.operation = operation
         self.source = source.lowercased()
         self.sequence = sequence
         self.session = session.lowercased()
+        self.receiverID = receiverID?.lowercased()
         self.leaseSeconds = min(
             max(leaseSeconds, Self.leaseSecondsRange.lowerBound),
             Self.leaseSecondsRange.upperBound
@@ -127,12 +133,13 @@ struct PairedVoiceMuteRequest: Equatable, Sendable {
 
     func encodedLine() -> Data {
         let wire = PairedVoiceMuteWireRequest(
-            v: Self.protocolVersion,
+            v: receiverID == nil ? Self.protocolVersion : Self.automaticProtocolVersion,
             op: operation.rawValue,
             source: source,
             seq: sequence,
             session: session,
-            lease: leaseSeconds
+            lease: leaseSeconds,
+            receiverID: receiverID
         )
         var data = (try? JSONEncoder().encode(wire)) ?? Data()
         data.append(0x0A)
@@ -148,11 +155,17 @@ enum PairedVoiceMuteMessage: Equatable, Sendable {
 
     static func decode(line: Data) -> PairedVoiceMuteMessage? {
         guard !line.isEmpty, line.count <= PairedVoiceMuteRequest.maximumEncodedBytes,
-              let wire = try? JSONDecoder().decode(PairedVoiceMuteWireRequest.self, from: line),
-              wire.v == PairedVoiceMuteRequest.protocolVersion else {
+              let wire = try? JSONDecoder().decode(PairedVoiceMuteWireRequest.self, from: line) else {
             return nil
         }
-        if wire.op == "status" { return .status }
+        switch (wire.v, wire.receiverID) {
+        case (PairedVoiceMuteRequest.protocolVersion, nil):
+            if wire.op == "status" { return .status }
+        case (PairedVoiceMuteRequest.automaticProtocolVersion, .some(let id)) where UUID(uuidString: id) != nil:
+            break
+        default:
+            return nil
+        }
         guard let operation = PairedVoiceMuteRequest.Operation(rawValue: wire.op),
               let source = wire.source, UUID(uuidString: source) != nil,
               let session = wire.session, UUID(uuidString: session) != nil,
@@ -164,7 +177,8 @@ enum PairedVoiceMuteMessage: Equatable, Sendable {
             source: source,
             sequence: sequence,
             session: session,
-            leaseSeconds: wire.lease ?? PairedVoiceMuteRequest.defaultLeaseSeconds
+            leaseSeconds: wire.lease ?? PairedVoiceMuteRequest.defaultLeaseSeconds,
+            receiverID: wire.receiverID
         ))
     }
 
@@ -175,7 +189,8 @@ enum PairedVoiceMuteMessage: Equatable, Sendable {
             source: nil,
             seq: nil,
             session: nil,
-            lease: nil
+            lease: nil,
+            receiverID: nil
         ))) ?? Data()
         data.append(0x0A)
         return data
@@ -189,6 +204,7 @@ private struct PairedVoiceMuteWireRequest: Codable {
     let seq: UInt64?
     let session: String?
     let lease: Int?
+    let receiverID: String?
 }
 
 /// The recipient's answer. `detail` is restricted to fixed vocabulary (outcome enum raw
@@ -213,11 +229,14 @@ struct PairedVoiceMuteResponse: Equatable, Sendable {
     /// Start/Stop target observed on the recipient, when the speaker path could
     /// report an outcome. Absent on older receivers and releases with no speaker ownership.
     let speakerConfirmed: Bool?
+    /// A per-launch identifier advertised only by a receiver supporting automatic leases.
+    let receiverID: String?
 
-    init(status: Status, detail: String? = nil, speakerConfirmed: Bool? = nil) {
+    init(status: Status, detail: String? = nil, speakerConfirmed: Bool? = nil, receiverID: String? = nil) {
         self.status = status
         self.detail = detail
         self.speakerConfirmed = speakerConfirmed
+        self.receiverID = receiverID
     }
 
     func encodedLine() -> Data {
@@ -225,7 +244,8 @@ struct PairedVoiceMuteResponse: Equatable, Sendable {
             v: PairedVoiceMuteRequest.protocolVersion,
             status: status.rawValue,
             detail: detail,
-            speakerConfirmed: speakerConfirmed
+            speakerConfirmed: speakerConfirmed,
+            receiverID: receiverID
         ))) ?? Data()
         data.append(0x0A)
         return data
@@ -241,7 +261,8 @@ struct PairedVoiceMuteResponse: Equatable, Sendable {
                   wire.v == PairedVoiceMuteRequest.protocolVersion,
                   let status = Status(rawValue: wire.status) else { continue }
             return PairedVoiceMuteResponse(status: status, detail: wire.detail,
-                                           speakerConfirmed: wire.speakerConfirmed)
+                                           speakerConfirmed: wire.speakerConfirmed,
+                                           receiverID: wire.receiverID)
         }
         return nil
     }
@@ -251,6 +272,7 @@ struct PairedVoiceMuteResponse: Equatable, Sendable {
         let status: String
         let detail: String?
         let speakerConfirmed: Bool?
+        let receiverID: String?
     }
 }
 

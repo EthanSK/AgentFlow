@@ -438,6 +438,18 @@ struct PairedVoiceMuteLedgerTests {
 }
 
 struct PairedVoiceMuteWireTests {
+    @Test func automaticRequestsBindToAReceiverWhileLegacyRequestsRemainVersionOne() throws {
+        let automatic = PairedVoiceMuteRequest(operation: .acquire, source: sourceA, sequence: 1,
+            session: session1, receiverID: sourceB.uppercased())
+        let legacy = request(.acquire, sourceA, 1, session1)
+        let wire = try #require(JSONSerialization.jsonObject(with: automatic.encodedLine()) as? [String: Any])
+        let oldWire = try #require(JSONSerialization.jsonObject(with: legacy.encodedLine()) as? [String: Any])
+        #expect(wire["v"] as? Int == 2)
+        #expect(oldWire["v"] as? Int == 1)
+        #expect(PairedVoiceMuteMessage.decode(line: automatic.encodedLine()) == .lease(automatic))
+        #expect(automatic.receiverID == sourceB)
+    }
+
     @Test func requestRoundTripsLowercasesIdentifiersAndClampsTheLease() {
         let long = PairedVoiceMuteRequest(
             operation: .acquire,
@@ -499,9 +511,15 @@ struct PairedVoiceMuteConfigurationTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        // Off by default in both directions.
-        #expect(PairedVoiceMuteSettings.recipients(defaults: defaults).isEmpty)
-        #expect(!PairedVoiceMuteSettings.receiverEnabled(defaults: defaults))
+        #expect(PairedVoiceMuteSettings.recipients(defaults: defaults) == nil)
+        #expect(!PairedVoiceMuteSettings.receiverEnabled(defaults: defaults, hasPairings: { false }))
+        #expect(PairedVoiceMuteSettings.receiverEnabled(defaults: defaults, hasPairings: { true }))
+        defaults.set(false, forKey: PairedVoiceMuteSettings.receiverEnabledKey)
+        #expect(!PairedVoiceMuteSettings.receiverEnabled(defaults: defaults, hasPairings: { true }))
+        defaults.set(true, forKey: PairedVoiceMuteSettings.receiverEnabledKey)
+        #expect(PairedVoiceMuteSettings.receiverEnabled(defaults: defaults, hasPairings: { false }))
+        defaults.set([String](), forKey: PairedVoiceMuteSettings.recipientsKey)
+        #expect(PairedVoiceMuteSettings.recipients(defaults: defaults) == [])
 
         defaults.set(
             ["Studio-Mac", "studio-mac", "LOCAL", "self", "-oProxyCommand=x", "has space", "Travel.Mac", ""],
@@ -513,8 +531,49 @@ struct PairedVoiceMuteConfigurationTests {
         #expect(PairedVoiceMuteSettings.recipients(defaults: defaults) == ["Studio-Mac", "Travel-Mac"])
 
         defaults.set((0..<12).map { "Mac-\($0)" }, forKey: PairedVoiceMuteSettings.recipientsKey)
-        #expect(PairedVoiceMuteSettings.recipients(defaults: defaults).count
+        #expect(PairedVoiceMuteSettings.recipients(defaults: defaults)?.count
             == PairedVoiceMuteSettings.maximumRecipients)
+    }
+
+    @Test func automaticCandidatesExcludeSelfAndDuplicateEndpoints() {
+        let config = """
+        [Current-Mac]
+        host=192.0.2.12
+        user=example
+        [LAN-Loopback]
+        host=127.0.0.1
+        user=example
+        [Studio]
+        host=OTHER.Example.test
+        user=example
+        [Studio-Alias]
+        host=other.example.test
+        user=example
+        [Broken]
+        host=192.0.2.13
+        [Travel]
+        host=192.0.2.14
+        user=example
+        """
+        #expect(AgentBridgePeerDirectory.automaticCandidates(configText: config, localName: "current-mac",
+            homeDirectory: "/Users/example") == ["Studio", "Travel"])
+        #expect(AgentBridgePeerDirectory.endpoint(named: "Studio", configText: config,
+            homeDirectory: "/Users/example")?.host == "OTHER.Example.test")
+    }
+
+    @Test func onlyACompatibleReadyReceiverIsEligible() {
+        let ineligible: [PairedVoiceMuteDelivery] = [
+            .unreachable, .timedOut, .noResponse(exitStatus: 127), .notPaired,
+            .responded(.init(status: .disabled, receiverID: sourceB)),
+            .responded(.init(status: .ready, detail: "accessibilityMissing", receiverID: sourceB)),
+            .responded(.init(status: .ready, detail: "ready")),
+            .responded(.init(status: .ready, detail: "ready", receiverID: "invalid"))
+        ]
+        for delivery in ineligible {
+            #expect(AgentBridgePairedVoiceMuteTransport.readyPeer(named: "Studio", from: delivery) == nil)
+        }
+        let ready = PairedVoiceMuteDelivery.responded(.init(status: .ready, detail: "ready", receiverID: sourceB))
+        #expect(AgentBridgePairedVoiceMuteTransport.readyPeer(named: "Studio", from: ready)?.receiverID == sourceB)
     }
 
     @Test func agentBridgePairingsResolveExactlyAsAgentBridgeSelectsEndpoints() {
@@ -647,16 +706,62 @@ struct PairedVoiceMuteConfigurationTests {
 }
 
 struct PairedVoiceMuteBroadcasterTests {
-    @Test func anUnconfiguredMacNeverContactsAnotherMac() async throws {
+    @Test func anExplicitEmptyListSuppressesDiscovery() async throws {
         let transport = RecordingPairedTransport()
         let timer = ManualPairedTimer()
         let broadcaster = PairedVoiceMuteBroadcaster(
-            sourceID: sourceA, recipients: { [] }, transport: transport, renewalTimer: timer
+            sourceID: sourceA, recipients: { [] }, transport: transport, renewalTimer: timer,
+            discover: { _ in Issue.record("Explicitly disabled discovery ran") }
         )
         broadcaster.captureBegan(localLeaseID: 1)
         broadcaster.captureEnded(localLeaseID: 1)
         try await Task.sleep(for: .milliseconds(40))
         #expect(transport.count == 0)
+        #expect(timer.scheduledCount == 0)
+    }
+
+    @Test func automaticDiscoveryHoldsOnlyOneAliasAndNeverTargetsItsOwnReceiver() async throws {
+        let transport = RecordingPairedTransport()
+        let timer = ManualPairedTimer()
+        let discoveryFinished = LockedBox(false)
+        let broadcaster = PairedVoiceMuteBroadcaster(sourceID: sourceA, recipients: { nil }, transport: transport,
+            renewalTimer: timer, discover: { found in
+                found(.init(name: "LoopbackAlias", receiverID: sourceA))
+                found(.init(name: "Studio", receiverID: sourceB))
+                found(.init(name: "StudioAlternatePath", receiverID: sourceB.uppercased()))
+                discoveryFinished.set(true)
+            })
+
+        broadcaster.captureBegan(localLeaseID: 1)
+        try await waitUntil { discoveryFinished.get() && transport.count >= 1 }
+        await timer.fireLive()
+        try await waitUntil { transport.count >= 2 }
+        broadcaster.captureEnded(localLeaseID: 1)
+        try await waitUntil { transport.count >= 3 }
+        #expect(transport.deliveries.map(\.recipient) == ["Studio", "Studio", "Studio"])
+        #expect(transport.deliveries.map(\.request.operation) == [.acquire, .renew, .release])
+        #expect(transport.deliveries.allSatisfy { $0.request.receiverID == sourceB })
+    }
+
+    @Test func aStatusReplyAfterCaptureEndedCannotAcquireAHold() async throws {
+        let transport = RecordingPairedTransport()
+        let timer = ManualPairedTimer()
+        let gate = LockedBox<CheckedContinuation<Void, Never>?>(nil)
+        let discoveryFinished = LockedBox(false)
+        let broadcaster = PairedVoiceMuteBroadcaster(sourceID: sourceA, recipients: { nil }, transport: transport,
+            renewalTimer: timer, discover: { found in
+                await withCheckedContinuation { gate.set($0) }
+                found(.init(name: "Studio", receiverID: sourceB))
+                discoveryFinished.set(true)
+            })
+        broadcaster.captureBegan(localLeaseID: 1)
+        try await waitUntil { gate.get() != nil }
+        let continuation = try #require(gate.get())
+        broadcaster.captureEnded(localLeaseID: 1)
+        continuation.resume()
+        try await waitUntil { discoveryFinished.get() }
+        #expect(discoveryFinished.get())
+        #expect(transport.deliveries.isEmpty)
         #expect(timer.scheduledCount == 0)
     }
 
@@ -1244,6 +1349,43 @@ struct PairedVoiceMuteShortcutTests {
 }
 
 struct PairedVoiceMuteReceiverTests {
+    @Test func automaticSocketLeasesRequireTheProbedInstanceAndFreshReadiness() throws {
+        let directory = "/private/tmp/vipp-pvm-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let path = directory + "/v.sock"
+        let ready = LockedBox("ready")
+        let enabled = LockedBox(true)
+        let handled = LockedBox<[PairedVoiceMuteRequest.Operation]>([])
+        let receiver = PairedVoiceMuteReceiver(path: path, receiverID: sourceB,
+            isEnabled: { enabled.get() }, readiness: { ready.get() }, handler: { lease in
+                handled.mutate { $0.append(lease.operation) }
+                return .init(status: lease.operation == .release ? .released : .acquired)
+            })
+        try receiver.start()
+        defer { receiver.stop() }
+
+        let reply = try exchange(path, PairedVoiceMuteMessage.statusLine())
+        #expect(reply?.receiverID == sourceB)
+        #expect(handled.get().isEmpty)
+        func acquire(target: String, source: String = sourceA) -> Data {
+            PairedVoiceMuteRequest(operation: .acquire, source: source, sequence: 1,
+                session: session1, receiverID: target).encodedLine()
+        }
+        #expect(try exchange(path, acquire(target: sessionB))?.detail == "receiverChanged")
+        #expect(try exchange(path, acquire(target: sourceB, source: sourceB))?.detail == "receiverChanged")
+        ready.set("accessibilityMissing")
+        #expect(try exchange(path, acquire(target: sourceB))?.detail == "receiverNotReady")
+        #expect(handled.get().isEmpty)
+
+        ready.set("ready")
+        #expect(try exchange(path, acquire(target: sourceB))?.status == .acquired)
+        enabled.set(false)
+        let release = PairedVoiceMuteRequest(operation: .release, source: sourceA, sequence: 2,
+            session: session1, receiverID: sourceB)
+        #expect(try exchange(path, release.encodedLine())?.status == .released)
+        #expect(handled.get() == [.acquire, .release])
+    }
+
     @Test func optInGatesAcquireAndRenewButNeverRelease() {
         let acquire = request(.acquire, sourceA, 1, session1)
         let renew = request(.renew, sourceA, 2, session1)

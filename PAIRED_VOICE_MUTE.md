@@ -7,38 +7,38 @@ sessions never acquire one.
 
 ## Setup
 
-1. Install a current Agent Flow on both Macs, and keep it running on the recipient.
-   Build 588 is the first receiver that handles both channels. Older receivers handle
-   only the microphone.
-2. Check the existing Agent Bridge pairing from the recording Mac to the Voice Mac.
-   Use `agent-bridge status <recipient-name>`.
-3. On the recipient, keep its existing bindings for
+1. Install Agent Flow build 589 or later and keep Agent Flow running on both Macs.
+2. Make sure they are paired in Agent Bridge. Check from the recording Mac with
+   `agent-bridge status <recipient-name>`.
+3. The Voice Mac needs its existing bindings for
    `realtimeVoice.toggleMicrophoneMute` and `realtimeVoice.toggleOutputMute` in
    `~/.codex/keybindings.json`. Agent Flow must have Accessibility permission.
-4. Opt in on the recipient:
 
-   ```sh
-   defaults write com.ethansk.VoiceInkPlusPlus VIPPPairedVoiceMuteReceiverEnabled -bool true
-   ```
+The default works in either direction when both Macs are paired with each other.
+At recording start Agent Flow checks up to eight distinct endpoints from its
+Agent Bridge pairing list in the background. It acquires a hold only from a
+reachable, ready receiver that supports automatic discovery. Aliases for the same
+running receiver share one hold. Other platforms, older receivers, disabled or
+unreachable peers receive no automatic mute requests.
 
-5. On the recording Mac, list the exact Agent Bridge recipient names:
-
-   ```sh
-   defaults write com.ethansk.VoiceInkPlusPlus VIPPPairedVoiceMuteRecipients -array "<recipient-name>"
-   ```
-
-Repeat these steps in the other direction if both Macs should be able to record
-and suppress the other's call. Only explicitly listed recipients are contacted.
 The microphone binding for a paired request uses the recipient's configured key.
 Local recordings keep their existing microphone binding rule. Both paths use the
 configured speaker binding. For either command, use a supported function key or
 a modified letter or digit. The binding must be unambiguous and usable on the
 current keyboard layout.
 
-To stop outgoing requests, delete `VIPPPairedVoiceMuteRecipients` in the same
-defaults domain. To refuse incoming acquisition and renewal, set
-`VIPPPairedVoiceMuteReceiverEnabled` to false. A disabled receiver still accepts
-a release for an existing hold.
+### Existing settings and overrides
+
+The defaults domain is `com.ethansk.VoiceInkPlusPlus`. An existing
+`VIPPPairedVoiceMuteRecipients` array or legacy string keeps its explicit scope.
+Set it to an empty array to stop outgoing requests. Delete the key to return to
+automatic discovery. Explicit recipients keep working with earlier versions of
+the mute protocol. Build 588 was the first to mute both Voice channels.
+
+A paired Mac accepts requests by default. Set `VIPPPairedVoiceMuteReceiverEnabled`
+to false to refuse acquisition and renewal. An explicit true also remains valid
+for an existing one-way pairing. A disabled receiver still accepts a release for
+an existing hold.
 
 ### Readiness probe
 
@@ -52,11 +52,12 @@ printf '{"v":1,"op":"status"}\n' | agent-bridge run <recipient-name> \
 
 | Reply | Meaning |
 |---|---|
-| `ready` with detail `ready` | The receiver is opted in, has Accessibility permission and accepts the binding configuration. |
+| `ready` with detail `ready` and `receiverID` | The receiver can participate in automatic mute and has both bindings and Accessibility permission. |
+| `ready` with detail `ready` and no `receiverID` | A legacy receiver replied. Automatic discovery skips it. |
 | `ready` with detail `shortcutMissing` or `shortcutUnsupported` | The microphone binding is missing or unsupported. |
 | `ready` with detail `speakerShortcutMissing` or `speakerShortcutUnsupported` | The speaker binding is missing or unsupported. |
 | `ready` with detail `accessibilityMissing` | Agent Flow lacks Accessibility permission. |
-| `disabled` | The receiver has not opted in. |
+| `disabled` | The receiver is explicitly disabled or has no Agent Bridge pairing. |
 | No JSON reply | Agent Flow may be stopped, unreachable or too old to provide the receiver. |
 
 Confirm the recipient build separately. An older receiver can return `ready` when
