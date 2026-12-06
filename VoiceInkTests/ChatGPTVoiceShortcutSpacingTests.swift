@@ -747,6 +747,9 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         await h.transport.holdNextMicPostReturn()
         await h.coordinator.releaseCapture(first)
         try #require(await eventually { await h.transport.isMicPostHeld() })
+        // The restore effects have already been queued. Only those commands
+        // are slow in this scenario, so the next mute tests readback ordering.
+        await h.transport.setCommandBehavior()
         let second = await h.coordinator.prepareForCapture()
         await h.transport.releaseMicPost()
         await h.coordinator.waitForPendingTransitionsForTesting()
