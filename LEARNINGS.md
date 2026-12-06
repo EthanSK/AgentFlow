@@ -1,5 +1,26 @@
 # Learnings
 
+## 2026-12-06 — Posting Enter did not submit the current Codex draft
+
+Installed build 590 logged a Primary paste and one HID Enter. Codex logged the
+matching user message 13.6 seconds later, and Ethan confirmed he pressed Enter
+manually. Transport dispatch did not establish acceptance. The incident did not
+record which control owned system focus at the automated key boundary.
+
+For a supported, already-foreground Codex composer, build 593 proves the local
+chat, window, editor and complete draft before using the same composer's native
+Send or Queue control once. The renderer handles both through its submit action.
+An appended matching Codex user message is separate evidence of acceptance.
+Missing evidence, a changed draft or a replaced composer never triggers another
+action. This exception preserves the usual system-focused Primary paste, paste-only
+and both saved Next routes.
+
+The exact Mini gate ran 137 named tests and built the universal candidate. The
+test runner needs the trailing parentheses in individual Swift Testing selectors.
+A build with 126 passing tests was rejected when the requested functions were
+absent. Build 593 is signed and staged. Live Claude Code Desktop acceptance and
+activation on the primary Mac remain pending.
+
 ## 2026-12-06 — An inconclusive Codex Voice call lookup can recover during recording Start
 
 A Voice call can still be active with no running Core Audio input. The fresh
