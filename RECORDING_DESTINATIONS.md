@@ -2,6 +2,14 @@
 
 ## Current timing — one Send after the existing paste allowance
 
+On 2026-12-06 Ethan asked Agent Flow to press Codex's own Send control after he
+had to submit a Primary paste by hand. In a plain-Enter Mode, a supported,
+already foreground Codex chat can auto-send the exact current pasted draft with
+one native Send or Queue action in that composer. It leaves the draft in place if
+its chat, focus, draft or control identity cannot be verified. A matching new user message in that chat
+confirms acceptance. Paste-only and the two saved Next routes retain their
+own rules.
+
 On 2026-11-28 Ethan requested Enter another 100 ms later after occasional missed
 submissions. The normal Primary allowance is now 500 ms. Paste-only still skips
 the wait; cancellation, FIFO tail suppression and the single generic key remain.

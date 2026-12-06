@@ -13,6 +13,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
     // Tests replace only the final OS transport. The production status/configuration
     // gate and failure routing still execute; a fake delivery object misses those.
     private let recoveryPasteOverride: ((Request, Actions) async -> Void)?
+    private var queuedCodexDraft: (composer: FocusLockService.CurrentCodexComposer, text: String)?
 
     init(recoveryPasteOverride: ((Request, Actions) async -> Void)? = nil) {
         self.recoveryPasteOverride = recoveryPasteOverride
@@ -319,7 +320,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         let responseError: String?
         let isAssistantFollowUp: Bool
         let pasteTarget: RecordingPasteTarget
-        // Consulted only by `deliverPrimaryToCurrentSystemInput` after Command-V has
+        // Consulted only by Primary delivery after Command-V has
         // succeeded and its settle interval has elapsed. Exact Next routes never read
         // this closure, preserving their independent destination/action contract.
         let resolveQueuedPrimaryAutoSend: (
@@ -432,6 +433,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
             && request.text != nil
             && request.transcription.transcriptionStatus == TranscriptionStatus.completed.rawValue
         if !isPlainPaste {
+            queuedCodexDraft = nil
             FocusLockService.shared.clearLock()
         }
 
@@ -588,14 +590,23 @@ final class TranscriptionDelivery: TranscriptionDelivering {
 
         let autoSendKey = output.outputMode == .paste ? output.autoSendKey : .none
 
-        // PRIMARY IS BASE VOICEINK. Compact prompt/file-link formatting happens
-        // before delivery and still uses ONE paste. The normal toggle never owns a saved input
-        // and never runs the Next routes' capture, focus, insertion or semantic Send.
+        // The normal toggle never owns a saved input or runs the Next routes.
         // Ordinary system Cmd-V goes to whichever keyboard input macOS owns when
         // the command is posted. After the approved allowance, the current Mode's
-        // generic HID Return follows once. Switching apps before delivery is expected and
-        // changes the destination; only a physical Next press may freeze an exact one.
+        // generic HID Return follows once, with a delivery-time exception for plain
+        // Enter in Codex: use the verified current composer's native Send. Switching
+        // apps before delivery changes Primary's destination.
         if target.destination.usesBaseCurrentInputDelivery {
+            if autoSendKey == .enter, let app = NSWorkspace.shared.frontmostApplication,
+               CodexConversationContextReader.isSupportedCodexApplication(app, fileManager: .default) {
+                await deliverPrimaryToCurrentCodexComposer(
+                    pastedText, app: app,
+                    resolveQueuedAutoSend: resolveQueuedPrimaryAutoSend,
+                    onQueuedAutoSendIssued: onQueuedPrimaryAutoSendIssued
+                )
+                return
+            }
+            queuedCodexDraft = nil
             await deliverPrimaryToCurrentSystemInput(
                 pastedText,
                 autoSendKey: autoSendKey,
@@ -612,6 +623,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
             target.destination.usesAppSpecificExactDelivery,
             "Only Next-button routes may enter app-specific exact delivery"
         )
+        queuedCodexDraft = nil
         guard let capturedInput = target.focusedInput else {
             handleMissingPasteTarget(pastedText, destination: target.destination)
             return
@@ -759,6 +771,133 @@ final class TranscriptionDelivery: TranscriptionDelivering {
     /// where it goes; there is no saved-destination fallback or semantic Send.
     /// Ethan restored one delayed Send on 2026-11-09: no recipient reads or retries.
     /// Compact prompt/file-link content does not change this one-paste boundary.
+    private func deliverPrimaryToCurrentCodexComposer(
+        _ pastedText: String,
+        app: NSRunningApplication,
+        resolveQueuedAutoSend: @escaping (AutoSendKey) -> PrimaryQueuedAutoSendResolution,
+        onQueuedAutoSendIssued: () -> Void
+    ) async {
+        let focus = FocusLockService.shared
+        let composer = focus.currentCodexComposer(in: app)
+        let before = composer.flatMap { focus.currentCodexDraft(in: $0) }
+        let previous = queuedCodexDraft
+        queuedCodexDraft = nil
+        defer { focus.clearLock() }
+
+        let pasteResult = await CursorPaster.pasteAtCursorAndWaitUntilPosted(pastedText) {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+                return false
+            }
+            // A valid snapshot protects the paste as well as Send. With an
+            // unsupported renderer, preserve a paste in the still-current app only.
+            if let composer, let before {
+                return focus.currentCodexDraft(in: composer)?.text == before.text
+            }
+            return focus.hasSystemKeyboardFocus(inProcess: app.processIdentifier)
+        }
+        guard pasteResult == .commandPosted else {
+            _ = ClipboardManager.copyToClipboard(pastedText)
+            NotificationManager.shared.showNotification(
+                title: String(localized: "Couldn’t paste into the current input — transcription copied to clipboard"),
+                type: .error
+            )
+            vippLog.notice("paste: current Codex composer dispatch paste=notPosted send=notAttempted")
+            return
+        }
+
+        let inputAtPaste = Self.foregroundInputEventCounters()
+        do {
+            try await Task.sleep(nanoseconds: Self.primaryCurrentInputSettleNanoseconds)
+        } catch {
+            return
+        }
+        let resolution = resolveQueuedAutoSend(.enter)
+        guard resolution.effectiveKey == .enter || resolution.isQueuedSuppression else { return }
+        guard let composer, let before, let draft = focus.currentCodexDraft(in: composer),
+              Self.foregroundInputEventCounters() == inputAtPaste,
+              Self.codexPasteMatches(
+                pastedText: pastedText, before: before, after: draft.text,
+                ownedPreviousDraft: previous.flatMap { $0.composer.matches(composer) ? $0.text : nil }
+              ) else {
+            if !resolution.isQueuedSuppression {
+                showAutoSendFailure(
+                    "Couldn’t send to the Codex chat",
+                    detail: "current Codex draft or its focus could not be verified"
+                )
+            }
+            vippLog.notice("paste: current Codex composer dispatch paste=posted send=draftUnverified")
+            return
+        }
+        if resolution.isQueuedSuppression {
+            queuedCodexDraft = (composer, draft.text)
+            return
+        }
+
+        let receipt = CodexDraftSubmissionReceipt(threadID: composer.threadID)
+        let result = await focus.pressSend(in: composer) {
+            !Task.isCancelled && !RecorderTypingTextView.ownsKeyboard
+                && Self.foregroundInputEventCounters() == inputAtPaste
+                && focus.currentCodexDraft(in: composer)?.text == draft.text
+                && resolveQueuedAutoSend(.enter).effectiveKey == .enter
+                && Self.foregroundInputEventCounters() == inputAtPaste
+        }
+        switch result {
+        case .pressed:
+            onQueuedAutoSendIssued()
+            vippLog.notice("paste: current Codex composer dispatch paste=confirmed send=pressed acceptance=pending")
+            observeCodexSubmission(receipt, threadID: composer.threadID, draft: draft.text, inputAtPaste: inputAtPaste)
+        case .failed, .targetedClick:
+            // AX can report a failure after dispatch. No Return or second Send.
+            vippLog.notice("paste: current Codex composer dispatch paste=confirmed send=uncertain acceptance=pending")
+            observeCodexSubmission(receipt, threadID: composer.threadID, draft: draft.text, inputAtPaste: inputAtPaste)
+        case .unavailable, .focusLostBeforeAction, .refusedAfterCandidate:
+            if resolveQueuedAutoSend(.enter).isQueuedSuppression,
+               focus.currentCodexDraft(in: composer)?.text == draft.text,
+               Self.foregroundInputEventCounters() == inputAtPaste {
+                queuedCodexDraft = (composer, draft.text)
+                return
+            }
+            vippLog.notice("paste: current Codex composer dispatch paste=confirmed send=notAttempted")
+            showAutoSendFailure(
+                "Transcription inserted, but no verified Send control is available",
+                detail: "current Codex Send or its exact composer was unavailable"
+            )
+        }
+    }
+
+    static func codexPasteMatches(
+        pastedText: String, before: FocusLockService.FocusedInputTextSnapshot,
+        after: String, ownedPreviousDraft: String?
+    ) -> Bool {
+        let canonical = CodexDraftSubmissionReceipt.canonicalText
+        let initial = canonical(before.text)
+        let isEmpty = initial.isEmpty || before.placeholder.map(canonical) == initial
+        guard isEmpty || before.text == ownedPreviousDraft,
+              !canonical(pastedText).isEmpty else { return false }
+        return canonical(after) == canonical((isEmpty ? "" : before.text) + pastedText)
+    }
+
+    private func observeCodexSubmission(
+        _ receipt: CodexDraftSubmissionReceipt?, threadID: UUID, draft: String, inputAtPaste: [UInt32]
+    ) {
+        // Keep file reads off the UI thread and independent of recording. A manual
+        // Enter/click during this window makes a later matching receipt ambiguous.
+        Task.detached(priority: .utility) { [vippLog] in
+            if let receipt {
+                for delay in [0, 60, 120, 240, 480, 960] {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    guard Self.foregroundInputEventCounters() == inputAtPaste else { break }
+                    if receipt.containsSubmission(of: draft, in: threadID),
+                       Self.foregroundInputEventCounters() == inputAtPaste {
+                        vippLog.notice("paste: current Codex composer acceptance=matchedUserMessage")
+                        return
+                    }
+                }
+            }
+            vippLog.notice("paste: current Codex composer acceptance=unconfirmed")
+        }
+    }
+
     private func deliverPrimaryToCurrentSystemInput(
         _ pastedText: String,
         autoSendKey: AutoSendKey,
@@ -1493,7 +1632,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         }
     }
 
-    private static func foregroundInputEventCounters() -> [UInt32] {
+    nonisolated private static func foregroundInputEventCounters() -> [UInt32] {
         let eventTypes: [CGEventType] = [
             .keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown,
             .otherMouseDown, .scrollWheel

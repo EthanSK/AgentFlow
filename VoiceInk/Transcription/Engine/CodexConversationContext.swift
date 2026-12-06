@@ -558,7 +558,7 @@ enum CodexConversationContextReader {
         return matchingURLs.sorted { $0.modified > $1.modified }.map(\.url)
     }
 
-    private static func rolloutURL(
+    nonisolated static func rolloutURL(
         for threadID: String,
         fileManager: FileManager
     ) -> URL? {
@@ -604,6 +604,62 @@ enum CodexConversationContextReader {
         } catch {
             return nil
         }
+    }
+}
+
+/// A local Codex message is evidence of submission only if it is appended to
+/// the exact session after the Send attempt. A cleared editor proves nothing.
+struct CodexDraftSubmissionReceipt: Sendable {
+    let url: URL
+    let offset: UInt64
+    private let fileNumber: UInt64
+
+    init?(threadID: UUID) {
+        guard let url = CodexConversationContextReader.rolloutURL(
+            for: threadID.uuidString.lowercased(), fileManager: .default
+        ), let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let offset = (attributes[.size] as? NSNumber)?.uint64Value,
+           let fileNumber = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value else { return nil }
+        self.url = url
+        self.offset = offset
+        self.fileNumber = fileNumber
+    }
+
+    func containsSubmission(of draft: String, in threadID: UUID) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              (attributes[.systemFileNumber] as? NSNumber)?.uint64Value == fileNumber,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        do {
+            try handle.seek(toOffset: offset)
+            // Ignore an incomplete final JSON line while the native logger is writing.
+            guard let bytes = try handle.read(upToCount: 256 * 1024),
+                  let end = bytes.lastIndex(of: 0x0A) else { return false }
+            return bytes[..<end].split(separator: 0x0A).contains { line in
+                Self.matchesUserMessage(Data(line), draft: draft, threadID: threadID)
+            }
+        } catch {
+            return false
+        }
+    }
+
+    static func canonicalText(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func matchesUserMessage(_ data: Data, draft: String, threadID: UUID) -> Bool {
+        guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              event["type"] as? String == "event_msg",
+              let payload = event["payload"] as? [String: Any],
+              payload["type"] as? String == "item_completed",
+              let rawThread = payload["thread_id"] as? String,
+              UUID(uuidString: rawThread) == threadID,
+              let item = payload["item"] as? [String: Any], item["type"] as? String == "UserMessage",
+              let content = item["content"] as? [[String: Any]], content.count == 1,
+              let entry = content.first, entry["type"] as? String == "text",
+              let text = entry["text"] as? String else { return false }
+        return canonicalText(text) == canonicalText(draft)
     }
 }
 
