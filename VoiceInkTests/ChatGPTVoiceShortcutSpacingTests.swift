@@ -916,6 +916,44 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         #expect(await h.transport.recorded().map(\.command) == expected)
     }
 
+    @Test func firstStartAfterIdleWithIgnoredShortcutsDoesNotPoisonAnImmediateSecondStart() async throws {
+        let events = BackgroundEventSender()
+        let h = BackgroundResolutionHarness(events: events)
+        let maximumChecks = ChatGPTVoiceStateResolutionPolicy.checkDelays.count
+        // One active call and readable controls throughout. The native effects
+        // can still fail despite a successful local post, even with no focus change.
+        await h.transport.configure(ignoredMicPosts: maximumChecks, ignoredSpeakerPosts: maximumChecks)
+        let cold = await h.coordinator.prepareForCapture()
+        await h.coordinator.captureStarted(cold, at: Date(timeIntervalSince1970: 100))
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let coldPosts = await h.transport.recorded()
+        let coldEvents = await events.recorded()
+        #expect(coldPosts.contains { $0.command == "mic mute" })
+        #expect(coldPosts.contains { $0.command == "speaker mute" })
+        #expect(await h.transport.states() == [false, false])
+        #expect(try #require(coldEvents.first).microphoneResult == "mutedUnverified")
+
+        await h.coordinator.releaseCapture(cold, keepPairedUntilHardwareStops: true)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        await h.coordinator.captureStopped(cold, at: Date(timeIntervalSince1970: 106),
+                                          reason: "stopped", endPairedCapture: true)
+        #expect(await h.transport.recorded().count == coldPosts.count)
+
+        await h.transport.configure()
+        let immediate = await h.coordinator.prepareForCapture()
+        await h.coordinator.captureStarted(immediate, at: Date(timeIntervalSince1970: 107))
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let freshPosts = await h.transport.recorded().dropFirst(coldPosts.count)
+        let finalEvents = await events.recorded()
+        #expect(freshPosts.map(\.command) == ["speaker mute", "mic mute"])
+        #expect(freshPosts.allSatisfy { $0.call == h.transport.originalCall })
+        #expect(await h.transport.states() == [true, true])
+        #expect(try #require(finalEvents.last).microphoneResult == "mutedVerified")
+        await h.coordinator.releaseCapture(immediate)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.states() == [false, false])
+    }
+
     @Test func earlyVoiceRestoreStillReportsTheLaterHardwareEndExactlyOnce() async throws {
         let events = BackgroundEventSender()
         let h = BackgroundResolutionHarness(events: events)
