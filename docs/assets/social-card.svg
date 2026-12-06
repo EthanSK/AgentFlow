@@ -1,94 +1,152 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">Agent Flow — live context for Mac dictation</title>
-  <desc id="desc">A black Agent Flow recorder with a thin rainbow outline on a pale desk shows spoken words, a cyan Codex selection, a purple screenshot reference, and a white waveform.</desc>
+  <desc id="desc">A black Agent Flow recorder with a bright rainbow outline on a pale pastel desk shows spoken words, a cyan text selection, a purple screenshot reference, a typed line, Stop and Pause buttons, and a white waveform.</desc>
   <!-- This is an invented example. Keep private dictated text and real screenshot paths out of public cards. -->
   <!--
-    The recorder follows the native panel (Claude Opus 5.5, 2026-12-03):
-    - Outline: RecorderCaptureOutline, one thin sharp stroke inside the card edge with no glow.
-      Its colours are RecorderNeonSpectrum's seven anchors, spread evenly by distance along the
-      perimeter as RecorderCaptureOutlineTrace does, frozen at one phase like Reduce Motion.
+    The recorder mirrors the homepage hero HUD, which follows the native panel
+    (Claude Opus 5.5, 2026-12-03; outline thickened and HUD updated 2026-12-06):
+    - Outline: RecorderCaptureOutline, one sharp stroke just inside the card edge with no glow.
+      Its colours are RecorderNeonSpectrum's seven anchors with half-way blends, the same
+      fourteen stops as styles.css's .hud::before, spread evenly by distance along the
+      perimeter as RecorderCaptureOutlineTrace does, and frozen at one phase like Reduce
+      Motion. Magenta starts at top centre and runs clockwise, as the hero's conic gradient does.
+      It is 6px here, not the native 1pt, on purpose: link previews show this card 320–400px
+      wide, where a hairline all but disappears and the rainbow concept is lost.
       SVG has no conic gradient, so each edge and corner carries its own gradient along the
-      path, with stops where an anchor falls on it.
+      path, with stops where a spectrum stop falls on it and matching colours at every join.
+      Straight edges run 1px into their neighbouring corners with butt caps, so the joins
+      overlap in the same colour instead of leaving an anti-aliasing seam.
+    - Text: spoken words in white, the cyan selection and purple screenshot cues inline, then
+      the separate typed-text line, as the hero's .hud-text and .hud-type lines show. Each line
+      is one text element whose tspans flow on, so cue positions follow the rendering font.
+    - Controls: a faint divider, then the white square Stop and two-bar Pause buttons grouped
+      on the left (.hud-stop, .hud-pause scaled about 1.57x).
     - Waveform: AudioVisualizerLayout, white bars for measured sound, newest at the right.
       Slices before the first sound and silent slices draw nothing, so the left of the strip
       stays blank. Height is 4/28 + level × 24/28 of the strip; opacity is 0.4 + 0.55 × level.
     Red stays reserved for the app's Cancelled and Won't paste signals; cyan and purple
-    mark the selection and the screenshot.
+    mark the selection and the screenshot. The pastel desk is a soft wash that keeps the
+    established pale card readable while echoing the rainbow.
   -->
   <defs>
+    <radialGradient id="desk-lavender" gradientUnits="userSpaceOnUse" cx="1190" cy="10" r="560">
+      <stop offset="0" stop-color="#d8ccff" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#d8ccff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="desk-pink" gradientUnits="userSpaceOnUse" cx="20" cy="0" r="430">
+      <stop offset="0" stop-color="#ffd3ec" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#ffd3ec" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="desk-peach" gradientUnits="userSpaceOnUse" cx="10" cy="640" r="560">
+      <stop offset="0" stop-color="#ffe2c2" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#ffe2c2" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="desk-mint" gradientUnits="userSpaceOnUse" cx="1180" cy="650" r="520">
+      <stop offset="0" stop-color="#c2f1e2" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#c2f1e2" stop-opacity="0"/>
+    </radialGradient>
     <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%">
-      <feDropShadow dx="0" dy="22" stdDeviation="25" flood-color="#20342f" flood-opacity="0.16"/>
+      <feDropShadow dx="0" dy="22" stdDeviation="25" flood-color="#20342f" flood-opacity="0.18"/>
     </filter>
-    <linearGradient id="ring-top" gradientUnits="userSpaceOnUse" x1="103" y1="178" x2="1097" y2="178">
+    <!-- Ring gradients, clockwise from top centre. The centre path is inset 3px (half the
+         6px stroke) from the panel edge at x 73–1127, y 175–507, so it uses x 76–1124,
+         y 178–504 and corner radius 27; the outer edge of the stroke meets the panel's rx 30. -->
+    <linearGradient id="ring-top-right" gradientUnits="userSpaceOnUse" x1="600" y1="178" x2="1097" y2="178">
       <stop offset="0" stop-color="#ff29cc"/>
-      <stop offset="0.3907" stop-color="#994dff"/>
-      <stop offset="0.7813" stop-color="#2980ff"/>
-      <stop offset="1" stop-color="#12bbff"/>
+      <stop offset="0.3883" stop-color="#cc3be6"/>
+      <stop offset="0.7766" stop-color="#994dff"/>
+      <stop offset="1" stop-color="#795bff"/>
     </linearGradient>
-    <linearGradient id="ring-tr" gradientUnits="userSpaceOnUse" x1="1097" y1="178" x2="1126" y2="207">
-      <stop offset="0" stop-color="#12bbff"/>
-      <stop offset="1" stop-color="#0dc8ff"/>
+    <linearGradient id="ring-tr" gradientUnits="userSpaceOnUse" x1="1097" y1="178" x2="1124" y2="205">
+      <stop offset="0" stop-color="#795bff"/>
+      <stop offset="1" stop-color="#6c61ff"/>
     </linearGradient>
-    <linearGradient id="ring-right" gradientUnits="userSpaceOnUse" x1="1126" y1="207" x2="1126" y2="481">
-      <stop offset="0" stop-color="#0dc8ff"/>
-      <stop offset="0.4577" stop-color="#00ebff"/>
-      <stop offset="1" stop-color="#14f2d0"/>
+    <linearGradient id="ring-right" gradientUnits="userSpaceOnUse" x1="1124" y1="205" x2="1124" y2="477">
+      <stop offset="0" stop-color="#6c61ff"/>
+      <stop offset="0.1453" stop-color="#6166ff"/>
+      <stop offset="0.8547" stop-color="#2980ff"/>
+      <stop offset="1" stop-color="#258bff"/>
     </linearGradient>
-    <linearGradient id="ring-br" gradientUnits="userSpaceOnUse" x1="1126" y1="481" x2="1097" y2="510">
-      <stop offset="0" stop-color="#14f2d0"/>
-      <stop offset="1" stop-color="#1af5c2"/>
+    <linearGradient id="ring-br" gradientUnits="userSpaceOnUse" x1="1124" y1="477" x2="1097" y2="504">
+      <stop offset="0" stop-color="#258bff"/>
+      <stop offset="1" stop-color="#2097ff"/>
     </linearGradient>
-    <linearGradient id="ring-bottom" gradientUnits="userSpaceOnUse" x1="1097" y1="510" x2="103" y2="510">
-      <stop offset="0" stop-color="#1af5c2"/>
-      <stop offset="0.1953" stop-color="#33ff85"/>
-      <stop offset="0.5860" stop-color="#ffe633"/>
-      <stop offset="0.9767" stop-color="#ff662e"/>
-      <stop offset="1" stop-color="#ff6237"/>
+    <linearGradient id="ring-bottom" gradientUnits="userSpaceOnUse" x1="1097" y1="504" x2="103" y2="504">
+      <stop offset="0" stop-color="#2097ff"/>
+      <stop offset="0.1117" stop-color="#14b5ff"/>
+      <stop offset="0.3059" stop-color="#00ebff"/>
+      <stop offset="0.5" stop-color="#1af5c2"/>
+      <stop offset="0.6941" stop-color="#33ff85"/>
+      <stop offset="0.8883" stop-color="#99f25c"/>
+      <stop offset="1" stop-color="#d4eb44"/>
     </linearGradient>
-    <linearGradient id="ring-bl" gradientUnits="userSpaceOnUse" x1="103" y1="510" x2="74" y2="481">
-      <stop offset="0" stop-color="#ff6237"/>
-      <stop offset="1" stop-color="#ff5b4a"/>
+    <linearGradient id="ring-bl" gradientUnits="userSpaceOnUse" x1="103" y1="504" x2="76" y2="477">
+      <stop offset="0" stop-color="#d4eb44"/>
+      <stop offset="1" stop-color="#eae83b"/>
     </linearGradient>
-    <linearGradient id="ring-left" gradientUnits="userSpaceOnUse" x1="74" y1="481" x2="74" y2="207">
-      <stop offset="0" stop-color="#ff5b4a"/>
-      <stop offset="1" stop-color="#ff30b9"/>
+    <linearGradient id="ring-left" gradientUnits="userSpaceOnUse" x1="76" y1="477" x2="76" y2="205">
+      <stop offset="0" stop-color="#eae83b"/>
+      <stop offset="0.1453" stop-color="#ffe633"/>
+      <stop offset="0.8547" stop-color="#ffa630"/>
+      <stop offset="1" stop-color="#ff9930"/>
     </linearGradient>
-    <linearGradient id="ring-tl" gradientUnits="userSpaceOnUse" x1="74" y1="207" x2="103" y2="178">
-      <stop offset="0" stop-color="#ff30b9"/>
+    <linearGradient id="ring-tl" gradientUnits="userSpaceOnUse" x1="76" y1="205" x2="103" y2="178">
+      <stop offset="0" stop-color="#ff9930"/>
+      <stop offset="1" stop-color="#ff8b2f"/>
+    </linearGradient>
+    <linearGradient id="ring-top-left" gradientUnits="userSpaceOnUse" x1="103" y1="178" x2="600" y2="178">
+      <stop offset="0" stop-color="#ff8b2f"/>
+      <stop offset="0.2234" stop-color="#ff662e"/>
+      <stop offset="0.6117" stop-color="#ff477d"/>
       <stop offset="1" stop-color="#ff29cc"/>
     </linearGradient>
   </defs>
+
   <rect width="1200" height="630" fill="#e5eae8"/>
+  <rect width="1200" height="630" fill="url(#desk-peach)"/>
+  <rect width="1200" height="630" fill="url(#desk-mint)"/>
+  <rect width="1200" height="630" fill="url(#desk-lavender)"/>
+  <rect width="1200" height="630" fill="url(#desk-pink)"/>
+
   <text x="73" y="96" fill="#111615" font-family="Avenir Next Condensed, Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="53" font-weight="700" letter-spacing="-1.2">Agent <tspan fill="#066b55">Flow</tspan></text>
   <text x="75" y="139" fill="#4a5452" font-family="Seravek, Helvetica Neue, Arial, sans-serif" font-size="23">Speak, highlight, screenshot. Keep your agent in the flow.</text>
 
   <g filter="url(#shadow)">
-    <rect x="73" y="177" width="1054" height="334" rx="30" fill="#0a0b0b"/>
+    <rect x="73" y="175" width="1054" height="332" rx="30" fill="#0a0b0b"/>
   </g>
-  <!-- The rainbow stroke runs clockwise, 1px inside the card edge (centre path inset by half
-       its 2px width, radius 29), so it never spills onto the desk. -->
-  <g fill="none" stroke-width="2" stroke-linecap="round">
-    <path d="M103 178H1097" stroke="url(#ring-top)"/>
-    <path d="M1097 178A29 29 0 0 1 1126 207" stroke="url(#ring-tr)"/>
-    <path d="M1126 207V481" stroke="url(#ring-right)"/>
-    <path d="M1126 481A29 29 0 0 1 1097 510" stroke="url(#ring-br)"/>
-    <path d="M1097 510H103" stroke="url(#ring-bottom)"/>
-    <path d="M103 510A29 29 0 0 1 74 481" stroke="url(#ring-bl)"/>
-    <path d="M74 481V207" stroke="url(#ring-left)"/>
-    <path d="M74 207A29 29 0 0 1 103 178" stroke="url(#ring-tl)"/>
+  <g fill="none" stroke-width="6" stroke-linecap="butt">
+    <path d="M599 178H1098" stroke="url(#ring-top-right)"/>
+    <path d="M1097 178A27 27 0 0 1 1124 205" stroke="url(#ring-tr)"/>
+    <path d="M1124 204V478" stroke="url(#ring-right)"/>
+    <path d="M1124 477A27 27 0 0 1 1097 504" stroke="url(#ring-br)"/>
+    <path d="M1098 504H102" stroke="url(#ring-bottom)"/>
+    <path d="M103 504A27 27 0 0 1 76 477" stroke="url(#ring-bl)"/>
+    <path d="M76 478V204" stroke="url(#ring-left)"/>
+    <path d="M76 205A27 27 0 0 1 103 178" stroke="url(#ring-tl)"/>
+    <path d="M102 178H601" stroke="url(#ring-top-left)"/>
   </g>
-  <text x="112" y="239" fill="#f3f6f4" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="30">Rename this function</text>
-  <text x="404" y="239" fill="#6ccff6" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="30">Selected Text: “func loadRows(from</text>
-  <text x="112" y="285" fill="#6ccff6" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="30">cache: Cache)”</text>
-  <text x="329" y="285" fill="#f3f6f4" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="30">and make the empty state look like this.</text>
-  <text x="112" y="331" fill="#bf5af2" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="30">Screenshot: Screenshot 2026-09-24 at 10.41.12.png</text>
-  <path d="M112 374H1088" stroke="#313634" stroke-width="1.5"/>
-  <rect x="112" y="411" width="45" height="45" rx="10" fill="#242827"/>
-  <rect x="127" y="426" width="15" height="15" rx="3" fill="#f2f6f4"/>
-  <!-- Waveform strip x 188–1088, one 10px slot per 100 ms slice, centred on the Stop button
-       (y 433.5). Slots before the first sound (x 188–597) and the short pauses between words
+
+  <g font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="30" fill="#f3f6f4">
+    <text x="112" y="235" xml:space="preserve">Rename this function<tspan fill="#6ccff6"> Selected Text: “func loadRows(from</tspan></text>
+    <text x="112" y="281" xml:space="preserve"><tspan fill="#6ccff6">cache: Cache)”</tspan> and make the empty state look like this.</text>
+    <text x="112" y="327" fill="#bf5af2">Screenshot: Screenshot 2026-09-24 at 10.41.12.png</text>
+    <!-- The typed-text line: words typed while recording, kept on their own line. -->
+    <text x="112" y="377" fill="#e4e8e6">Call it fetchRows.</text>
+  </g>
+
+  <path d="M112 405H1088" stroke="#262a29" stroke-width="1.5"/>
+
+  <!-- Stop, then Pause, grouped on the lower left. -->
+  <rect x="112" y="427" width="44" height="44" rx="11" fill="#252928"/>
+  <rect x="126" y="441" width="16" height="16" rx="3" fill="#ffffff"/>
+  <rect x="165" y="427" width="44" height="44" rx="11" fill="#252928"/>
+  <rect x="179" y="441" width="5" height="16" rx="1.5" fill="#ffffff"/>
+  <rect x="190" y="441" width="5" height="16" rx="1.5" fill="#ffffff"/>
+
+  <!-- Waveform strip x 232–1088, one 10px slot per 100 ms slice, centred on the buttons
+       (y 449). Slots before the first sound (x 232–597) and the short pauses between words
        are silent slices, so they stay empty. -->
-  <g fill="#ffffff">
+  <g fill="#ffffff" transform="translate(0 15.5)">
     <rect x="598" y="426.95" width="6" height="13.1" rx="3" fill-opacity="0.5"/>
     <rect x="608" y="422.45" width="6" height="22.1" rx="3" fill-opacity="0.63"/>
     <rect x="618" y="417.9" width="6" height="31.2" rx="3" fill-opacity="0.76"/>
@@ -132,6 +190,7 @@
     <rect x="1068" y="420.55" width="6" height="25.9" rx="3" fill-opacity="0.69"/>
     <rect x="1078" y="422.05" width="6" height="22.9" rx="3" fill-opacity="0.64"/>
   </g>
-  <text x="74" y="575" fill="#4a5452" font-family="Seravek, Helvetica Neue, Arial, sans-serif" font-size="23">Speech + selections + screenshots, in one message</text>
+
+  <text x="74" y="575" fill="#4a5452" font-family="Seravek, Helvetica Neue, Arial, sans-serif" font-size="23">Speech + typing + selections + screenshots, in one message</text>
   <text x="1128" y="575" text-anchor="end" fill="#066b55" font-family="Seravek, Helvetica Neue, Arial, sans-serif" font-size="23" font-weight="700">ethansk.github.io/AgentFlow</text>
 </svg>
