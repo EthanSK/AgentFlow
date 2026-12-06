@@ -609,6 +609,27 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         #expect(await absent.transport.recorded().isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func uncertainCallAtPairedStopReportsUnreadableWithoutRestoring(runningInput: Bool) async {
+        let h = BackgroundResolutionHarness()
+        let source = UUID().uuidString
+        let session = UUID().uuidString
+        await h.transport.reportRunningInput(false)
+        await h.transport.reportUnknownCallForReads(2)
+        let acquire = await h.coordinator.handlePairedRequest(.init(
+            operation: .acquire, source: source, sequence: 1, session: session))
+        #expect(acquire.detail == ChatGPTVoiceSuppressionOutcome.mutedVerified.rawValue)
+        #expect(acquire.speakerConfirmed == true)
+
+        await h.transport.reportRunningInput(runningInput)
+        await h.transport.reportUnknownCallForReads(ChatGPTVoiceStateResolutionPolicy.checkDelays.count)
+        let release = await h.coordinator.handlePairedRequest(.init(
+            operation: .release, source: source, sequence: 2, session: session))
+        #expect(release.detail == ChatGPTVoiceRestorationOutcome.stateUnreadable.rawValue)
+        #expect(release.speakerConfirmed == false)
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute"])
+    }
+
     @Test func unreadableThenReadableGetsFastEarlyChecksWithoutBlindPosts() async throws {
         let h = BackgroundResolutionHarness(speakerEnabled: false)
         await h.transport.configure(unknownMic: 2)

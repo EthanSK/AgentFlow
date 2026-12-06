@@ -7,6 +7,10 @@ ledger read now distinguishes a successful zero-call result from failures and
 multiple active candidates. Only the inconclusive case uses the existing bounded
 Start rechecks without a running input. A unique call and readable live controls
 still have to authorize each action. The capture path does not wait for this work.
+If identity stays inconclusive at an owned Stop, report it as unreadable. A
+missing identity alone cannot prove the original call ended or changed. The
+paired transport already allows 7 seconds of socket idle and 10 seconds of
+process time for the existing 5-second resolution deadline.
 
 Mini Xcode checks exercised the actual coordinator with two inconclusive reads before
 a call was proven, no unique call through the full budget, and confirmed absence.

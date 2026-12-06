@@ -867,7 +867,12 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                 continue
             }
             guard let current = snapshot.call else {
-                unresolvedMicrophone = snapshot.isInputRunning ? .callChanged : .voiceEnded
+                // An unreadable identity cannot prove that Ethan's call ended or changed.
+                if snapshot.hasUncertainCallIdentity {
+                    unresolvedMicrophone = .stateUnreadable
+                } else {
+                    unresolvedMicrophone = snapshot.isInputRunning ? .callChanged : .voiceEnded
+                }
                 continue
             }
             guard current == owned.call else {
@@ -1416,9 +1421,8 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
         }
         // Bind the AX read to the call observed before it begins. The sender
         // checks this same call again before pressing the shortcut.
-        // Local Voice can retain a valid call and readable controls while its
-        // input stream is paused or rebuilding. Paired preflight keeps its
-        // existing Core Audio requirement.
+        // A recording boundary, local or paired, can still identify Voice
+        // while its input is paused. Ordinary input probes still require it to run.
         let identity = inputIsRunning || forCaptureBoundary
             ? resolveVoiceCall(for: application)
             : (call: nil, hasUncertainCallIdentity: false)
