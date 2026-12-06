@@ -741,7 +741,9 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         let first = await h.coordinator.prepareForCapture()
         await h.coordinator.waitForPendingTransitionsForTesting()
 
-        await h.transport.setCommandBehavior(labelLag: 2.2)
+        // Delay the new restore command without making the already-confirmed
+        // start label retroactively stale.
+        await h.transport.setCommandBehavior(deliveryLag: 2.2)
         await h.transport.holdNextMicPostReturn()
         await h.coordinator.releaseCapture(first)
         try #require(await eventually { await h.transport.isMicPostHeld() })
