@@ -863,6 +863,29 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         #expect(await h.transport.recorded().isEmpty)
     }
 
+    @Test func immediateDestinationClickWithTemporarilyUnreadableControlsCanStillMute() async throws {
+        let h = BackgroundResolutionHarness()
+        await h.transport.holdNextRead()
+        let lease = await h.coordinator.prepareForCapture()
+        try #require(await eventually { await h.transport.isReadBlocked() })
+
+        // Model Ethan clicking the destination just after Start. The call stays
+        // active, but its controls are unreadable during the focus transition.
+        // This fixture does not claim that Codex changes focus this way. — GPT-6.2 Sol
+        await h.transport.setUnknown(microphone: 1, speaker: 1)
+        #expect(await h.transport.recorded().isEmpty)
+        await h.transport.releaseRead()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+
+        let posts = await h.transport.recorded()
+        #expect(posts.map(\.command) == ["speaker mute", "mic mute"])
+        #expect(posts.allSatisfy { $0.call == h.transport.originalCall })
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command)
+            == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
+    }
+
     @Test func replacementCallDuringRecoveryNeverReceivesTheOldInverse() async throws {
         let h = BackgroundResolutionHarness()
         let lease = await h.coordinator.prepareForCapture()
