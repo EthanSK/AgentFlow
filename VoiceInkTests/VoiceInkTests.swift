@@ -4044,7 +4044,7 @@ struct VoiceInkTests {
         let hardwareStart = try #require(startBody.range(
             of: "coreAudioRecorder.startRecording("
         ))
-        #expect(mediaReservation.lowerBound < chatGPTPreflight.lowerBound)
+        #expect(chatGPTPreflight.lowerBound < mediaReservation.lowerBound)
         #expect(mediaReservation.lowerBound < hardwareStart.lowerBound)
         #expect(startupMediaJoin.lowerBound < hardwareStart.lowerBound)
         #expect(stopBody.contains("playbackController.finishRecordingPause("))
