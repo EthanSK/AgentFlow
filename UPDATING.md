@@ -103,8 +103,8 @@ The built bundle is **`VoiceInkPlusPlus.app`** (output: `~/Downloads/VoiceInkPlu
 
 ### Install completed fixes into the running app (mandatory)
 
-A VoiceInk++ code fix is not complete when the source builds: install that exact build into
-`/Applications/VoiceInkPlusPlus.app` and relaunch it so Ethan is testing the corrected binary. Never
+This development branch retains the legacy build-product name. Reconcile native changes with the maintained Agent Flow main checkout and follow its `UPDATING.md` before release or installation; do not install a legacy candidate over the current runtime. A code fix is complete only when its reconciled, signed build is running at
+`/Applications/AgentFlow.app`. Never
 replace or stop `/Applications/VoiceInk.app`, which is the separate official app.
 
 Before every native release, increment `CURRENT_PROJECT_VERSION` in both main-app build configurations.
