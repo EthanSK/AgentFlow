@@ -1,5 +1,31 @@
 # Learnings
 
+## 2026-12-06 — Queue local Voice at accepted recording boundaries
+
+Ethan requested the local Codex Voice mute as the first capture work at Start
+and the owned restore as the first work when Stop is accepted. After microphone
+admission, reserve the Voice lease before HUD, audio setup and recording journal
+work. Typing-only and unaccepted starts have no Voice lease. On Stop or an
+accepted startup Cancel, retire that exact generation before the recording tail
+or cleanup. Preserve the configured real tail and paired-Mac suppression through
+the actual hardware cutoff. The local Voice mic can open during the tail, so
+the user's immediate speech may go to both local apps. Keep the speaker-first,
+300 ms shortcut spacing and exact-call/ownership checks. Restore does not wait
+for WAV finalization or for a previous Voice read to become successful.
+
+A cold first capture can find the correct live call and successfully send
+shortcuts without confirming either control. Installed 590 showed that path
+followed by an immediate second capture with both readbacks confirmed for the
+same call. Distinguish it from initially unavailable controls after switching
+apps. Neither case warrants blind toggles or taking focus from the destination.
+The short check sequence may follow the bound call through an unknown read.
+Known termination, replacement or a newer recording boundary ends that attempt.
+
+Privacy-safe diagnostics separate accepted Start/Stop, actual PCM receipts,
+shortcut dispatch and control readback. A posted key is not native audio
+confirmation. The final hardware timestamp and the Voice result can arrive
+in either order and still produce exactly one stopped record.
+
 ## 2026-12-06 — Crazy Mode preserves the original motion, with a separate speed limit
 
 Ethan named the uncapped recorder-outline animation Crazy Mode and asked to turn

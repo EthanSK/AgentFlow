@@ -1,5 +1,22 @@
 # Codex Voice controls and exposure
 
+## Accepted Start and Stop — 6 December 2026, build 595
+
+Begin the local Voice check once the recording owns microphone admission, ahead
+of hardware setup. Release that same local lease at an accepted Stop or startup
+Cancel so Voice can be ready while Agent Flow finishes its existing PCM tail.
+Paired-device suppression follows actual hardware cutoff. Keep the typing-only
+and stale-generation checks, existing bounded recovery, speaker-first 300 ms
+spacing, independent manual choices and exact-call final dispatch checks.
+
+Distinguish an inconclusive call lookup from delayed controls for a known call,
+and both from a posted command with no verified audio effect. A first-after-idle
+miss on build 590 showed two mic posts, no confirmed mute, and a successful
+immediate second recording for the same call. Readable AX windows and a native
+post by themselves cannot locate the exact failure. No new foreground or window
+observer is required for the bounded check sequence. Log accepted request,
+dispatch, readback and first/last captured PCM as separate facts.
+
 ## Current requested recording policy — bounded retries, 2026-11-28 (build 573 source)
 
 Ethan's later 28 November request: "instead of just doing one attempt, it does
