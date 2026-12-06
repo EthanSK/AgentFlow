@@ -618,7 +618,8 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         localResolutionPermit?.invalidate()
         localTransition?.cancel()
         nextProgressOperationID &+= 1
-        let request = ResolutionRequest(progressOperationID: nextProgressOperationID, muted: muted,
+        let operationID = nextProgressOperationID
+        let request = ResolutionRequest(progressOperationID: operationID, muted: muted,
             microphoneAuthority: .acceptedLocalBinding, joinsLocalHold: false,
             permit: ChatGPTVoiceResolutionPermit(),
             requestedAt: shortcutUptime())
@@ -636,7 +637,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         // changes retry deadlines, Voice reads, capture or delivery. — GPT-6.1 Sol
         reportProgress(request, attempt: 0, phase: .dismissed)
         localResolutionPermit = request.permit
-        logger.notice("Voice capture queued lease=\(lease.id, privacy: .public) operation=\(nextProgressOperationID, privacy: .public) muting=\(muted, privacy: .public) uptime=\(request.requestedAt, privacy: .public)")
+        logger.notice("Voice capture queued lease=\(lease.id, privacy: .public) operation=\(operationID, privacy: .public) muting=\(muted, privacy: .public) uptime=\(request.requestedAt, privacy: .public)")
         let previous = transitionTail
         let activityOwner = pairedActivity
         let transition = Task { [weak self] in
