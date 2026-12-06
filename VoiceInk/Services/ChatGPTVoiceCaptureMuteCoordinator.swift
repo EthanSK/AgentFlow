@@ -30,7 +30,9 @@ struct ChatGPTVoiceInputSnapshot: Equatable, Sendable {
 }
 
 struct ChatGPTVoiceCaptureMuteLease: Equatable, Sendable {
-    fileprivate let id: UInt64
+    let id: UInt64
+
+    fileprivate init(id: UInt64) { self.id = id }
 }
 
 /// What one suppression attempt observed. Local capture ignores it; a paired Mac's request
@@ -240,15 +242,15 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         // only records ordered intent and spawns bounded background SSH work; it never waits on
         // the network, so an asleep or unreachable recipient cannot delay the start sound or
         // AUHAL. Typing-only sessions never reach this method, so they mute nothing anywhere.
-        pairedFanOut?.captureBegan(localLeaseID: lease.id)
-
         if backgroundStateResolution {
             restorationPermit?.invalidate()
             if events != nil { pendingLifecycle[lease.id] = PendingCaptureLifecycle() }
             queueLocalResolution(lease, muted: true, activity: nil)
+            pairedFanOut?.captureBegan(localLeaseID: lease.id)
             return lease
         }
 
+        pairedFanOut?.captureBegan(localLeaseID: lease.id)
         let previous = transitionTail
         let transition = Task { [weak self] in
             await previous.value
@@ -268,7 +270,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
     /// End only the exact capture generation that acquired the lease. Recorder operations can
     /// interleave across an audio-queue await; a late stop from generation A must never restore
     /// ChatGPT while a newer generation B owns the microphone.
-    func releaseCapture(_ lease: ChatGPTVoiceCaptureMuteLease) async {
+    func releaseCapture(_ lease: ChatGPTVoiceCaptureMuteLease, keepPairedUntilHardwareStops: Bool = false) async {
         guard requestedLease == lease else {
             logger.debug("Ignored stale ChatGPT Voice capture release lease=\(lease.id, privacy: .public)")
             pendingLifecycle.removeValue(forKey: lease.id)
@@ -278,13 +280,13 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         requestedLease = nil
         // Only the exact current lease reaches paired Macs. A stale release from an older
         // capture generation must not end the newer capture's remote suppression either.
-        pairedFanOut?.captureEnded(localLeaseID: lease.id)
-
         if backgroundStateResolution {
             // The cooperative-quit guard covers the bounded restore loop.
             queueLocalResolution(lease, muted: false, activity: pairedActivity?.beginOperation())
+            if !keepPairedUntilHardwareStops { pairedFanOut?.captureEnded(localLeaseID: lease.id) }
             return
         }
+        if !keepPairedUntilHardwareStops { pairedFanOut?.captureEnded(localLeaseID: lease.id) }
 
         // Recorder Stop can finish before this queued restoration. Keep a cooperative
         // quit from dropping the speaker restore while the existing queue settles.
@@ -405,20 +407,26 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
     }
 
     /// Removes a preflight that never produced usable hardware capture. — GPT-6.1 Sol
-    func captureAborted(_ lease: ChatGPTVoiceCaptureMuteLease) {
+    func captureAborted(_ lease: ChatGPTVoiceCaptureMuteLease, endPairedCapture: Bool = false) {
+        if endPairedCapture { pairedFanOut?.captureEnded(localLeaseID: lease.id) }
         captureEvents.removeValue(forKey: lease.id)
         // A still-running loop then finds no pending lifecycle and creates no event.
         pendingLifecycle.removeValue(forKey: lease.id)
     }
 
-    /// Freezes the ended segment before the asynchronous owned restoration runs. — GPT-6.1 Sol
-    func captureStopped(_ lease: ChatGPTVoiceCaptureMuteLease, at date: Date, reason: String) {
+    /// Joins the real hardware end to the owned restore even when Voice restored
+    /// during the capture tail. Paired Macs remain suppressed until this boundary.
+    /// Found and fixed by GPT-6.2 Sol.
+    func captureStopped(_ lease: ChatGPTVoiceCaptureMuteLease, at date: Date, reason: String,
+                        endPairedCapture: Bool = false) async {
+        if endPairedCapture { pairedFanOut?.captureEnded(localLeaseID: lease.id) }
         if captureEvents[lease.id] == nil, pendingLifecycle[lease.id] != nil {
             pendingLifecycle[lease.id]?.stop = (date, reason)
             return
         }
         captureEvents[lease.id]?.stoppedAt = date
         captureEvents[lease.id]?.stopReason = reason
+        await flushStoppedCaptureEvent(lease)
     }
 
     private func finishCaptureEvent(_ lease: ChatGPTVoiceCaptureMuteLease,
@@ -628,6 +636,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         // changes retry deadlines, Voice reads, capture or delivery. — GPT-6.1 Sol
         reportProgress(request, attempt: 0, phase: .dismissed)
         localResolutionPermit = request.permit
+        logger.notice("Voice capture queued lease=\(lease.id, privacy: .public) operation=\(nextProgressOperationID, privacy: .public) muting=\(muted, privacy: .public) uptime=\(request.requestedAt, privacy: .public)")
         let previous = transitionTail
         let activityOwner = pairedActivity
         let transition = Task { [weak self] in
@@ -642,6 +651,10 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
     }
 
     private func runLocalResolution(_ request: ResolutionRequest, lease: ChatGPTVoiceCaptureMuteLease) async {
+        defer {
+            let elapsedMilliseconds = Int((shortcutUptime() - request.requestedAt) * 1_000)
+            logger.notice("Voice capture resolution lease=\(lease.id, privacy: .public) muting=\(request.muted, privacy: .public) elapsedMs=\(elapsedMilliseconds, privacy: .public)")
+        }
         if request.muted {
             var result = ResolutionResult()
             if !isSuperseded(request) {
@@ -701,6 +714,12 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                 break
             }
             result.call = call
+            // An unreadable transition can reveal this call later. A positively
+            // ended or replaced call closes this recording's mute opportunity.
+            if snapshot.call != call, snapshot.call != nil || !snapshot.hasUncertainCallIdentity {
+                if !microphonePosted { microphoneOutcome = .noActiveVoice }
+                break
+            }
             reportProgress(request, attempt: checks, phase: .checking)
             progressPresented = true
 
@@ -722,7 +741,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                         guard await waitForShortcutSpacing(request) else { break checking }
                         if let attemptedAt = await speaker.postResolution(muted: true, call: call,
                             deadline: deadline(request), permit: request.permit, uptime: shortcutUptime) {
-                            noteShortcutPosted(speaker: true)
+                            noteShortcutPosted(speaker: true, request: request, attemptedAt: attemptedAt)
                             speakerPosted = true
                             result.speakerPost = .postedDirectly(call: call, attemptedAt: attemptedAt)
                         }
@@ -769,7 +788,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                     // Retained even if cancellation arrived during the real dispatch.
                     ownedMicrophoneMute = (call, authority)
                     microphoneSettle.recordPost(muted: true, call: call, now: shortcutUptime())
-                    noteShortcutPosted(speaker: false)
+                    noteShortcutPosted(speaker: false, request: request, attemptedAt: attemptedAt)
                     microphoneAttemptedAt = attemptedAt
                     microphonePosted = true
                 } else {
@@ -851,7 +870,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                         guard await waitForShortcutSpacing(request) else { break checking }
                         if let attemptedAt = await speaker.postResolution(muted: false, call: speakerCall,
                             deadline: deadline(request), permit: request.permit, uptime: shortcutUptime) {
-                            noteShortcutPosted(speaker: true)
+                            noteShortcutPosted(speaker: true, request: request, attemptedAt: attemptedAt)
                             speakerPosted = true
                             result.speakerPost = .postedDirectly(call: speakerCall, attemptedAt: attemptedAt)
                         }
@@ -899,7 +918,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
                     // Ownership stays until a fresh listening read confirms it, so a
                     // newer capture that cancels this loop can still settle the post.
                     microphoneSettle.recordPost(muted: false, call: owned.call, now: shortcutUptime())
-                    noteShortcutPosted(speaker: false)
+                    noteShortcutPosted(speaker: false, request: request, attemptedAt: attemptedAt)
                     microphoneAttemptedAt = attemptedAt
                     microphonePosted = true
                 } else {
@@ -937,7 +956,7 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         captureEvents[lease.id] = CodexVoiceCaptureContext(call: call,
             microphoneResult: result.suppression, microphoneAttemptedAt: microphoneAttemptedAt,
             checkedAt: Date(), speakerPost: result.speakerPost)
-        if let stop = pending.stop { captureStopped(lease, at: stop.at, reason: stop.reason) }
+        if let stop = pending.stop { await captureStopped(lease, at: stop.at, reason: stop.reason) }
         if let startedAt = pending.startedAt { await captureStarted(lease, at: startedAt) }
     }
 
@@ -980,10 +999,14 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
         return isActive(request)
     }
 
-    private func noteShortcutPosted(speaker: Bool) {
+    private func noteShortcutPosted(speaker: Bool, request: ResolutionRequest? = nil, attemptedAt: Date? = nil) {
         let now = shortcutUptime()
         lastShortcutPostUptime = now
         if speaker { lastSpeakerShortcutUptime = now }
+        if let operation = request?.progressOperationID, let attemptedAt {
+            let channel = speaker ? "speaker" : "microphone"
+            logger.notice("Voice capture posted operation=\(operation, privacy: .public) channel=\(channel, privacy: .public) dispatchUnixTime=\(attemptedAt.timeIntervalSince1970, privacy: .public) receiptUptime=\(now, privacy: .public)")
+        }
     }
 
     private var pairedSuppressionIsPending: Bool {
@@ -1223,7 +1246,7 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
     }
 
     func captureBoundarySnapshot(readMicrophone: Bool) async -> ChatGPTVoiceInputSnapshot? {
-        await Task.detached(priority: .utility) {
+        await Task.detached(priority: .userInitiated) {
             Self.readSnapshot(forCaptureBoundary: true, readMicrophone: readMicrophone)
         }.value
     }

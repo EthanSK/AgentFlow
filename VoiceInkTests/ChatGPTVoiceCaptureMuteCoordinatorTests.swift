@@ -711,10 +711,10 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
 
         #expect(recorder.components(separatedBy:
             "ChatGPTVoiceCaptureMuteCoordinator.shared.prepareForCapture()"
-        ).count - 1 == 2)
+        ).count - 1 == 1)
         #expect(recorder.components(separatedBy:
             "ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture("
-        ).count - 1 == 3)
+        ).count - 1 == 1)
 
         let startPreparation = try #require(recorder.range(of:
             "ChatGPTVoiceCaptureMuteCoordinator.shared.prepareForCapture()"
@@ -737,16 +737,19 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
             "    func stopRecording("
         ))
         let resumeBody = recorder[resumeFunction.lowerBound..<stopFunction.lowerBound]
-        let resumePreparation = try #require(resumeBody.range(of:
-            "ChatGPTVoiceCaptureMuteCoordinator.shared.prepareForCapture()"
-        ))
+        let resumePreparation = try #require(resumeBody.range(of: "beginVoiceMuteCapture()"))
         let hardwareResume = try #require(resumeBody.range(of:
             "currentRecorder.resumeRecording()"
         ))
         #expect(resumePreparation.lowerBound < hardwareResume.lowerBound)
-        #expect(resumeBody.contains(
-            "ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture(muteLease)"
-        ))
+        #expect(resumeBody.contains("requestVoiceRestoration()"))
+        let engine = try String(contentsOf: transcriptionDirectory
+            .appendingPathComponent("Engine/VoiceInkEngine.swift"), encoding: .utf8)
+        let acceptedStart = try #require(engine.range(of: "recorder.beginVoiceMuteCapture()"))
+        let liveSession = try #require(engine.range(of: "sessions.append(session)",
+            range: acceptedStart.upperBound..<engine.endIndex))
+        #expect(acceptedStart.lowerBound < liveSession.lowerBound)
+        #expect(engine.contains("if !session.microphoneOff { recorder.beginVoiceMuteCapture() }"))
         #expect(!notifier.contains("ChatGPTVoiceCaptureMuteCoordinator.shared"))
         #expect(!transcriptionSources.contains("ChatGPTVoiceCaptureMuteCoordinator"))
     }

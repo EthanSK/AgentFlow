@@ -886,6 +886,56 @@ struct ChatGPTVoiceBackgroundResolutionTests {
             == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
     }
 
+    @Test(arguments: ["same", "replacement", "ended", "stop"])
+    func switchingAppsBeforeFloatingControlsAppearUsesOnlyTheActiveRecordingAndCall(change: String) async throws {
+        let h = BackgroundResolutionHarness()
+        await h.transport.reportRunningInput(false)
+        await h.transport.reportUnknownCallForReads(1)
+        await h.transport.configure(unknownMic: 1, unknownSpeaker: 1)
+        await h.gap.hold(2)
+        let lease = await h.coordinator.prepareForCapture()
+        try #require(await eventually { await h.gap.isWaiting() })
+        #expect(await h.transport.boundaryReadCount() == 2)
+        #expect(await h.transport.recorded().isEmpty)
+
+        switch change {
+        case "replacement": await h.transport.replaceCall()
+        case "ended": await h.transport.endCall()
+        case "stop": await h.coordinator.releaseCapture(lease)
+        default: break
+        }
+        await h.gap.release()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+
+        let posts = await h.transport.recorded()
+        #expect(posts.map(\.command) == (change == "same" ? ["speaker mute", "mic mute"] : []))
+        #expect(posts.allSatisfy { $0.call == h.transport.originalCall })
+        if change != "stop" { await h.coordinator.releaseCapture(lease) }
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let expected = change == "same" ? ["speaker mute", "mic mute", "speaker restore", "mic restore"] : []
+        #expect(await h.transport.recorded().map(\.command) == expected)
+    }
+
+    @Test func earlyVoiceRestoreStillReportsTheLaterHardwareEndExactlyOnce() async throws {
+        let events = BackgroundEventSender()
+        let h = BackgroundResolutionHarness(events: events)
+        let lease = await h.coordinator.prepareForCapture()
+        let firstPCM = Date(timeIntervalSince1970: 100)
+        await h.coordinator.captureStarted(lease, at: firstPCM)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        await h.coordinator.releaseCapture(lease, keepPairedUntilHardwareStops: true)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.states() == [false, false])
+        #expect(await events.recorded().map(\.phase) == ["started"])
+
+        let cutoff = Date(timeIntervalSince1970: 101)
+        await h.coordinator.captureStopped(lease, at: cutoff, reason: "stopped", endPairedCapture: true)
+        let recorded = await events.recorded()
+        #expect(recorded.map(\.phase) == ["started", "stopped"])
+        #expect(recorded.map(\.occurredAt) == [firstPCM, cutoff])
+        #expect(try #require(recorded.last).microphoneResult == "restoredVerified")
+    }
+
     @Test func replacementCallDuringRecoveryNeverReceivesTheOldInverse() async throws {
         let h = BackgroundResolutionHarness()
         let lease = await h.coordinator.prepareForCapture()

@@ -1024,6 +1024,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         if let active = activeRecordingSession {
             guard !active.shouldCancel, active.pendingStopDelay == nil else { return false }
+            recorder.requestVoiceRestoration()
             // Release the exact browser video at the accepted Stop. AUHAL and
             // realtime still capture the full configured tail independently.
             recorder.recordingActivity.finishVideoPause(for: active.startID, disposition: stopPlaybackDisposition)
@@ -1414,6 +1415,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         session.microphoneOff = typingFocusStartID == startID
         session.beganMicrophoneOff = session.microphoneOff
         session.hasCapturedAudio = !session.microphoneOff
+        if !session.microphoneOff { recorder.beginVoiceMuteCapture() }
         session.onTypingSubmit = { [weak self, weak session] in
             guard let self, let session else { return }
             Task { @MainActor in await self.finishTypedInput(session) }

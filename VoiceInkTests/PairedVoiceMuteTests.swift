@@ -1210,6 +1210,23 @@ struct PairedVoiceMuteCoordinatorTests {
         #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == nil)
     }
 
+    @Test func earlyLocalRestorationKeepsPairedSuppressionUntilHardwareEnds() async {
+        let fanOut = RecordingFanOut()
+        let coordinator = ChatGPTVoiceCaptureMuteCoordinator(
+            transport: PairedFakeVoiceTransport(snapshot: nil),
+            pairedFanOut: fanOut,
+            pairedLeaseTimer: ManualPairedTimer(),
+            backgroundStateResolution: true
+        )
+        let lease = await coordinator.prepareForCapture()
+        await coordinator.releaseCapture(lease, keepPairedUntilHardwareStops: true)
+        await coordinator.waitForPendingTransitionsForTesting()
+        #expect(fanOut.events == [.began(1)])
+
+        await coordinator.captureStopped(lease, at: Date(), reason: "stopped", endPairedCapture: true)
+        #expect(fanOut.events == [.began(1), .ended(1)])
+    }
+
     @Test func onlyCurrentLocalCaptureBoundariesReachPairedMacs() async {
         let fanOut = RecordingFanOut()
         let coordinator = ChatGPTVoiceCaptureMuteCoordinator(
