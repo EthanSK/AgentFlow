@@ -249,9 +249,18 @@ enum ChatGPTVoiceSessionBoundaryReader {
         uniqueActiveCall(since: launchDate, databaseURL: databaseURL)?.sessionID
     }
 
-    struct Identity {
+    struct Identity: Equatable, Sendable {
         let sessionID: UUID
         let threadID: String
+    }
+
+    // Ethan expects Voice to mute even if it was already running when recording began.
+    // An incomplete or ambiguous read is only grounds to recheck, never to toggle.
+    // — GPT-6.2 Sol
+    enum Lookup: Equatable, Sendable {
+        case active(Identity)
+        case none
+        case unknown
     }
 
     static func uniqueActiveCall(
@@ -259,12 +268,22 @@ enum ChatGPTVoiceSessionBoundaryReader {
         databaseURL: URL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".codex/sqlite/codex.db")
     ) -> Identity? {
+        guard case let .active(identity) = activeCall(since: launchDate, databaseURL: databaseURL)
+        else { return nil }
+        return identity
+    }
+
+    static func activeCall(
+        since launchDate: Date,
+        databaseURL: URL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".codex/sqlite/codex.db")
+    ) -> Lookup {
         var database: OpaquePointer?
         guard sqlite3_open_v2(databaseURL.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
               let database
         else {
             if let database { sqlite3_close(database) }
-            return nil
+            return .unknown
         }
         defer { sqlite3_close(database) }
 
@@ -281,38 +300,40 @@ enum ChatGPTVoiceSessionBoundaryReader {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK,
               let statement
-        else { return nil }
+        else { return .unknown }
         defer { sqlite3_finalize(statement) }
         guard sqlite3_bind_double(statement, 1, launchDate.timeIntervalSince1970 * 1000) == SQLITE_OK
-        else { return nil }
+        else { return .unknown }
 
         var active: [UUID: String] = [:]
         var count = 0
         while count < 2000 {
             switch sqlite3_step(statement) {
             case SQLITE_DONE:
-                return active.count == 1 ? active.first.map { Identity(sessionID: $0.key, threadID: $0.value) } : nil
+                if active.isEmpty { return .none }
+                guard active.count == 1, let match = active.first else { return .unknown }
+                return .active(Identity(sessionID: match.key, threadID: match.value))
             case SQLITE_ROW:
                 guard let rawID = sqlite3_column_text(statement, 0),
                       let id = UUID(uuidString: String(cString: rawID)),
                       let rawEvent = sqlite3_column_text(statement, 1),
                       let rawThreadID = sqlite3_column_text(statement, 2)
-                else { return nil }
+                else { return .unknown }
                 switch String(cString: rawEvent) {
                 case "session-started":
                     let threadID = String(cString: rawThreadID)
-                    guard active[id] == nil || active[id] == threadID else { return nil }
+                    guard active[id] == nil || active[id] == threadID else { return .unknown }
                     active[id] = threadID
                 case "session-ended":
-                    guard active[id] == nil || active[id] == String(cString: rawThreadID) else { return nil }
+                    guard active[id] == nil || active[id] == String(cString: rawThreadID) else { return .unknown }
                     active.removeValue(forKey: id)
-                default: return nil
+                default: return .unknown
                 }
                 count += 1
             default:
-                return nil
+                return .unknown
             }
         }
-        return nil
+        return .unknown
     }
 }

@@ -17,6 +17,16 @@ struct ChatGPTVoiceInputSnapshot: Equatable, Sendable {
     let isInputRunning: Bool
     let microphoneState: ChatGPTVoiceMicrophoneState?
     let call: ChatGPTVoiceCall?
+    let hasUncertainCallIdentity: Bool
+
+    init(applicationPID: pid_t, isInputRunning: Bool, microphoneState: ChatGPTVoiceMicrophoneState?,
+         call: ChatGPTVoiceCall?, hasUncertainCallIdentity: Bool = false) {
+        self.applicationPID = applicationPID
+        self.isInputRunning = isInputRunning
+        self.microphoneState = microphoneState
+        self.call = call
+        self.hasUncertainCallIdentity = hasUncertainCallIdentity
+    }
 }
 
 struct ChatGPTVoiceCaptureMuteLease: Equatable, Sendable {
@@ -682,8 +692,9 @@ actor ChatGPTVoiceCaptureMuteCoordinator {
             // Core Audio reports no running input. Only a readable control may act.
             if bound == nil { bound = snapshot.call }
             guard let call = bound else {
-                // A live input stream without a unique call is an unknown read: retry.
-                if snapshot.isInputRunning { continue }
+                // Voice can be active with its input paused. An uncertain identity
+                // uses the existing bounded checks and still cannot authorize a mute.
+                if snapshot.isInputRunning || snapshot.hasUncertainCallIdentity { continue }
                 microphoneOutcome = .noActiveVoice
                 microphoneDone = true
                 speakerDone = true
@@ -1330,12 +1341,24 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
     }
 
     private static func voiceCall(for application: NSRunningApplication) -> ChatGPTVoiceCall? {
-        guard !application.isTerminated,
-              let launchedAt = application.launchDate,
-              let identity = ChatGPTVoiceSessionBoundaryReader.uniqueActiveCall(since: launchedAt)
-        else { return nil }
-        return .init(applicationPID: application.processIdentifier, sessionID: identity.sessionID,
-                     threadID: UUID(uuidString: identity.threadID))
+        resolveVoiceCall(for: application).call
+    }
+
+    private static func resolveVoiceCall(for application: NSRunningApplication)
+        -> (call: ChatGPTVoiceCall?, hasUncertainCallIdentity: Bool) {
+        guard !application.isTerminated, let launchedAt = application.launchDate
+        else { return (nil, true) }
+
+        switch ChatGPTVoiceSessionBoundaryReader.activeCall(since: launchedAt) {
+        case let .active(identity):
+            let call = ChatGPTVoiceCall(applicationPID: application.processIdentifier, sessionID: identity.sessionID,
+                                       threadID: UUID(uuidString: identity.threadID))
+            return (call, false)
+        case .none:
+            return (nil, false)
+        case .unknown:
+            return (nil, true)
+        }
     }
 
     private static func postTargetedShortcut(
@@ -1396,14 +1419,17 @@ final class SystemChatGPTVoiceMuteTransport: ChatGPTVoiceMuteTransport, ChatGPTV
         // Local Voice can retain a valid call and readable controls while its
         // input stream is paused or rebuilding. Paired preflight keeps its
         // existing Core Audio requirement.
-        let call = inputIsRunning || forCaptureBoundary ? voiceCall(for: application) : nil
+        let identity = inputIsRunning || forCaptureBoundary
+            ? resolveVoiceCall(for: application)
+            : (call: nil, hasUncertainCallIdentity: false)
         return ChatGPTVoiceInputSnapshot(
             applicationPID: application.processIdentifier,
             isInputRunning: inputIsRunning,
-            microphoneState: call != nil && readMicrophone
+            microphoneState: identity.call != nil && readMicrophone
                 ? microphoneState(applicationPID: application.processIdentifier)
                 : nil,
-            call: call
+            call: identity.call,
+            hasUncertainCallIdentity: identity.hasUncertainCallIdentity
         )
     }
 

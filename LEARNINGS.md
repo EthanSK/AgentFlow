@@ -1,5 +1,20 @@
 # Learnings
 
+## 2026-12-06 — An inconclusive Codex Voice call lookup can recover during recording Start
+
+A Voice call can still be active with no running Core Audio input. The fresh
+ledger read now distinguishes a successful zero-call result from failures and
+multiple active candidates. Only the inconclusive case uses the existing bounded
+Start rechecks without a running input. A unique call and readable live controls
+still have to authorize each action. The capture path does not wait for this work.
+
+Mini Xcode checks exercised the actual coordinator with two inconclusive reads before
+a call was proven, no unique call through the full budget, and confirmed absence.
+The first case muted and restored only the same call. The other cases posted no keys.
+A separate installed-590 incident already detected the call and posted both shortcut
+types without confirming both resulting states. The identity fix does not account for
+that dispatch/effect failure.
+
 ## 2026-12-05 — Paired Voice mute defaults to ready Agent Bridge peers
 
 Build 589 distinguishes absent configuration from stored overrides. An absent

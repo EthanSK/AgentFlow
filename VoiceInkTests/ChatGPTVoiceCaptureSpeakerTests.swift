@@ -173,11 +173,13 @@ struct ChatGPTVoiceCaptureSpeakerTests {
     @Test func persistedBoundariesRejectStaleEndedAndAmbiguousCalls() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
+        let launch = Date(timeIntervalSince1970: 2)
+        #expect(ChatGPTVoiceSessionBoundaryReader.activeCall(since: launch, databaseURL: url) == .unknown)
         var handle: OpaquePointer?
         try #require(sqlite3_open(url.path, &handle) == SQLITE_OK)
         let database = try #require(handle)
         defer { sqlite3_close(database) }
-        let launch = Date(timeIntervalSince1970: 2)
+        #expect(ChatGPTVoiceSessionBoundaryReader.activeCall(since: launch, databaseURL: url) == .unknown)
         let older = UUID()
         let newer = UUID()
         func exec(_ sql: String) throws {
@@ -191,11 +193,13 @@ struct ChatGPTVoiceCaptureSpeakerTests {
         }
         try exec("CREATE TABLE thread_timeline_ledger(host_id, thread_id, sequence, payload_json)")
         try insert(older, "session-started", 1000, 1)
+        #expect(ChatGPTVoiceSessionBoundaryReader.activeCall(since: launch, databaseURL: url) == .none)
         #expect(ChatGPTVoiceSessionBoundaryReader.uniqueActiveSession(since: launch, databaseURL: url) == nil)
         try insert(call.sessionID, "session-started", 3000, 2)
         #expect(ChatGPTVoiceSessionBoundaryReader.uniqueActiveSession(since: launch, databaseURL: url) == call.sessionID)
         #expect(ChatGPTVoiceSessionBoundaryReader.uniqueActiveCall(since: launch, databaseURL: url)?.threadID == "thread")
         try insert(newer, "session-started", 4000, 3)
+        #expect(ChatGPTVoiceSessionBoundaryReader.activeCall(since: launch, databaseURL: url) == .unknown)
         #expect(ChatGPTVoiceSessionBoundaryReader.uniqueActiveSession(since: launch, databaseURL: url) == nil)
         try insert(call.sessionID, "session-ended", 5000, 4)
         #expect(ChatGPTVoiceSessionBoundaryReader.uniqueActiveSession(since: launch, databaseURL: url) == newer)

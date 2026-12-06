@@ -377,6 +377,7 @@ private actor BackgroundResolutionTransport: ChatGPTVoiceMuteTransport, ChatGPTV
     let originalCall = ChatGPTVoiceCall(applicationPID: 42, sessionID: UUID())
     private var call: ChatGPTVoiceCall?
     private var reportsRunningInput = true
+    private var unknownCallReadsRemaining = 0
     private var boundaryReads = 0
     private var microphone = Channel()
     private var speaker = Channel()
@@ -412,6 +413,11 @@ private actor BackgroundResolutionTransport: ChatGPTVoiceMuteTransport, ChatGPTV
             await withCheckedContinuation { blockedRead = $0 }
         }
         clock.advance(readDuration)
+        if unknownCallReadsRemaining > 0 {
+            unknownCallReadsRemaining -= 1
+            return .init(applicationPID: 42, isInputRunning: reportsRunningInput, microphoneState: nil,
+                         call: nil, hasUncertainCallIdentity: true)
+        }
         let state = readMicrophone && call != nil ? read(&microphone) : nil
         return .init(applicationPID: 42, isInputRunning: call != nil && reportsRunningInput,
                      microphoneState: state.map { $0 ? .muted : .listening }, call: call)
@@ -457,6 +463,7 @@ private actor BackgroundResolutionTransport: ChatGPTVoiceMuteTransport, ChatGPTV
     func reads() -> [Int] { [microphone.reads, speaker.reads] }
     func boundaryReadCount() -> Int { boundaryReads }
     func reportRunningInput(_ running: Bool) { reportsRunningInput = running }
+    func reportUnknownCallForReads(_ count: Int) { unknownCallReadsRemaining = count }
     func endCall() { call = nil }
     /// Actual native state, independent of any lagging label.
     func states() -> [Bool] { [microphone.muted, speaker.muted] }
@@ -555,6 +562,51 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         await h.coordinator.releaseCapture(lease)
         await h.coordinator.waitForPendingTransitionsForTesting()
         #expect(recorder.recorded().last?.phase == .dismissed)
+    }
+
+    @Test func uncertainCallWithPausedInputIsRetriedAndRestoredForTheSameCall() async {
+        let h = BackgroundResolutionHarness()
+        await h.transport.reportRunningInput(false)
+        await h.transport.reportUnknownCallForReads(2)
+
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let posts = await h.transport.recorded()
+        #expect(posts.map(\.command) == ["speaker mute", "mic mute"])
+        #expect(posts.allSatisfy { $0.call == h.transport.originalCall })
+        #expect(await h.transport.states() == [true, true])
+
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command)
+            == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
+        #expect(await h.transport.states() == [false, false])
+    }
+
+    @Test func unresolvedCallWithPausedInputNeverPostsAndKnownAbsenceStopsImmediately() async {
+        let uncertain = BackgroundResolutionHarness()
+        await uncertain.transport.reportRunningInput(false)
+        let limit = ChatGPTVoiceStateResolutionPolicy.checkDelays.count
+        await uncertain.transport.reportUnknownCallForReads(limit)
+        let uncertainLease = await uncertain.coordinator.prepareForCapture()
+        await uncertain.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await uncertain.transport.boundaryReadCount() == limit)
+        #expect(await uncertain.transport.recorded().isEmpty)
+
+        let absent = BackgroundResolutionHarness()
+        await absent.transport.endCall()
+        let absentLease = await absent.coordinator.prepareForCapture()
+        await absent.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await absent.transport.boundaryReadCount() == 1)
+        #expect(await absent.transport.recorded().isEmpty)
+
+        await uncertain.transport.endCall()
+        await uncertain.coordinator.releaseCapture(uncertainLease)
+        await absent.coordinator.releaseCapture(absentLease)
+        await uncertain.coordinator.waitForPendingTransitionsForTesting()
+        await absent.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await uncertain.transport.recorded().isEmpty)
+        #expect(await absent.transport.recorded().isEmpty)
     }
 
     @Test func unreadableThenReadableGetsFastEarlyChecksWithoutBlindPosts() async throws {
