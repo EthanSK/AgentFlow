@@ -1,5 +1,16 @@
 # VoiceInk++ failed approaches and regression ledger
 
+### Repeating a Codex Voice toggle after a timer and two contrary labels
+
+- Installed build 590 posted each channel three times in a single recording
+  Start. Ethan saw mute, unmute, then mute. The first repeats followed the
+  original posts by 1.03–1.05 seconds. A label can lag even when the toggle
+  already applied, and a second press can undo it.
+- Keep the existing bounded reads. Reconsider retries after a posted action
+  only if the desktop integration has an idempotent directional setter or
+  an acknowledgement that proves the prior action did not apply.
+
+
 ## 2026-12-02 — Comparing the whole Bridge snapshot with the private import list
 
 Hosted 581 run 46908005715 stopped at the portable companion test. The

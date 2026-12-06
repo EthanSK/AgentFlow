@@ -1,5 +1,21 @@
 # Learnings
 
+## 2026-12-06 — A stale Voice label cannot authorize a second toggle
+
+Ethan saw mute, unmute, then mute within one Start. The running build posted
+three toggles for each channel. The second posts were already more than one
+second after the first. The prior 500 ms settle and two contrary reads still
+allowed a stale label to trigger another toggle.
+
+The installed app only exposes channel toggle shortcuts. Track one unconfirmed
+post per channel and exact call. A reversed or unreadable label keeps it pending.
+A matching label settles the post, and a proven replacement call starts fresh.
+A genuine transport refusal before dispatch can retry inside the existing
+window. If dispatch occurs but the shortcut is swallowed, remain unconfirmed
+and skip another automatic toggle on that call until matching readback arrives.
+The 5 s bound still limits active checking. A pending marker is passive across
+boundaries and gives no authority to restore a user-owned choice.
+
 ## 2026-12-06 — Queue local Voice at accepted recording boundaries
 
 Ethan requested the local Codex Voice mute as the first capture work at Start

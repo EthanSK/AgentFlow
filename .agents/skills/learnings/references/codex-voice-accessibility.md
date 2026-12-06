@@ -1,5 +1,17 @@
 # Codex Voice controls and exposure
 
+## One pending toggle per channel — 6 December 2026, build 596
+
+Once an event pair is posted, keep the exact call and requested state pending
+until readable matching state arrives or the call changes. A late, contrary or
+missing label cannot say that Codex rejected the command. Never use timer expiry
+to authorize another toggle, even across a quick Stop or successor capture. A
+transport refusal that proves no key was sent can retry inside the existing
+bounded checks. The app still cannot distinguish a swallowed shortcut from
+late native application, so report that result as unconfirmed. This supersedes
+the 500 ms/two-contradiction policy described below. Preserve earliest boundary
+dispatch, paired-device ownership and 300 ms shortcut spacing.
+
 ## Accepted Start and Stop — 6 December 2026, build 595
 
 Begin the local Voice check once the recording owns microphone admission, ahead
@@ -17,7 +29,7 @@ post by themselves cannot locate the exact failure. No new foreground or window
 observer is required for the bounded check sequence. Log accepted request,
 dispatch, readback and first/last captured PCM as separate facts.
 
-## Current requested recording policy — bounded retries, 2026-11-28 (build 573 source)
+## Earlier bounded retry policy — 28 November 2026 (build 573 source)
 
 Ethan's later 28 November request: "instead of just doing one attempt, it does
 multiple attempts and it keeps its check of the accessibility elements ... just
