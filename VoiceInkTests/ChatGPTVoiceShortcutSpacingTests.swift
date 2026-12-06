@@ -765,6 +765,68 @@ struct ChatGPTVoiceBackgroundResolutionTests {
         await h.coordinator.waitForPendingTransitionsForTesting()
     }
 
+    @Test func stopWaitsForTheSameCallPanelAndRestoresOnceWhenTheControlsReturn() async throws {
+        let events = BackgroundEventSender()
+        let h = BackgroundResolutionHarness(events: events)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.captureStarted(lease, at: Date(timeIntervalSince1970: 100))
+        await h.coordinator.waitForPendingTransitionsForTesting()
+
+        // Both controls are unavailable, while the call and its native mute
+        // state are still present. Waking the existing retry watches readback only.
+        await h.transport.setUnknown(microphone: 100, speaker: 100)
+        let checksBeforeStop = await h.transport.boundaryReadCount()
+        let secondStopWait = await h.gap.count() + 2
+        await h.gap.hold(secondStopWait)
+        await h.coordinator.captureStopped(lease, at: Date(timeIntervalSince1970: 101), reason: "stopped")
+        await h.coordinator.releaseCapture(lease)
+        let paused = await eventually { await h.gap.isWaiting() }
+        #expect(paused)
+        #expect(await h.transport.boundaryReadCount() == checksBeforeStop + 2)
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute"])
+
+        await h.transport.setUnknown(microphone: 0, speaker: 0)
+        await h.gap.release()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        let commands = await h.transport.recorded()
+        #expect(commands.map(\.command) == ["speaker mute", "mic mute", "speaker restore", "mic restore"])
+        #expect(commands.allSatisfy { $0.call == h.transport.originalCall })
+        #expect(await h.transport.states() == [false, false])
+        #expect(try #require(await events.recorded().last).microphoneResult == "restoredVerified")
+    }
+
+    @Test func unreadableStopExpiresWithoutAReplayAndTheNextNewlyOwnedCaptureCanRestore() async throws {
+        let events = BackgroundEventSender()
+        let h = BackgroundResolutionHarness(events: events)
+        let lease = await h.coordinator.prepareForCapture()
+        await h.coordinator.captureStarted(lease, at: Date(timeIntervalSince1970: 100))
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        await h.transport.setUnknown(microphone: 100, speaker: 100)
+        await h.coordinator.captureStopped(lease, at: Date(timeIntervalSince1970: 101), reason: "stopped")
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["speaker mute", "mic mute"])
+        #expect(try #require(await events.recorded().last).microphoneResult == "stateUnreadable")
+
+        // Later readable controls do not resurrect expired ownership. Model
+        // the known unmuted state that allowed the next recording's own mutes.
+        await h.transport.setUnknown(microphone: 0, speaker: 0)
+        await h.transport.manualSet(microphone: false, speaker: false)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().count == 2)
+
+        let next = await h.coordinator.prepareForCapture()
+        await h.coordinator.captureStarted(next, at: Date(timeIntervalSince1970: 108))
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        await h.coordinator.captureStopped(next, at: Date(timeIntervalSince1970: 109), reason: "stopped")
+        await h.coordinator.releaseCapture(next)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) ==
+                ["speaker mute", "mic mute", "speaker mute", "mic mute", "speaker restore", "mic restore"])
+        #expect(await h.transport.states() == [false, false])
+        #expect(try #require(await events.recorded().last).microphoneResult == "restoredVerified")
+    }
+
     @Test func aGenuinelyMissedRestoreIsUnverifiedAndDoesNotPostAgainOnThatCall() async throws {
         let events = BackgroundEventSender()
         let h = BackgroundResolutionHarness(events: events)
