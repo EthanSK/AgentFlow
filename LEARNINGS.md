@@ -1,5 +1,24 @@
 # Learnings
 
+## 2026-12-06 — Crazy Mode preserves the original motion, with a separate speed limit
+
+Ethan named the uncapped recorder-outline animation Crazy Mode and asked to turn
+it off on his Mac. The Interface checkbox persists with the other settings.
+Missing preferences retain the original animation. Older backups omit the
+choice without replacing the current setting.
+
+Off integrates a ceiling of 6× the five-second outline baseline. It applies
+after the existing input or transcription speed is calculated, including
+momentum carried into transcription. Clipping phase would instead freeze or
+jump the colours. The cap retains ordinary slow motion, coasting, the loading
+direction, the existing visual clock and static Reduce Motion.
+
+The final Mini Xcode test action passed 191 tests, including a real AppKit click
+on the shared SwiftUI checkbox, changes in the rendered outline, and persistence
+in an isolated defaults suite. The first fixture's raw accessibility lookup
+could not see that hosted control, so the passing test uses the existing native
+click fixture.
+
 ## 2026-12-06 — Posting Enter did not submit the current Codex draft
 
 Installed build 590 logged a Primary paste and one HID Enter. Codex logged the
