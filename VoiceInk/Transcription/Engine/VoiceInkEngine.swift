@@ -2502,6 +2502,9 @@ class VoiceInkEngine: NSObject, ObservableObject {
     //     unwinds; here we just flag + mark it cancelling.
     func cancelSession(_ session: RecordingSession) async {
         if session.phase == .recording {
+            // A re-press while Start is still opening the mic is an accepted
+            // Cancel. Revoke its pending Voice changes before capture cleanup.
+            if activeRecordingSession === session { recorder.requestVoiceRestoration() }
             recorder.recordingActivity.finishVideoPause(for: session.startID)
         }
         // VIPPDebug: poison point. For a recording session this is a clean discard; for an

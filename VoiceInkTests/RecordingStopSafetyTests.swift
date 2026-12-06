@@ -146,7 +146,13 @@ struct RecordingStopSafetyTests {
 
         let cancel = try #require(engine.range(of: "    func cancelSession(_ session: RecordingSession)"))
         let reset = try #require(engine.range(of: "    func resetRecordingSession()"))
-        #expect(engine[cancel.upperBound..<reset.lowerBound].contains("session.pendingStopDelay?.cancel()"))
+        let cancelBody = engine[cancel.upperBound..<reset.lowerBound]
+        let cancelRestoresVoice = try #require(cancelBody.range(
+            of: "if activeRecordingSession === session { recorder.requestVoiceRestoration() }"
+        ))
+        let cancelStopsMedia = try #require(cancelBody.range(of: "recorder.recordingActivity.finishVideoPause("))
+        #expect(cancelRestoresVoice.lowerBound < cancelStopsMedia.lowerBound)
+        #expect(cancelBody.contains("session.pendingStopDelay?.cancel()"))
         #expect(engine[reset.upperBound...].contains("session.pendingStopDelay?.cancel()"))
     }
 
