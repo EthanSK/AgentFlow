@@ -7,6 +7,34 @@ import Testing
 struct RecorderOutlineActivityTests {
     private let start = Date(timeIntervalSinceReferenceDate: 12_345)
 
+    @Test func cappedActivityFollowsOrdinarySpeedAndCoastsAfterSustainedInput() {
+        let style = RecorderCaptureOutlineStyle.self
+        var activity = RecorderOutlineActivity(at: start)
+        activity.addText(units: 8, at: start)
+        let quietInput = start.addingTimeInterval(0.10)
+        #expect(abs(activity.phase(at: quietInput, crazyModeEnabled: false) - activity.phase(at: quietInput)) < 1e-10)
+
+        for index in 1...600 {
+            let date = start.addingTimeInterval(Double(index) / 10)
+            let phaseBefore = activity.phase(at: date, crazyModeEnabled: false)
+            activity.addText(units: 4, at: date)
+            #expect(abs(phaseBefore - activity.phase(at: date, crazyModeEnabled: false)) < 1e-12)
+        }
+        let last = start.addingTimeInterval(60)
+        let interval = 0.001
+        for offset in stride(from: 0.0, through: 15, by: 0.01) {
+            let date = last.addingTimeInterval(offset)
+            let delta = RecorderCaptureOutlineTrace.wrapped(
+                activity.phase(at: date.addingTimeInterval(interval), crazyModeEnabled: false)
+                    - activity.phase(at: date, crazyModeEnabled: false)
+            )
+            let renderedSpeed = delta * style.lapDuration / interval
+            let expectedSpeed = min(style.maximumCappedSpeed, activity.speed(at: date))
+            #expect(abs(renderedSpeed - expectedSpeed) < 0.01)
+        }
+        #expect(activity.speed(at: last) > style.maximumCappedSpeed)
+    }
+
     @Test func idleIsSlowAndSustainedFasterInputBuildsMoreSpeedWithoutACap() {
         var fast = RecorderOutlineActivity(at: start)
         var slow = fast

@@ -161,6 +161,9 @@ enum BackupImporter {
         if let outlineEnabled = general.recorderCaptureOutlineEnabled {
             UserDefaults.standard.set(outlineEnabled, forKey: RecorderCaptureOutlinePreference.preferenceKey)
         }
+        if let crazyModeEnabled = general.recorderOutlineCrazyModeEnabled {
+            UserDefaults.standard.set(crazyModeEnabled, forKey: RecorderOutlineCrazyModePreference.key)
+        }
         if let progressEnabled = general.voiceControlProgressEnabled {
             UserDefaults.standard.set(progressEnabled, forKey: ChatGPTVoiceControlProgressPreference.key)
         }

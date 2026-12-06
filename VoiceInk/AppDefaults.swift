@@ -30,6 +30,7 @@ enum AppDefaults {
             "AppendTrailingSpace": true,
             "RecorderType": "mini",
             RecorderCaptureOutlinePreference.preferenceKey: RecorderCaptureOutlinePreference.defaultValue,
+            RecorderOutlineCrazyModePreference.key: RecorderOutlineCrazyModePreference.defaultValue,
             // Off by default: sending recent Codex/dictation text to OpenAI is opt-in.
             RecentTranscriptContextSettings.enabledKey: false,
 

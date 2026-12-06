@@ -255,6 +255,7 @@ struct SettingsView: View {
                 }
 
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
+                RecorderOutlineCrazyModeCheckbox()
                 Toggle("Voice Control Progress", isOn: $voiceControlProgressEnabled)
                 Text("Show attempts and results when Agent Flow mutes or restores Codex Voice for recording.")
                     .settingsDescription()
@@ -362,6 +363,17 @@ struct SettingsView: View {
         }
         .labelsHidden()
         .fixedSize()
+    }
+}
+
+struct RecorderOutlineCrazyModeCheckbox: View {
+    @AppStorage(RecorderOutlineCrazyModePreference.key)
+    private var crazyModeEnabled = RecorderOutlineCrazyModePreference.defaultValue
+
+    var body: some View {
+        Toggle("Crazy Mode", isOn: $crazyModeEnabled)
+            .toggleStyle(.checkbox)
+            .help("Let the outline keep speeding up while you speak, type or wait for transcription. When off, its speed has a limit.")
     }
 }
 

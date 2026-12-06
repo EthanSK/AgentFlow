@@ -13,10 +13,12 @@ struct RecorderCaptureOutlineTests {
         let decoder = JSONDecoder()
         let old = try decoder.decode(GeneralBackup.self, from: Data("{}".utf8))
         #expect(old.recorderCaptureOutlineEnabled == nil)
+        #expect(old.recorderOutlineCrazyModeEnabled == nil)
         let disabled = try decoder.decode(GeneralBackup.self,
-            from: Data("{\"recorderCaptureOutlineEnabled\":false}".utf8))
+            from: Data("{\"recorderCaptureOutlineEnabled\":false,\"recorderOutlineCrazyModeEnabled\":false}".utf8))
         let restored = try decoder.decode(GeneralBackup.self, from: JSONEncoder().encode(disabled))
         #expect(restored.recorderCaptureOutlineEnabled == false)
+        #expect(restored.recorderOutlineCrazyModeEnabled == false)
     }
 
     // Formerly outlineFollowsLiveCaptureAndProcessingButNotPauseOrTyping:
@@ -439,6 +441,108 @@ struct RecorderCaptureOutlineTests {
             #expect(abs(rate - style.processingSpeed(elapsed: elapsed)) < 0.002)
         }
         #expect(style.frameInterval == 1.0 / 30.0)
+    }
+
+    @Test func cappedProcessingKeepsItsDirectionAndLimitsCarriedSpeed() {
+        let style = RecorderCaptureOutlineStyle.self
+        let start = Date(timeIntervalSinceReferenceDate: 12_345.125)
+        var charged = RecorderOutlineActivity(at: start.addingTimeInterval(-60))
+        for index in 0..<600 {
+            charged.addText(units: 4, at: start.addingTimeInterval(-60 + Double(index) / 10))
+        }
+        #expect(charged.speed(at: start) > style.maximumCappedSpeed)
+        for activity: RecorderOutlineActivity? in [nil, charged] {
+            func phase(_ elapsed: TimeInterval, crazyModeEnabled: Bool) -> Double {
+                style.flowPhase(at: start.addingTimeInterval(elapsed), isProcessing: true,
+                    processingStartedAt: start, activity: activity, crazyModeEnabled: crazyModeEnabled)
+            }
+            #expect(phase(0, crazyModeEnabled: false)
+                == style.flowPhase(at: start, activity: activity, crazyModeEnabled: false))
+            let interval = 0.001
+            for elapsed in [0.0, 1, 2, 60, 3_600, 86_400] {
+                let travel = -RecorderCaptureOutlineTrace.wrapped(
+                    phase(elapsed + interval, crazyModeEnabled: false) - phase(elapsed, crazyModeEnabled: false))
+                let speed = travel * style.lapDuration / interval
+                let expected = activity == nil
+                    ? min(style.maximumCappedSpeed, style.processingSpeed(elapsed: elapsed))
+                    : style.maximumCappedSpeed
+                #expect(abs(speed - expected) < 0.005)
+            }
+            #expect(phase(2, crazyModeEnabled: false) != phase(2, crazyModeEnabled: true))
+        }
+    }
+
+    @Test @MainActor func nativeCrazyModeCheckboxChangesTheMountedOutlineAndPersists() async throws {
+        let suite = "AgentFlowTests.crazy-mode.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = RecorderOutlineCrazyModePreference.key
+        let start = Date(timeIntervalSinceReferenceDate: 12_345.125)
+        let date = start.addingTimeInterval(4.2)
+        let panel = MiniRecorderPanel(contentRect: NSRect(x: 100, y: 100, width: 500, height: 114))
+        let root = VStack(alignment: .leading, spacing: 12) {
+            RecorderOutlineCrazyModeCheckbox()
+                .frame(height: 18, alignment: .leading)
+            RecorderCaptureOutline(shape: RoundedRectangle(cornerRadius: 16),
+                isProcessing: true, processingStartedAt: start,
+                reduceMotionForPreview: false, frameDateForPreview: date)
+                .background(.black)
+                .frame(height: 60)
+        }
+        .padding(12)
+        .frame(width: 500, height: 114)
+        .defaultAppStorage(defaults)
+        let host = ScaledRecorderHostingView(rootView: AnyView(root), scale: 1)
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil); panel.close() }
+        host.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+
+        func image(of rect: NSRect? = nil) throws -> Data {
+            host.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            let region = rect ?? host.bounds
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: region))
+            host.cacheDisplay(in: region, to: bitmap)
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+
+        func clickCheckbox() async throws {
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            let point = NSPoint(x: 19, y: 93)
+            let down = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+                modifierFlags: [], timestamp: timestamp, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            let up = try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
+                modifierFlags: [], timestamp: timestamp + 0.05, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
+            // Dispatch to this fixture window only, using the existing recorder
+            // mouse-test pattern. No system event or physical input. — GPT-6.2 Sol
+            NSApp.postEvent(up, atStart: false)
+            NSApp.sendEvent(down)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+
+        let outline = NSRect(x: 12, y: host.isFlipped ? 42 : 12, width: 476, height: 60)
+        let onOutline = try image(of: outline)
+        let onImage = try image()
+        try await clickCheckbox()
+        #expect(defaults.object(forKey: key) as? Bool == false)
+        #expect(UserDefaults(suiteName: suite)?.object(forKey: key) as? Bool == false)
+        let offImage = try image()
+        #expect(onImage != offImage)
+        #expect(try image(of: outline) != onOutline)
+        try await clickCheckbox()
+        #expect(defaults.object(forKey: key) as? Bool == true)
+        #expect(try image(of: outline) == onOutline)
+        if let directory = ProcessInfo.processInfo.environment["VIPP_CRAZY_MODE_SNAPSHOT_DIR"] {
+            let folder = URL(fileURLWithPath: directory, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try onImage.write(to: folder.appendingPathComponent("crazy-mode-on.png"))
+            try offImage.write(to: folder.appendingPathComponent("crazy-mode-off.png"))
+        }
     }
 
     @Test @MainActor func processingClockBelongsToTheSessionAndDoesNotStartDuringStopTail() throws {
