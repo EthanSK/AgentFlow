@@ -1,5 +1,20 @@
 # Learnings
 
+## 2026-12-07 — VS Code startup snapshots have an integer-millisecond clock
+
+Agent Flow 601 missed two real VS Code startup selections while a fresh
+highlight reached the Better Git bridge in the same session. Those logs do
+not identify the exact predicate that failed. The installed companion uses
+JavaScript Date.now() for its fresh snapshot, while the native request sent a
+fractional millisecond. A direct fixture of the production Swift validator
+rejected a genuine snapshot from the same tick.
+
+Build 602 compares the request at the companion's whole-millisecond
+resolution. A reply from the preceding tick still fails, as do incorrect
+nonce, PID, surface or capture intent. The current selection remains a
+one-shot read of the source app at start. The typing-focus ordering, delays,
+live gesture checks and Primary paste/Enter are unchanged.
+
 ## 2026-12-07 — Restore the exact pre-experiment Primary delivery
 
 Ethan rejected the repeated-Enter experiment after reporting that Return sometimes
