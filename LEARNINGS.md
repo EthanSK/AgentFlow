@@ -1,5 +1,32 @@
 # Learnings
 
+## 2026-12-07 — Hand Codex click focus to one owner without dropping Claude
+
+The maintained Focus Inspector and the live M4 launch source matched before
+this change. Codex plain/highlight clicks and exact-input restoration on app
+return share its listener and worker with Claude plain-click focus. Stopping
+that whole helper would remove Claude too. The explicit `--no-codex-focus`
+launch argument now skips both new and queued Codex requests before any pane
+read or focus write, while preserving Claude, saved Pause/focus choices and
+Agent Flow's existing recording/typing notifications. Runtime status exposes
+`codex_focus_enabled`; a plist alone is not running-state proof.
+
+All 227 helper fixtures passed on the Mini with `/usr/bin/python3`, including
+the explicit ownership split, queued-work rejection and continued Claude
+focus. Homebrew Python lacked AppKit on that worker; a second wrapper result
+misread a printed newline even though unittest passed. The corrected named
+output check and full suite passed in Fleet job
+`20261207-170008-agent-flow-codex-focus-handoff-test-f96c2a`.
+
+Preparation does not complete the migration. The live helper remains enabled
+until Model Bar's replacement passes its own acceptance and its owner requests
+the coordinated cutover. Retire the old process normally, start one helper with
+the explicit flag, verify fresh status, then enable Model Bar. Preserve any
+saved opt-out. No helper, LaunchAgent or saved preference was found on the M1,
+so there is no inherited helper opt-in to copy there. Primary's ordinary paste
+and single Enter, queue targeting and installed Agent Flow are outside this
+helper-only change.
+
 ## 2026-12-07 — VS Code startup snapshots have an integer-millisecond clock
 
 Agent Flow 601 missed two real VS Code startup selections while a fresh

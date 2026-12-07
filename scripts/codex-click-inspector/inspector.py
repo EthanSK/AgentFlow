@@ -340,6 +340,9 @@ class Inspector(NSObject):
         # the only agent-operated UI validation path; live Codex stays user-only.
         self.reader = None if OPTIONS.demo else AXReader()
         self.focuser = PaneInputFocuser(self.reader) if self.reader else None
+        # Model Bar takes Codex ownership only after its verified cutover.
+        # Keep Claude's shared listener and worker independent of that choice.
+        self.codex_focus_enabled = not OPTIONS.no_codex_focus
         self.focus_inputs, self.mouse_down_point, self.down_monitor = True, None, None  # Ethan: on by default.
         # Off until Agent Flow says otherwise, so a helper restarted mid-session just focuses inputs as usual.
         self.typing_box_returns_keyboard = False
@@ -518,6 +521,8 @@ class Inspector(NSObject):
             host = Path(str(url.path())).name if url else ""
             if host in ("Codex.app", "ChatGPT.app"):
                 self.sequence += 1  # Returning must not revive an old delayed click.
+                if not getattr(self, "codex_focus_enabled", True):
+                    return
                 self.enqueue_click(AppFocusRequest(name == K.NSWorkspaceDidDeactivateApplicationNotification,
                     app.processIdentifier(), host, self.sequence, self.key_count()))
             return
@@ -547,6 +552,7 @@ class Inspector(NSObject):
                        "monitor_active": bool(self.monitor is not None and self.monitor.enabled()),
                        "worker_alive": bool(self.reader and self.thread.is_alive()),
                        "paused": self.paused, "focus_inputs": self.focus_inputs,
+                       "codex_focus_enabled": getattr(self, "codex_focus_enabled", True),
                        "events_seen": self.events_seen, "codex_clicks": self.codex_clicks}
             if hasattr(self, "health"):
                 runtime.update(self.health.snapshot())
@@ -771,6 +777,9 @@ class Inspector(NSObject):
             self.position.setStringValue_("No current sample")
             self.details.setString_("")
             return
+        if not getattr(self, "codex_focus_enabled", True):
+            self.sequence += 1
+            return
         self.codex_clicks += 1
         if self.window and self.window.isVisible():
             self.event_status.setStringValue_(f"LIVE · clicks received: {self.events_seen} · Codex: {self.codex_clicks} · reading…")
@@ -822,6 +831,11 @@ class Inspector(NSObject):
 
     @objc.python_method
     def process_request(self, request):
+        # Also reject already-queued Codex work before sampling or writing focus.
+        # Claude tuples keep their existing current-input guards and click rules.
+        is_codex = isinstance(request, AppFocusRequest) or request[5] != CLAUDE_BUNDLE_ID
+        if is_codex and not getattr(self, "codex_focus_enabled", True):
+            return
         if isinstance(request, AppFocusRequest):
             # Returning by mouse can enqueue activation after mouse-down has
             # already advanced sequence. Let that in-progress click choose the
@@ -1175,6 +1189,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="Synthetic data only; no AX reader or global event monitor")
     parser.add_argument("--background", action="store_true")
+    parser.add_argument("--no-codex-focus", action="store_true")
     commands = parser.add_mutually_exclusive_group()
     commands.add_argument("--show-inspector", action="store_true")
     commands.add_argument("--hide-inspector", action="store_true")

@@ -1,5 +1,24 @@
 # Codex Focus Inspector
 
+## Coordinated Model Bar handover
+
+The helper owns Codex focus by default. After the replacement has passed its
+acceptance checks, start this helper with `--no-codex-focus` to transfer that
+ownership. The flag skips Codex click/highlight and app-return requests before
+they enter the worker, and rejects any such request that was already queued.
+The shared listener, Claude click handling, saved Pause/focus choices and Agent
+Flow notifications remain available. A fresh `--status` reply includes
+`runtime.codex_focus_enabled` for checking the actual running state.
+
+Render an explicit handover LaunchAgent with
+`python3 launch_agent.py --no-codex-focus /opt/homebrew/bin/python3`.
+Keep the original arguments until the Model Bar owner reports a qualified
+replacement. At cutover, Model Bar stays held while this helper exits normally.
+Change the single existing LaunchAgent, launch one helper with the flag, and
+require a fresh status reply showing Codex disabled and Claude's shared worker
+ready before Model Bar starts its handler. Preserve an intentional Pause or
+focus opt-out. A helper absent on another Mac provides no saved opt-in to copy.
+
 A separate background helper with an optional development window. It does not change Agent Flow,
 paste text, move the pointer, read message text or store logs. Its only write is
 the **Focus that pane's input when I click its chat area** checkbox at the top,
