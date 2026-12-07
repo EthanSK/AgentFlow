@@ -811,9 +811,10 @@ class CursorPaster {
     // process and pointer activity, so extra keys never require a draft read or focus change.
     @MainActor
     static func primaryCodexEnterFollowupGuard(for key: AutoSendKey) -> (() -> Bool)? {
+        // Both desktop shells use this identity. Ethan's current Codex workspace
+        // runs in ChatGPT.app, so the bundle filename cannot be part of the gate.
         guard key == .enter, let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier == CodexConversationContextPolicy.bundleIdentifier,
-              app.bundleURL?.lastPathComponent == "Codex.app" else { return nil }
+              app.bundleIdentifier == CodexConversationContextPolicy.bundleIdentifier else { return nil }
         let pid = app.processIdentifier
         let clickTypes: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let clickCounts = clickTypes.map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) }

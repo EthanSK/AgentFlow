@@ -3,8 +3,8 @@
 ## Current timing — the original send, with two short Codex follow-ups
 
 Ethan explicitly requested the old paste and Enter behavior with a few ordinary
-Enter presses. In build 599 the first key keeps the same 500 ms allowance.
-Plain-Enter Primary delivery beginning in foreground Codex can issue two more
+Enter presses. In build 600 the first key keeps the same 500 ms allowance.
+Plain-Enter Primary delivery beginning in foreground Codex, including the ChatGPT desktop shell that hosts it, can issue two more
 keys, 45 ms apart, within a short deadline. A changed foreground process, new
 pointer-down, cancellation, newer recording, or recorder focus stops the
 extras. The app does not read the composer, confirm acceptance or move focus.
