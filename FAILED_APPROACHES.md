@@ -11,6 +11,17 @@
   an acknowledgement that proves the prior action did not apply.
 
 
+## 2026-12-07 — Blind repeated Enter can queue the same Codex draft more than once
+
+Tested the installed Codex build 5307 submit and enqueue callbacks in isolation
+with synthetic input and a controlled 140 ms preparation delay. Three ordinary
+Enters 45 ms apart captured the same draft before it cleared and created three
+distinct queue IDs. With fast preparation and a deliberately dropped first key,
+the second key succeeded without a duplicate. The late-preparation case rejects
+a fixed burst as a general reliability fix. Build 597 retains one Enter and no
+Accessibility draft gate. Reconsider only with a reliable submission lock or
+idempotency guarantee from the recipient before the second submission.
+
 ## 2026-12-07 — Make exact Codex draft readback a prerequisite for Primary Send
 
 The 911ac391 foreground Codex exception in build 596 replaced Primary Enter
