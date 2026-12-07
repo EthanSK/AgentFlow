@@ -11,6 +11,21 @@
 ---
 
 
+## 2026-12-07 — Keep the old paste and use ordinary Codex Enter follow-ups
+
+Ethan explicitly asked again for a few spaced Enter presses after learning
+that Codex can enqueue duplicates during slow preparation. Build 599 retains
+the original 500 ms first-key allowance for Primary. Plain Enter beginning
+in foreground Codex can get up to two extra presses, 45 ms apart. These
+presses own no editor and stop on a changed process, a pointer-down, recorder
+focus, a superseding recording, or the short deadline. Paste-only, modified
+keys, other apps and saved Next do not use the follow-ups.
+
+The 46-test Mini selection includes balanced key events and cancellation after
+the first gap. The user reported normal typing again on 598 before the 599
+change. Native focus receipts alone cannot identify a keyboard recipient or
+the source of duplicated letters.
+
 ## 2026-12-07 — Draft verification stopped Primary before Send
 
 Installed build 596 pasted twice into Codex and then reported
