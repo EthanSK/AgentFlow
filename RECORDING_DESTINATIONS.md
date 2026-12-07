@@ -2,21 +2,14 @@
 
 ## Current timing — the original send, with two short Codex follow-ups
 
-Ethan explicitly requested the old paste and Enter behavior with a few ordinary
-Enter presses. In build 600 the first key keeps the same 500 ms allowance.
-Plain-Enter Primary delivery beginning in foreground Codex, including the ChatGPT desktop shell that hosts it, can issue two more
-keys, 45 ms apart, within a short deadline. A changed foreground process, new
-pointer-down, cancellation, newer recording, or recorder focus stops the
-extras. The app does not read the composer, confirm acceptance or move focus.
-The production Codex renderer can enqueue duplicates when preparation spans
-all three presses. Other apps, modifiers, paste-only and saved Next use their
-existing routes.
-
-On 2026-12-07 Ethan asked to go back to the old way of sending Enter so he
-could keep working. Primary again posts one system-focused Enter for a
-plain-Enter Mode after the existing 500 ms allowance. The Codex-specific
-pre-submit draft check from build 596 blocked the action after pasting.
-The opt-in Codex queue and saved Next routes keep their own rules.
+On 2026-12-07 Ethan superseded the repeated-Enter experiment and requested the
+exact paste-and-Enter behavior from a few days earlier. Build 601 restores
+`CursorPaster.swift` and `TranscriptionDelivery.swift` byte-for-byte to the
+December 3 baseline `0dc6826c`: current-input paste, the existing 500 ms allowance,
+and one configured key. Primary does not find or focus a recipient input, read
+its draft, classify its app, or retry Enter. Separate Mode resolution, context
+capture, the opt-in Codex queue and saved Next routes retain their existing roles.
+The reported blue pane outline does not establish which component moved focus.
 
 On 2026-11-28 Ethan requested Enter another 100 ms later after occasional missed
 submissions. The normal Primary allowance is now 500 ms. Paste-only still skips

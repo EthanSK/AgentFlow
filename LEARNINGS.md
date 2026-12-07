@@ -1,5 +1,19 @@
 # Learnings
 
+## 2026-12-07 — Restore the exact pre-experiment Primary delivery
+
+Ethan rejected the repeated-Enter experiment after reporting that Return sometimes
+outlined the pane rather than submitting. He requested the exact behavior from a
+few days earlier. Both current delivery files before the experiment are identical
+to the December 3 checkpoint `0dc6826c`. Build 601 restores those two files and
+the original keyboard guard tests byte-for-byte: one current-input paste, the
+existing 500 ms allowance, and one configured key. The old normal path neither
+finds nor focuses a recipient input; Accessibility permission authorizes its
+keyboard events. Mode resolution and separate context/Next helpers may still
+read Accessibility outside that path. The pane-outline cause is unproved, so
+this rollback does not claim to repair a separate focus helper.
+
+
 ---
 **Date:** 2026-12-07T12:54:35Z
 **Trigger:** Ethan reported the feature missing while looking at Settings on 2026-12-07.

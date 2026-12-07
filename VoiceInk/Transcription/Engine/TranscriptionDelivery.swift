@@ -757,7 +757,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
     /// Base VoiceInk's current-input route, intentionally free of every app-specific
     /// saved-input mechanism. The system keyboard focus at each ordinary event decides
     /// where it goes; there is no saved-destination fallback or semantic Send.
-    /// Keep the established delayed key and Ethan's explicit plain Enter follow-ups in Codex.
+    /// Ethan restored one delayed Send on 2026-11-09: no recipient reads or retries.
     /// Compact prompt/file-link content does not change this one-paste boundary.
     private func deliverPrimaryToCurrentSystemInput(
         _ pastedText: String,
@@ -771,7 +771,6 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         defer { FocusLockService.shared.clearLock() }
         // Primary already awaits this MainActor operation. Do not create a new
         // queued Task only to await it; a busy HUD can delay that extra turn.
-        let canFollowCodexEnter = CursorPaster.primaryCodexEnterFollowupGuard(for: autoSendKey)
         let pasteResult = await CursorPaster.pasteAtCursorAndWaitUntilPosted(pastedText)
         vippLog.info("paste: primary current-input command completed result=\(String(describing: pasteResult), privacy: .public) currentInput=true")
         switch pasteResult {
@@ -788,7 +787,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         }
 
         // Paste-only stays immediate. For auto-send, preserve the approved
-        // allowance and the original first key, without AX read-back or an early attempt.
+        // allowance and exactly one generic key; no AX read-back or early attempt.
         if autoSendKey.isEnabled {
             try? await Task.sleep(nanoseconds: Self.primaryCurrentInputSettleNanoseconds)
         }
@@ -818,8 +817,9 @@ final class TranscriptionDelivery: TranscriptionDelivering {
             // Keep Primary generic and current-input-driven. Do not send through
             // the shared System Events process: killing a timed-out osascript does
             // not cancel the Apple Event already wedged inside that singleton, so
-            // every later recording can lose Return. Post the original global HID
-            // down/up after the approved paste allowance, without a hold or saved target.
+            // every later recording can lose Return. Post exactly one global HID
+            // down/up after the approved paste allowance—no key hold, retry,
+            // app classifier or target.
             method: .cgEvent,
             // This app's editor is never a destination for its own finished
             // message. Inspect only our local responder, not a saved input/app.
@@ -831,13 +831,6 @@ final class TranscriptionDelivery: TranscriptionDelivering {
             // Keep a privacy-safe record of local dispatch even when info logs
             // are not retained. The recipient's acceptance is a separate event.
             vippLog.notice("paste: primary current-input HID auto-send issued=true paste=posted return=posted verification=unavailable settleMs=\(Self.primaryCurrentInputSettleNanoseconds / 1_000_000) key=\(queuedAutoSend.effectiveKey.rawValue, privacy: .public)")
-            if queuedAutoSend.effectiveKey == .enter, let canFollowCodexEnter {
-                let count = await CursorPaster.postPrimaryCodexEnterFollowups(canPost: {
-                    canFollowCodexEnter() && !RecorderTypingTextView.ownsKeyboard
-                        && resolveQueuedAutoSend(autoSendKey).effectiveKey == .enter
-                })
-                vippLog.notice("paste: primary Codex ordinary Enter follow-ups posted=\(count, privacy: .public)")
-            }
         case .actionGuardRefused:
             vippLog.notice("paste: primary current-input dispatch paste=posted return=guardRefused")
             showAutoSendFailure(
