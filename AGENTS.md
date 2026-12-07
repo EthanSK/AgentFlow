@@ -8,6 +8,10 @@ only want the app should follow SETUP.md and use the notarized download, not bui
 
 These repository-specific rules are mandatory for every future agent working on recording destinations, mouse-button handling, focus restoration, recorder UI, paste delivery, or auto-send.
 
+## Codex desktop app name
+
+Codex is called ChatGPT on Ethan's Mac: his Codex workspace runs inside `/Applications/ChatGPT.app`, with native bundle identifier `com.openai.codex`. Do not require the filename `Codex.app` merely because Ethan says Codex. When a feature actually needs app identification, verify the relevant runtime identity rather than guessing from the product name. User-requested — 2026-12-07.
+
 ## Repository learnings contract
 
 - Use the public `.agents/skills/learnings` skill automatically before fixes, regressions, fragile workflow changes, destination/delivery work, or investigations that resemble an earlier failure. Search both `LEARNINGS.md` and `FAILED_APPROACHES.md` before proposing a mechanism.
