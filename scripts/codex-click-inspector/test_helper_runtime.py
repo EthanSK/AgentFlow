@@ -204,7 +204,8 @@ class LifecycleTests(unittest.TestCase):
         runtime = instance.publish.call_args.kwargs["runtime"]
         self.assertEqual(runtime, {"event_source_revision": 7, "last_reconnect_reason": "wake",
                                   "monitor_active": True, "worker_alive": True, "paused": False,
-                                  "focus_inputs": True, "events_seen": 12, "codex_clicks": 4})
+                                  "focus_inputs": True, "codex_focus_enabled": True,
+                                  "events_seen": 12, "codex_clicks": 4})
 
     def test_release_spanning_reconnect_never_becomes_a_plain_click(self):
         owner = inspector.Inspector.alloc().init()
@@ -269,7 +270,7 @@ class LifecycleTests(unittest.TestCase):
     def test_startup_registers_event_driven_recovery_without_starting_claude(self):
         owner = inspector.Inspector.alloc().init()
         workspace_center = Mock()
-        with patch.object(inspector, "OPTIONS", SimpleNamespace(demo=False, background=True, show_inspector=False)), \
+        with patch.object(inspector, "OPTIONS", SimpleNamespace(demo=False, background=True, show_inspector=False, no_codex_focus=False)), \
                 patch.object(inspector, "AXReader"), patch.object(inspector, "PaneInputFocuser"), \
                 patch.object(inspector, "ClaudePromptFocuser"), \
                 patch.object(inspector, "CLAUDE_FOCUS_ENABLED", False), \
@@ -406,6 +407,59 @@ class LifecycleTests(unittest.TestCase):
             stable.symlink_to(target)
             self.assertEqual(configuration(stable, directory, directory)["ProgramArguments"][0], str(stable))
 
+    def test_codex_cutover_is_explicit_in_the_launch_arguments(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original = configuration("/usr/bin/python3", directory, directory)
+            handed_over = configuration("/usr/bin/python3", directory, directory, codex_focus_enabled=False)
+            self.assertNotIn("--no-codex-focus", original["ProgramArguments"])
+            self.assertEqual(handed_over["ProgramArguments"],
+                             original["ProgramArguments"] + ["--no-codex-focus"])
+            self.assertEqual({k: v for k, v in original.items() if k != "ProgramArguments"},
+                             {k: v for k, v in handed_over.items() if k != "ProgramArguments"})
+
+
+class CodexOwnershipTests(unittest.TestCase):
+    def owner(self):
+        owner = inspector.Inspector.alloc().init()
+        owner.codex_focus_enabled, owner.paused = False, False
+        owner.focus_inputs, owner.sequence, owner.events_seen = True, 10, 0
+        owner.mouse_down_point = SimpleNamespace(x=100.0, y=200.0)
+        owner.pending, owner.reader, owner.focuser = Mock(), Mock(), Mock()
+        return owner
+
+    def test_disabled_codex_click_does_not_enqueue_or_sample_a_pane(self):
+        owner = self.owner()
+        app = Mock()
+        app.bundleURL.return_value.path.return_value = "/Applications/ChatGPT.app"
+        with patch.object(inspector.K, "NSWorkspace") as workspace:
+            workspace.sharedWorkspace.return_value.frontmostApplication.return_value = app
+            owner.clicked(Mock())
+        owner.pending.put_nowait.assert_not_called()
+        owner.reader.sample.assert_not_called()
+        self.assertEqual(owner.sequence, 11)
+
+    def test_disabled_codex_departure_and_return_do_not_enqueue_work(self):
+        owner = self.owner()
+        app = Mock()
+        app.bundleURL.return_value.path.return_value = "/Applications/Codex.app"
+        note = Mock()
+        note.userInfo.return_value = {inspector.K.NSWorkspaceApplicationKey: app}
+        for name in (inspector.K.NSWorkspaceDidDeactivateApplicationNotification,
+                     inspector.K.NSWorkspaceDidActivateApplicationNotification):
+            note.name.return_value = name
+            owner.workspaceChanged_(note)
+        owner.pending.put_nowait.assert_not_called()
+        self.assertEqual(owner.sequence, 12)
+
+    def test_disabled_codex_drops_already_queued_click_and_app_return(self):
+        owner = self.owner()
+        click = (10, 100, 200, 42, 0, "ChatGPT.app", "", None, 0)
+        for request in (click, inspector.AppFocusRequest(True, 42, "ChatGPT.app", 10, 0),
+                        inspector.AppFocusRequest(False, 42, "ChatGPT.app", 10, 0)):
+            owner.process_request(request)
+        owner.reader.sample.assert_not_called()
+        owner.focuser.remember.assert_not_called()
+        owner.focuser.restore.assert_not_called()
 
 
 class AppReturnTests(unittest.TestCase):

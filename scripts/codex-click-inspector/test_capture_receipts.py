@@ -11,9 +11,10 @@ import inspector
 
 
 class ClaudeClickRoutingTests(unittest.TestCase):
-    def route(self, gesture: ClickGesture, *, newer_click: bool = False):
+    def route(self, gesture: ClickGesture, *, newer_click: bool = False, codex_focus_enabled: bool = True):
         owner = SimpleNamespace(sequence=2 if newer_click else 1, paused=False, focus_inputs=True,
-                                reader=Mock(), claude_click_focuser=Mock(), key_count=lambda: 0)
+                                reader=Mock(), claude_click_focuser=Mock(), key_count=lambda: 0,
+                                codex_focus_enabled=codex_focus_enabled)
         owner.focus_claude_click = lambda *args: inspector.Inspector.focus_claude_click(owner, *args)
         owner.claude_click_focuser.focus_clicked_pane.return_value = "fixture status"
         inspector.Inspector.process_request(owner, (1, 100, 620, 7, time.monotonic() - 1, inspector.CLAUDE_BUNDLE_ID, "", gesture, 0))
@@ -32,6 +33,11 @@ class ClaudeClickRoutingTests(unittest.TestCase):
 
     def test_newer_click_cancels_the_claude_focus(self):
         self.route(ClickGesture(), newer_click=True).claude_click_focuser.focus_clicked_pane.assert_not_called()
+
+    def test_claude_still_focuses_after_codex_ownership_moves(self):
+        owner = self.route(ClickGesture(), codex_focus_enabled=False)
+        owner.claude_click_focuser.focus_clicked_pane.assert_called_once()
+        owner.reader.sample.assert_not_called()
 
 
 class ClickFocusTests(unittest.TestCase):
