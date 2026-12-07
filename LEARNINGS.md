@@ -27,6 +27,13 @@ so there is no inherited helper opt-in to copy there. Primary's ordinary paste
 and single Enter, queue targeting and installed Agent Flow are outside this
 helper-only change.
 
+The coordinated M4 helper cutover subsequently completed after a fresh
+Agent Flow ready reply at its final action boundary. The old helper exited
+normally; the new helper confirmed Codex disabled, one healthy shared worker,
+unchanged saved choices and foreground, with the same native Agent Flow
+process. Model Bar's installation and actual pane-click acceptance remain
+owned by its separate migration; helper health alone does not prove a click.
+
 ## 2026-12-07 — VS Code startup snapshots have an integer-millisecond clock
 
 Agent Flow 601 missed two real VS Code startup selections while a fresh
