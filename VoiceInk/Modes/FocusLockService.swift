@@ -90,24 +90,6 @@ final class FocusLockService: ObservableObject {
         let placeholder: String?
     }
 
-    // Primary's Codex Send uses an already-focused composer at delivery time.
-    // It has no saved Next destination, replacement-wrapper lookup or write access.
-    struct CurrentCodexComposer {
-        fileprivate let app: NSRunningApplication
-        fileprivate let element: AXUIElement
-        fileprivate let window: AXUIElement
-        fileprivate let windowTitle: String
-        fileprivate let pane: CodexRecordingCapture.Pane
-        let threadID: UUID
-
-        func matches(_ other: Self) -> Bool {
-            app.processIdentifier == other.app.processIdentifier
-                && threadID == other.threadID
-                && CFEqual(element, other.element)
-                && CFEqual(window, other.window)
-        }
-    }
-
     struct ApplicationIdentitySnapshot {
         let applicationBundleName: String
         let bundleIdentifier: String
@@ -2568,88 +2550,6 @@ final class FocusLockService: ObservableObject {
         )
     }
 
-    func currentCodexComposer(in app: NSRunningApplication) -> CurrentCodexComposer? {
-        guard let focus = systemFocusedElement(),
-              focus.pid == app.processIdentifier,
-              let window = owningWindow(for: focus.element),
-              let title = stringAttribute(kAXTitleAttribute, from: window) else { return nil }
-        let pane = CodexRecordingCapture.focusedComposerPane(in: window, editor: focus.element)
-        let id: UUID
-        switch pane {
-        case .main:
-            let ids = CodexRecordingCapture.localIDs(named: title)
-            guard ids.count == 1, let match = ids.first else { return nil }
-            id = match
-        case .side(let match): id = match
-        case .unknown: return nil
-        }
-        let composer = CurrentCodexComposer(
-            app: app, element: focus.element, window: window, windowTitle: title, pane: pane, threadID: id
-        )
-        return ownsCurrentCodexFocus(composer) ? composer : nil
-    }
-
-    func hasSystemKeyboardFocus(inProcess pid: pid_t) -> Bool {
-        systemFocusedElement()?.pid == pid
-    }
-
-    private func ownsCurrentCodexFocus(_ composer: CurrentCodexComposer) -> Bool {
-        let pid = composer.app.processIdentifier
-        guard !composer.app.isTerminated,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let focus = systemFocusedElement(), focus.pid == pid,
-              CFEqual(focus.element, composer.element),
-              let window = owningWindow(for: focus.element),
-              CFEqual(window, composer.window) else { return false }
-        return true
-    }
-
-    func currentCodexDraft(in composer: CurrentCodexComposer) -> FocusedInputTextSnapshot? {
-        guard ownsCurrentCodexFocus(composer),
-              stringAttribute(kAXTitleAttribute, from: composer.window) == composer.windowTitle,
-              CodexRecordingCapture.focusedComposerPane(in: composer.window, editor: composer.element) == composer.pane,
-              composer.pane != .main || CodexRecordingCapture.localIDs(named: composer.windowTitle) == [composer.threadID],
-              let draft = readTextSnapshot(from: composer.element),
-              ownsCurrentCodexFocus(composer) else { return nil }
-        return draft
-    }
-
-    func pressSend(
-        in composer: CurrentCodexComposer, canSubmit: @escaping () -> Bool
-    ) async -> NearbySubmitButtonResult {
-        guard AXIsProcessTrusted(),
-              let body = codexComposerBody(containing: composer.element) else { return .unavailable }
-        return await pressNearbySubmitButton(
-            element: composer.element,
-            window: composer.window,
-            app: composer.app,
-            pid: composer.app.processIdentifier,
-            preserveSystemFocusAcrossAction: false,
-            allowsTargetedBackgroundClick: false,
-            waitForUnavailableCandidate: false,
-            traversalPreflight: { self.ownsCurrentCodexFocus(composer) },
-            actionPreflight: { self.ownsCurrentCodexFocus(composer) },
-            irreversibleActionPreflight: nil,
-            codexComposerBody: body,
-            finalContextPreflight: canSubmit,
-            postActionFocusGuard: { true }
-        )
-    }
-
-    private func codexComposerBody(containing element: AXUIElement) -> AXUIElement? {
-        var node: AXUIElement? = element
-        for _ in 0..<16 {
-            guard let current = node else { break }
-            var classes: CFTypeRef?
-            if AXUIElementCopyAttributeValue(current, "AXDOMClassList" as CFString, &classes) == .success,
-               (classes as? [String])?.contains(where: { $0.hasPrefix("ComposerLayoutBody-") }) == true {
-                return current
-            }
-            node = elementAttribute(kAXParentAttribute, from: current)
-        }
-        return nil
-    }
-
     /// Read-only proof that the frozen exact input still owns system keyboard focus.
     /// Delivery uses this at the irreversible Cmd-V/Return boundaries so a later click
     /// routes through non-activating exact delivery instead of activating the saved app
@@ -2780,8 +2680,6 @@ final class FocusLockService: ObservableObject {
         traversalPreflight: () -> Bool,
         actionPreflight: () -> Bool,
         irreversibleActionPreflight: (() async -> Bool)?,
-        codexComposerBody: AXUIElement? = nil,
-        finalContextPreflight: (() -> Bool)? = nil,
         postActionFocusGuard: () -> Bool
     ) async -> NearbySubmitButtonResult {
         guard !app.isTerminated, traversalPreflight() else { return .unavailable }
@@ -2797,7 +2695,6 @@ final class FocusLockService: ObservableObject {
                 window: window,
                 app: app,
                 pid: pid,
-                codexComposerBody: codexComposerBody,
                 boundary: traversalPreflight
             )
             switch lookup {
@@ -2844,7 +2741,6 @@ final class FocusLockService: ObservableObject {
             window: window,
             app: app,
             pid: pid,
-            codexComposerBody: codexComposerBody,
             boundary: traversalPreflight
         )
         guard actionPreflight() else { return .focusLostBeforeAction }
@@ -2863,8 +2759,6 @@ final class FocusLockService: ObservableObject {
             preserveSystemFocusAcrossAction: preserveSystemFocusAcrossAction,
             allowsTargetedBackgroundClick: allowsTargetedBackgroundClick,
             preflight: actionPreflight,
-            codexComposerBody: codexComposerBody,
-            finalContextPreflight: finalContextPreflight,
             postActionFocusGuard: postActionFocusGuard
         )
         // A candidate existed and was uniquely re-found, so a final refusal means its
@@ -2884,7 +2778,6 @@ final class FocusLockService: ObservableObject {
         window: AXUIElement,
         app: NSRunningApplication,
         pid: pid_t,
-        codexComposerBody: AXUIElement?,
         boundary: () -> Bool
     ) async -> NearbySubmitButtonLookup {
         guard boundary() else {
@@ -2936,7 +2829,6 @@ final class FocusLockService: ObservableObject {
                             editorFrame: editorFrame,
                             app: app,
                             pid: pid,
-                            codexComposerBody: codexComposerBody,
                             diagnostics: traversalState
                         ) {
                             candidates.append(candidate)
@@ -2996,7 +2888,6 @@ final class FocusLockService: ObservableObject {
                 return .ready(candidate)
             }
             if unique.count > 1 { return .ambiguous }
-            if let codexComposerBody, CFEqual(container, codexComposerBody) { break }
             editorBranch = container
         }
         logSemanticSendSearchFailure(
@@ -3034,7 +2925,6 @@ final class FocusLockService: ObservableObject {
         editorFrame: CGRect,
         app: NSRunningApplication,
         pid: pid_t,
-        codexComposerBody: AXUIElement?,
         diagnostics: BoundedTraversalState? = nil
     ) -> NearbySubmitButtonCandidate? {
         guard !CFEqual(candidateElement, editor),
@@ -3057,14 +2947,14 @@ final class FocusLockService: ObservableObject {
         case .labelled(let value):
             label = value
             usesAuditedUnlabelledContract = false
-            if Self.provenSubmitLabel(value, isCurrentCodexComposer: codexComposerBody != nil) != nil {
+            if Self.isProvenSemanticSendLabel(value) {
                 diagnostics?.labelledSendButtons += 1
             } else {
                 diagnostics?.labelledOtherButtons += 1
             }
         case .unlabelled:
             label = nil
-            usesAuditedUnlabelledContract = codexComposerBody == nil && Self.matchesAuditedOpenAISubmitBuild(app)
+            usesAuditedUnlabelledContract = Self.matchesAuditedOpenAISubmitBuild(app)
             diagnostics?.unlabelledButtons += 1
             if usesAuditedUnlabelledContract {
                 diagnostics?.auditedUnlabelledButtons += 1
@@ -3073,13 +2963,9 @@ final class FocusLockService: ObservableObject {
             diagnostics?.unreadableLabelButtons += 1
             return nil
         }
-        guard Self.provenSubmitLabel(label, isCurrentCodexComposer: codexComposerBody != nil) != nil
+        guard Self.isProvenSemanticSendLabel(label)
                 || usesAuditedUnlabelledContract else {
             return nil
-        }
-        if let body = codexComposerBody {
-            guard let candidateBody = self.codexComposerBody(containing: candidateElement),
-                  CFEqual(candidateBody, body) else { return nil }
         }
 
         switch boolAttribute(kAXEnabledAttribute, from: candidateElement) {
@@ -3139,8 +3025,6 @@ final class FocusLockService: ObservableObject {
         preserveSystemFocusAcrossAction: Bool,
         allowsTargetedBackgroundClick: Bool,
         preflight: () -> Bool,
-        codexComposerBody: AXUIElement?,
-        finalContextPreflight: (() -> Bool)?,
         postActionFocusGuard: () -> Bool
     ) async -> NearbySubmitButtonResult {
         guard preflight(), !Task.isCancelled,
@@ -3154,8 +3038,7 @@ final class FocusLockService: ObservableObject {
             window: window,
             editorFrame: editorFrame,
             app: app,
-            pid: pid,
-            codexComposerBody: codexComposerBody
+            pid: pid
         )
         let revalidatedSameElement = revalidatedCandidate.map {
             CFEqual($0.element, candidate.element)
@@ -3181,8 +3064,7 @@ final class FocusLockService: ObservableObject {
 
         let auditedBuildStillMatches = candidate.usesAuditedUnlabelledContract
             && Self.matchesAuditedOpenAISubmitBuild(app)
-        guard finalContextPreflight?() ?? preflight(),
-              !Task.isCancelled else { return .unavailable }
+        guard preflight(), !Task.isCancelled else { return .unavailable }
         let focusBeforeAction: (element: AXUIElement, pid: pid_t)?
         if preserveSystemFocusAcrossAction {
             guard let currentFocus = systemFocusedElement() else {
@@ -3216,8 +3098,6 @@ final class FocusLockService: ObservableObject {
             currentAuditedUnlabelledContract = false
         }
 
-        let provenLabel = Self.provenSubmitLabel(currentLabel, isCurrentCodexComposer: codexComposerBody != nil)
-        guard currentLabel == nil || provenLabel != nil else { return .unavailable }
         let semanticBoundaryProven = Self.isProvenSemanticSendBoundary(
             isUnambiguous: true,
             pidMatches: true,
@@ -3225,7 +3105,7 @@ final class FocusLockService: ObservableObject {
             geometryMatches: true,
             roleMatches: true,
             enabled: true,
-            label: provenLabel,
+            label: currentLabel,
             labelWasReadable: labelWasReadable,
             allowsAuditedUnlabelledSend: currentAuditedUnlabelledContract,
             hasPressAction: true,
@@ -3296,7 +3176,7 @@ final class FocusLockService: ObservableObject {
             geometryMatches: true,
             roleMatches: true,
             enabled: true,
-            label: provenLabel,
+            label: currentLabel,
             labelWasReadable: labelWasReadable,
             allowsAuditedUnlabelledSend: currentAuditedUnlabelledContract,
             hasPressAction: true,
@@ -3769,17 +3649,6 @@ final class FocusLockService: ObservableObject {
         default:
             return false
         }
-    }
-
-    // Codex gives the same native composer control named Send or Queue and
-    // routes both through its submit handler. Queue is only a submit action
-    // inside the exact currently focused Codex composer.
-    static func provenSubmitLabel(_ label: String?, isCurrentCodexComposer: Bool) -> String? {
-        if isCurrentCodexComposer,
-           label?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "queue" {
-            return "submit"
-        }
-        return isProvenSemanticSendLabel(label) ? label : nil
     }
 
     private static func matchesAuditedOpenAISubmitBuild(

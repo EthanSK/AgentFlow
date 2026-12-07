@@ -149,13 +149,7 @@ struct CodexRecordingCapture {
             && (value(node, "AXDOMClassList") as? [String])?.contains("thread-scroll-container") == true
     }
 
-    static func focusedComposerPane(in window: AXUIElement, editor: AXUIElement) -> Pane {
-        conversation(in: window, focused: editor, requiresComposer: true)
-    }
-
-    private static func conversation(
-        in window: AXUIElement, focused: AXUIElement?, requiresComposer: Bool = false
-    ) -> Pane {
+    private static func conversation(in window: AXUIElement, focused: AXUIElement?) -> Pane {
         var node = focused
         var inConversation = false
         var pane = Pane.unknown
@@ -163,12 +157,7 @@ struct CodexRecordingCapture {
         var inComposer = false
         for _ in 0..<60 {
             guard let current = node else { break }
-            if CFEqual(current, window) {
-                if pane != .unknown && (inComposer || (!requiresComposer && inConversation)) {
-                    return pane
-                }
-                break
-            }
+            if CFEqual(current, window) { if (inConversation || inComposer) && pane != .unknown { return pane }; break }
             if editor && !inComposer {
                 // The desktop composer is a sibling of the Conversation region.
                 inComposer = (value(current, "AXDOMClassList") as? [String])?.contains {
@@ -177,7 +166,7 @@ struct CodexRecordingCapture {
             }
             let subrole = value(current, kAXSubroleAttribute) as? String
             if subrole == "AXTabPanel" || value(current, kAXRoleAttribute) as? String == "AXTabPanel" {
-                guard inComposer || (!requiresComposer && inConversation) else { return .unknown }
+                guard inConversation || inComposer else { return .unknown }
                 pane = sidePane(identifier: value(current, "AXDOMIdentifier") as? String)
                 guard pane != .unknown else { return .unknown }
             }
@@ -185,7 +174,6 @@ struct CodexRecordingCapture {
             if isCodexConversation(current) { inConversation = true }
             node = element(current, kAXParentAttribute)
         }
-        guard !requiresComposer else { return .unknown }
         var pending = [(window, false)]
         var seen = 0
         var found = false

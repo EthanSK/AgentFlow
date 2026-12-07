@@ -7714,14 +7714,6 @@ struct VoiceInkTests {
         #expect(actionCount == 2)
     }
 
-    @Test @MainActor func nativeQueueIsOnlyASubmitActionInsideTheCurrentCodexComposer() {
-        #expect(FocusLockService.provenSubmitLabel("Queue", isCurrentCodexComposer: true) == "submit")
-        #expect(FocusLockService.provenSubmitLabel("Queue", isCurrentCodexComposer: false) == nil)
-        #expect(FocusLockService.provenSubmitLabel("Steer", isCurrentCodexComposer: true) == nil)
-        #expect(FocusLockService.provenSubmitLabel("Stop", isCurrentCodexComposer: true) == nil)
-        #expect(FocusLockService.provenSubmitLabel("Send", isCurrentCodexComposer: true) == "Send")
-    }
-
     @MainActor
     @Test func CodexTraversalMergesNavigationVisibleAndOrdinaryChildren() {
         #expect(FocusLockService.mergedTraversalChildren(
@@ -7889,49 +7881,6 @@ struct VoiceInkTests {
         )
     }
 
-    @Test @MainActor func codexPrimarySuspectsAnEditedOrUnrelatedDraftAndKeepsItUnsent() {
-        let empty = FocusLockService.FocusedInputTextSnapshot(text: "Work with Codex", placeholder: "Work with Codex")
-        let occupied = FocusLockService.FocusedInputTextSnapshot(text: "first recording ", placeholder: nil)
-        #expect(TranscriptionDelivery.codexPasteMatches(
-            pastedText: "test draft", before: empty, after: "test draft\n", ownedPreviousDraft: nil
-        ))
-        #expect(!TranscriptionDelivery.codexPasteMatches(
-            pastedText: "test draft", before: empty, after: "", ownedPreviousDraft: nil
-        ))
-        #expect(!TranscriptionDelivery.codexPasteMatches(
-            pastedText: "test draft", before: empty, after: "test draft!", ownedPreviousDraft: nil
-        ))
-        #expect(!TranscriptionDelivery.codexPasteMatches(
-            pastedText: "test draft", before: occupied, after: "first recording test draft", ownedPreviousDraft: nil
-        ))
-        #expect(TranscriptionDelivery.codexPasteMatches(
-            pastedText: "test draft", before: occupied, after: "first recording test draft", ownedPreviousDraft: occupied.text
-        ))
-    }
-
-    @Test func codexPrimaryReceiptNeedsTheMatchingUserMessageAndChat() throws {
-        let chat = UUID()
-        func message(
-            in thread: UUID = UUID(), type: String = "UserMessage", text: String = "test draft"
-        ) throws -> Data {
-            try JSONSerialization.data(withJSONObject: [
-                "type": "event_msg",
-                "payload": [
-                    "type": "item_completed", "thread_id": thread.uuidString.lowercased(),
-                    "item": ["type": type, "content": [["type": "text", "text": text]]]
-                ]
-            ])
-        }
-        #expect(CodexDraftSubmissionReceipt.matchesUserMessage(try message(in: chat), draft: "test draft", threadID: chat))
-        #expect(!CodexDraftSubmissionReceipt.matchesUserMessage(try message(), draft: "test draft", threadID: chat))
-        #expect(!CodexDraftSubmissionReceipt.matchesUserMessage(
-            try message(in: chat, type: "AgentMessage"), draft: "test draft", threadID: chat
-        ))
-        #expect(!CodexDraftSubmissionReceipt.matchesUserMessage(
-            try message(in: chat, text: "later test draft"), draft: "test draft", threadID: chat
-        ))
-    }
-
     @Test func primaryDeliveryUsesOnlyBaseVoiceInkSystemFocusedCommands() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -7953,15 +7902,6 @@ struct VoiceInkTests {
         let pasteBody = deliverySource[pasteStart.lowerBound..<primaryStart.lowerBound]
         #expect(pasteBody.contains("if target.destination.usesBaseCurrentInputDelivery"))
         #expect(pasteBody.contains("await deliverPrimaryToCurrentSystemInput("))
-        let codexRoute = try #require(pasteBody.range(of: "await deliverPrimaryToCurrentCodexComposer("))
-        let codexBodyStart = try #require(pasteBody.range(
-            of: "    private func deliverPrimaryToCurrentCodexComposer("
-        ))
-        let codexBody = pasteBody[codexBodyStart.lowerBound..<pasteBody.endIndex]
-        #expect(pasteBody[..<codexRoute.lowerBound].contains("autoSendKey == .enter"))
-        #expect(codexBody.contains("focus.pressSend(in: composer)"))
-        #expect(!codexBody.contains("CursorPaster.performAutoSend("))
-        #expect(!codexBody.contains("activate("))
         #expect(pasteBody.contains("target.destination.usesAppSpecificExactDelivery"))
         let primaryRoute = try #require(pasteBody.range(
             of: "if target.destination.usesBaseCurrentInputDelivery"

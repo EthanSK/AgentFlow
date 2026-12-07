@@ -152,13 +152,10 @@ class CursorPaster {
     }
 
     @MainActor
-    static func pasteAtCursorAndWaitUntilPosted(
-        _ text: String,
-        canPost: @escaping @MainActor () -> Bool = { true }
-    ) async -> PasteResult {
+    static func pasteAtCursorAndWaitUntilPosted(_ text: String) async -> PasteResult {
         // An already-awaited Primary paste needs no new Task/main-run-loop turn.
         // Keep the same FIFO lease, own-HUD guard and one system-focused Cmd-V.
-        await performPasteSession(text, canPost: canPost)
+        await performPasteSession(text, canPost: { true })
     }
 
     @MainActor
