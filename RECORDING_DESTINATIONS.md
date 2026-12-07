@@ -1,6 +1,16 @@
 # Recording destination controls (VoiceInk++)
 
-## Current timing — one Send after the existing paste allowance
+## Current timing — the original send, with two short Codex follow-ups
+
+Ethan explicitly requested the old paste and Enter behavior with a few ordinary
+Enter presses. In build 599 the first key keeps the same 500 ms allowance.
+Plain-Enter Primary delivery beginning in foreground Codex can issue two more
+keys, 45 ms apart, within a short deadline. A changed foreground process, new
+pointer-down, cancellation, newer recording, or recorder focus stops the
+extras. The app does not read the composer, confirm acceptance or move focus.
+The production Codex renderer can enqueue duplicates when preparation spans
+all three presses. Other apps, modifiers, paste-only and saved Next use their
+existing routes.
 
 On 2026-12-07 Ethan asked to go back to the old way of sending Enter so he
 could keep working. Primary again posts one system-focused Enter for a

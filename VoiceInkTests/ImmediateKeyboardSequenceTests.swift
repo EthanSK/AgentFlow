@@ -75,6 +75,29 @@ struct ImmediateKeyboardSequenceTests {
         #expect(posts == 0)
     }
 
+    @Test func primaryCodexEnterFollowupsPostTwoBalancedPressesAtRequestedSpacing() async {
+        var events: [Event] = []
+        var gaps: [Duration] = []
+        let posted = await CursorPaster.postPrimaryCodexEnterFollowups(
+            canPost: { true }, wait: { gaps.append($0) }, emit: { events.append(Event($0)) }
+        )
+        #expect(posted == 2)
+        #expect(gaps == [.milliseconds(45), .milliseconds(45)])
+        #expect(events.map(\.type) == [.keyDown, .keyUp, .keyDown, .keyUp])
+        #expect(events.allSatisfy { $0.key == 0x24 && $0.flags.isEmpty })
+    }
+
+    @Test func primaryCodexEnterFollowupsStopWhenUserChangesInputDuringGap() async {
+        var stillCurrent = true
+        var events: [Event] = []
+        let posted = await CursorPaster.postPrimaryCodexEnterFollowups(
+            canPost: { stillCurrent }, wait: { _ in stillCurrent = false },
+            emit: { events.append(Event($0)) }
+        )
+        #expect(posted == 0)
+        #expect(events.isEmpty)
+    }
+
     @Test func ordinaryFinishContainsOnlyApprovedSendAllowanceAndNoUnnecessaryRecipientLookup() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let keys = try String(contentsOf: root.appendingPathComponent("VoiceInk/Paste/ForegroundKeyboardSequence.swift"), encoding: .utf8)
@@ -87,11 +110,13 @@ struct ImmediateKeyboardSequenceTests {
         let end = try #require(delivery.range(of: "private func deliverToBackgroundExactInput(", range: start.upperBound..<delivery.endIndex))
         let primary = delivery[start.lowerBound..<end.lowerBound]
         #expect(!primary.contains("NSWorkspace"))
-        // Ethan added 100 ms on 2026-11-28: one 500 ms allowance and exactly one
-        // generic Send, with no recipient observation or early retry. — GPT-6.1 Sol
+        // Keep the existing 500 ms first-send allowance, without inspecting
+        // any editor. Codex's later plain Enter presses are a separate operation.
         #expect(primary.components(separatedBy: "Task.sleep").count == 2)
         #expect(primary.contains("Task.sleep(nanoseconds: Self.primaryCurrentInputSettleNanoseconds)"))
         #expect(primary.components(separatedBy: "CursorPaster.performAutoSend(").count == 2)
+        #expect(primary.contains("queuedAutoSend.effectiveKey == .enter, let canFollowCodexEnter"))
+        #expect(primary.components(separatedBy: "CursorPaster.postPrimaryCodexEnterFollowups(").count == 2)
         #expect(primary.contains("if autoSendKey.isEnabled"))
         #expect(TranscriptionDelivery.primaryCurrentInputSettleNanoseconds == 500_000_000)
         #expect(delivery.contains("primaryCurrentInputSettleNanoseconds: UInt64 = 500_000_000"))

@@ -807,11 +807,46 @@ class CursorPaster {
 
     // MARK: - Auto Send Keys
 
+    // Ethan asked for a few ordinary Enters in Codex. Capture only the foreground
+    // process and pointer activity, so extra keys never require a draft read or focus change.
+    @MainActor
+    static func primaryCodexEnterFollowupGuard(for key: AutoSendKey) -> (() -> Bool)? {
+        guard key == .enter, let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == CodexConversationContextPolicy.bundleIdentifier,
+              app.bundleURL?.lastPathComponent == "Codex.app" else { return nil }
+        let pid = app.processIdentifier
+        let clickTypes: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let clickCounts = clickTypes.map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) }
+        return {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+                && clickTypes.map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) } == clickCounts
+        }
+    }
+
+    /// Follow the original Enter with up to two more complete, ordinary key presses.
+    @MainActor
+    static func postPrimaryCodexEnterFollowups(
+        canPost: () -> Bool,
+        wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        emit: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }
+    ) async -> Int {
+        let deadline = ContinuousClock.now + .milliseconds(180)
+        var posted = 0
+        for _ in 0..<2 {
+            guard canPost() else { break }
+            do { try await wait(.milliseconds(45)) } catch { break }
+            guard !Task.isCancelled, ContinuousClock.now < deadline,
+                  ForegroundKeyboardSequence.returnKey(flags: [], canPost: canPost, emit: emit) == .posted
+            else { break }
+            posted += 1
+        }
+        return posted
+    }
+
     // This primitive issues exactly one system-keyboard-focused key. That includes a
     // non-activating panel which owns real keyboard focus while another application is
-    // still reported frontmost. Any retry belongs in the surface-specific verifier:
-    // only a readable unchanged OpenAI composer may receive one exact-focus-guarded
-    // HID Return retry. Generic editors and terminals never receive a second Return.
+    // still reported frontmost. Callers retain their own continuation policy.
+    // Generic editors and terminals never receive the Primary Codex follow-ups.
     @MainActor
     static func performAutoSend(
         _ key: AutoSendKey,
