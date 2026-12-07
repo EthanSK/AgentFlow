@@ -26,6 +26,13 @@ the first gap. The user reported normal typing again on 598 before the 599
 change. Native focus receipts alone cannot identify a keyboard recipient or
 the source of duplicated letters.
 
+A natural send on 599 in Ethan's actual Codex workspace posted the old first
+Enter without entering the follow-up path. AppKit's current process, bundle
+URL, and bundle identifier showed the workspace was running inside
+ChatGPT.app, not Codex.app. Build 600 uses the existing shared
+com.openai.codex bundle identity. A passing keyboard sequence fixture alone
+does not establish that the installed desktop shell is admitted.
+
 ## 2026-12-07 — Draft verification stopped Primary before Send
 
 Installed build 596 pasted twice into Codex and then reported
