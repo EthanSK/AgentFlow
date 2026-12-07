@@ -11,6 +11,20 @@
   an acknowledgement that proves the prior action did not apply.
 
 
+## 2026-12-07 — Make exact Codex draft readback a prerequisite for Primary Send
+
+The 911ac391 foreground Codex exception in build 596 replaced Primary Enter
+with an accessibility-verified Send or Queue action. On two real deliveries,
+paste succeeded but the verification gate rejected the draft before it looked
+up Send. The archived matcher also rejects correct pastes into existing
+non-owned drafts and matching content with differing line-break representation.
+
+Keep Primary on its established current-input delivery. Reconsider an
+app-specific submission gate only on an explicitly scoped route with an
+authoritative, stable composer identity and supported draft/submission signal
+that handles ordinary existing drafts and distinguishes insertion, dispatch,
+and acceptance. An uncertain readback is no basis for a second submission.
+
 ## 2026-12-02 — Comparing the whole Bridge snapshot with the private import list
 
 Hosted 581 run 46908005715 stopped at the portable companion test. The

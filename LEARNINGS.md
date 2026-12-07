@@ -1,5 +1,20 @@
 # Learnings
 
+## 2026-12-07 — Draft verification stopped Primary before Send
+
+Installed build 596 pasted twice into Codex and then reported
+`send=draftUnverified` at the pre-action gate added by 911ac391. Neither Send
+nor Enter was issued. That log groups composer identity, draft readback, input
+events, and text equality, so it cannot attribute the individual failures.
+The original Swift matcher reproduced refusals for an otherwise exact paste
+into an existing non-owned draft and for differing line-break representation.
+
+Build 597 restores the old system-focused Primary route, with one configured
+Enter after the existing 500 ms allowance, existing queue and cancellation
+behavior, and no app-specific draft gate. The exact-source Mini gate passed
+44 tests. This is distinct from build 590's earlier Enter dispatch that Codex
+did not accept and Ethan resolved with manual Enter.
+
 ## 2026-12-06 — A stale Voice label cannot authorize a second toggle
 
 Ethan saw mute, unmute, then mute within one Start. The running build posted
