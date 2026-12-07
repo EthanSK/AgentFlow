@@ -29,6 +29,7 @@ struct SettingsView: View {
     #if LOCAL_BUILD
     @AppStorage(VocabularySyncPreference.key) private var syncVocabulary = true
     #endif
+    @StateObject private var notificationQuietHours = QuietHoursStore.fromBundle()
     @State private var showResetOnboardingAlert = false
     @State private var hasCancelRecordingShortcut = ShortcutStore.shortcut(for: .cancelRecorder) != nil
 
@@ -37,6 +38,14 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            // This is the actual Settings page Ethan uses. The optional Codex
+            // speech helper owns the schedule; never create another store.
+            // — GPT-6.1 Sol
+            if FileManager.default.fileExists(atPath: FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".codex/skills/speak-action-reminder/scripts/quiet_hours.py").path) {
+                QuietHoursSettingsRows(store: notificationQuietHours)
+            }
+
             Section {
                 LabeledContent("Primary Shortcut") {
                     HStack(spacing: 8) {
