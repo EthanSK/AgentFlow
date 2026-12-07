@@ -1,5 +1,16 @@
 # Learnings
 
+---
+**Date:** 2026-12-07T12:54:35Z
+**Trigger:** Ethan reported the feature missing while looking at Settings on 2026-12-07.
+**Symptom:** Quiet hours were missing from Ethan’s Agent Flow Settings although an earlier result claimed they were available.
+**Root cause:** The controls were built and installed as a separate Codex Speech app, so the actual Settings page Ethan used was unchanged.
+**Fix:** Embed Opus’s controls at the top of Agent Flow Settings; keep the shared Python helper as the only schedule owner and the Swift UI as one editable original in Agent Flow.
+**Commit:** df0813e537bf17a5d416b8276a1fa4daef8763e6
+**Guard:** Build 598 installed with matching Developer ID, persistent canonical PID and readiness; 47 native checks passed; actual Settings controls, editable wake-up, equal-time rejection and restored 02:00–11:00 verified. Ethan confirmed Bedtime was visible.
+---
+
+
 ## 2026-12-07 — Draft verification stopped Primary before Send
 
 Installed build 596 pasted twice into Codex and then reported
