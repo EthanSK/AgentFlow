@@ -182,6 +182,12 @@
         "scripts/bridge-app-version.json"
       ],
       "reason": "Exact H Chat tab zoom inspect/set over the existing native connection; scoped delta only, preserving private runtime work and public wrappers."
+    },
+    {
+      "kind": "packaged-worker-dependency-closure",
+      "publicBuild": 24,
+      "reason": "Independent public23 download caught omitted tab-zoom.js; copy it and run the real worker/native-port fixture from the packaged extension before release.",
+      "unrelatedPrivateChangesExcluded": true
     }
   ],
   "component": "Agent Flow video bridge",
@@ -198,7 +204,7 @@
     "extension/icons/icon-128.png": "c3fec5a23e35f44f7062c15b4d4dfd7cb0eb6109ef854597d798e023ca8ba240",
     "extension/icons/icon-16.png": "937bcaf6ee8ef0c4d9eff9893b84f7cad3f919227116ff00e5a20e10a04ee340",
     "extension/icons/icon-32.png": "528964d4f0f7cfaaed44b9243f6ba91af81b677eb3b4b2c7ea36a6a15610c55d",
-    "extension/manifest.json": "e3a5e6302545c3b44075035f5aa5785718d7dac9617095f5cd7332963a07a5bf",
+    "extension/manifest.json": "dd17d32506497a44b9dee3a6932d6c5346df56a51aa70f410df6b6fee8673248",
     "extension/seek-history.js": "3690690df95646e597f62bfd808847ff2783fefc8c96946f5b97ca34b9c38178",
     "extension/status.css": "739dc597a68f590a3bdb0a68448d67239ea5957de4d432f70cbf94adf7d0f85c",
     "extension/status.html": "d02d8cb600df62bff5ecc3b2d17bbfdbddca7a77421ca7bf5dbe32a2d7c046ed",
@@ -215,11 +221,11 @@
     "menu-bar/VideoMusicResumeRelay.swift": "bd80dd75400134ba7dec2a36ef6a89c2e66ad0208e96c6ae3af55c27774141fa",
     "menu-bar/main.swift": "a063da93013c4474a4daa892fa12501f16a2c7b42019325de4ffc8957e3c3085",
     "native-host/AgentFlowBridgeNativeHost.swift": "0090c7a7625c4abd725e5cf3c5df21306829788c244c7b05adf6bd13c5dbb7b4",
-    "scripts/bridge-app-version.json": "bda82e5015f7895331886778d8a5b0ddd953a00c5dfb702f918d84bbfdf71369",
+    "scripts/bridge-app-version.json": "064db141af3b23b352ecab484c96faf38384015c28017c843169fb8a2a1be3b7",
     "scripts/build-release-bundle.py": "ded576e6c69c8349e4843800d21235166888a4c1e2128b71a9ced3345f129e47",
     "scripts/build.sh": "f79e44173b86a108dff7243cbeb1adcce2559ad0d7f6be0b266737767ea45b99",
     "scripts/generate-icon.sh": "b0858af5f0cdfdbba60ef663640e5cebdfd6c4fe4a47c3a9af23cb83c900372e",
-    "scripts/package-extension.sh": "2104477dcc31c752ebfc1bcb061b25ce5503b405858c31499ef299ba7d45547b",
+    "scripts/package-extension.sh": "8693785055a283b4185847ec08d0e37c545fa652fd50f35d5ec685439aaef084",
     "setup/ChromeVideoSetupModel.swift": "8dab864976061b911090a2cb8847cec1d3fc20dc6020911a3dffd01467ca9a51",
     "setup/ChromeVideoSetupWizard.swift": "a71bc128ef0597cf27bcdaee5d3645028090ee0fba55b633e52b2fbb1e6e0abd",
     "shared/AgentFlowBridgeShared.swift": "a773130c3251336d49a78760eb4edeaf2cdf8198eea6f1e7e41c5bbede717eac",
@@ -239,6 +245,7 @@
     "tests/test-auto-pause-popup.mjs": "6040fc79c22acaa33348a0ea18e5ce19540b6150185d93bf362a90f9bc790f30",
     "tests/test-chrome-tab-history.mjs": "7b858662253bb2b226810f6387d76aa3a75f6883951fe0340db857a1a0aeb399",
     "tests/test-chrome-website-opener.mjs": "bce39e0b936235b1158dceaf4b2bbb8885895610c6767f0a9185c90a31e9b810",
+    "tests/test-extension-package.mjs": "b3b619b460f4b6634abc1893a2590bf857cfe8719b553e29a1007af9551234e6",
     "tests/test-generic-rate-bridge.mjs": "50a4374b0209e331c49385f56b7612a1cfe1111c4e6c3182c5df0071a6368230",
     "tests/test-generic-video-background.mjs": "195a9b4630814cae4e365e957b2f6822963254e8cc42f7064b5cd63aa3e7862b",
     "tests/test-generic-video.mjs": "f19a9b8ed22b54cae650f41e62670989eb2d9fe6cf2413a1fb677a7c6a3ddccf",
