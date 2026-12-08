@@ -585,7 +585,7 @@ const recordTabPlayState = (tabId, playing, title, url, isPiP, reason, contentTi
  * targeting a genuinely-paused PiP tab is a safe reported no-op.
  * @returns {Promise<Array<{ tabId: number, lastPlayedAt: number, lastAccessed: number, url?: string, why: string }>>}
  */
-const orderedDictationCandidates = async (includeViewed = false) => {
+const orderedDictationCandidates = async (includeViewed = false, { youtubeOnly = false } = {}) => {
   const now = Date.now();
   let liveTabs = [];
   let lastFocusedWindowId = null;
@@ -593,7 +593,7 @@ const orderedDictationCandidates = async (includeViewed = false) => {
   // a slow tabs query does not consume the command's freshness budget twice.
   // Found and fixed by GPT-6.1 Sol.
   const [tabsResult, windowResult] = await Promise.allSettled([
-    browserCall(() => chrome.tabs.query({ url: youtubeUrlPatterns }), 'candidate-tabs'),
+    browserCall(() => chrome.tabs.query({ url: youtubeOnly ? ['*://*.youtube.com/*'] : youtubeUrlPatterns }), 'candidate-tabs'),
     browserCall(() => chrome.windows.getLastFocused(), 'candidate-window'),
   ]);
   if (tabsResult.status === 'fulfilled') {
@@ -640,7 +640,8 @@ const orderedDictationCandidates = async (includeViewed = false) => {
       });
     }
   }
-  const entries = [...entriesById.values()];
+  const entries = [...entriesById.values()].filter(entry =>
+    !youtubeOnly || isYouTubeUrl(entry.liveTab?.url ?? entry.url ?? ''));
 
   const toCandidate = (why) => (entry) => ({
     tabId: entry.tabId,
@@ -1937,7 +1938,16 @@ const setYouTubeVolumeForHelloChat = async (requestId, issuedAt, volumePercent, 
  */
 const sendAgenticMouseOneShotWithReinject = async (tabId, message) => {
   if (await usesGenericVideo(tabId)) return genericVideoRouter.send(tabId, message);
-  const send = () => new Promise((resolve) => {
+  return sendYouTubeOneShotWithReinject(tabId, message);
+};
+
+// Reuse the exact YouTube adapter already verified for the mouse chord. — GPT-6.1 Sol
+const sendYouTubeOneShotWithReinject = async (tabId, message) => {
+  const send = () => {
+    if (Number.isFinite(message.expiresAt) && Date.now() >= message.expiresAt) {
+      return Promise.resolve({ delivered: false, response: null, reason: 'mouse-click-expired' });
+    }
+    return new Promise((resolve) => {
     chrome.tabs.sendMessage(tabId, message, (response) => {
       if (chrome.runtime.lastError) {
         resolve({ delivered: false, response: null, reason: chrome.runtime.lastError.message });
@@ -1945,14 +1955,25 @@ const sendAgenticMouseOneShotWithReinject = async (tabId, message) => {
       }
       resolve({ delivered: true, response: response && typeof response === 'object' ? response : { ok: false, reason: 'missing-response' }, reason: '' });
     });
-  });
+    });
+  };
 
   let result = await send();
   // A toggle may already have run when its response channel closes. Retry only a
   // proven missing listener, never an uncertain irreversible playback change. — GPT-6.1 Sol
   if (!result.delivered && (message.type !== 'youtube-mouse-click' ||
       (/receiving end does not exist/i.test(result.reason) && Date.now() < message.expiresAt))) {
+    // Only a proven missing receiver can be retried. Refresh the same target after
+    // browser work; navigation must never turn this into a generic-video toggle.
+    if (message.type === 'youtube-mouse-click') {
+      const tab = await browserCall(() => chrome.tabs.get(tabId), 'mouse-click-recovery-target');
+      if (!isYouTubeUrl(tab?.url || '') || Date.now() >= message.expiresAt) return { delivered: false, response: null, reason: 'mouse-click-target-changed-or-expired' };
+    }
     await injectContentScript(tabId);
+    if (message.type === 'youtube-mouse-click') {
+      const tab = await browserCall(() => chrome.tabs.get(tabId), 'mouse-click-recovery-target');
+      if (!isYouTubeUrl(tab?.url || '')) return { delivered: false, response: null, reason: 'mouse-click-target-changed' };
+    }
     result = await send();
   }
   return result;
@@ -1988,17 +2009,27 @@ const handleYouTubeMouseClick = async ({ requestId, videoAction, issuedAt }) => 
   if (mouseClickRequests.has(requestId)) { reply({ reason: 'duplicate-click' }); return; }
   mouseClickRequests.set(requestId, issuedAt + 2000);
   while (mouseClickRequests.size > 8) mouseClickRequests.delete(mouseClickRequests.keys().next().value);
-  let target;
-  for (const entry of await mouseClickBeforeExpiry(() => orderedDictationCandidates(), issuedAt + 2000)) {
-    const tab = await mouseClickBeforeExpiry(() => chrome.tabs.get(entry.tabId), issuedAt + 2000);
-    if (isYouTubeUrl(tab?.url || '')) { target = entry; break; }
+  let stage = 'candidates';
+  try {
+    let target;
+    for (const entry of await mouseClickBeforeExpiry(() => orderedDictationCandidates(false, { youtubeOnly: true }), issuedAt + 2000)) {
+      stage = 'target';
+      const tab = await mouseClickBeforeExpiry(() => browserCall(() => chrome.tabs.get(entry.tabId), 'mouse-click-target'), issuedAt + 2000);
+      if (isYouTubeUrl(tab?.url || '')) { target = entry; break; }
+    }
+    if (!target) { reply({ reason: 'no-youtube-target' }); return; }
+    stage = 'send';
+    const result = await mouseClickBeforeExpiry(() => sendYouTubeOneShotWithReinject(target.tabId,
+      { type: 'youtube-mouse-click', requestId, videoAction, expiresAt: issuedAt + 2000 }), issuedAt + 2000);
+    const response = result.response || { reason: result.reason };
+    clog('background', `youtube-mouse-click request=${requestId} ageMs=${Date.now() - issuedAt} tab=${target.tabId} delivered=${result.delivered} reason=${response.reason || 'unconfirmed'}`);
+    reply(response);
+  } catch (error) {
+    const reason = String(error.message || error);
+    clog('background', `youtube-mouse-click request=${requestId} ageMs=${Date.now() - issuedAt} stage=${stage} failed=${reason}`);
+    reply({ reason: stage === 'send' ? 'toggle-unconfirmed' : reason });
   }
-  if (!target) { reply({ reason: 'no-youtube-target' }); return; }
-  const result = await mouseClickBeforeExpiry(() => sendAgenticMouseOneShotWithReinject(target.tabId,
-    { type: 'youtube-mouse-click', requestId, videoAction, expiresAt: issuedAt + 2000 }), issuedAt + 2000);
-  reply(result.response || { reason: result.reason });
 };
-
 
 const jumpAheadYouTube = async () => {
   const [candidate] = await orderedDictationCandidates();
