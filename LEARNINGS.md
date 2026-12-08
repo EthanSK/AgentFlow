@@ -1,5 +1,25 @@
 # Learnings
 
+## 2026-12-08 — Extend local Voice recovery without extending paired replies
+
+The five-second Start/Stop policy can finish while the same call's controls or
+posted-command labels are still unavailable. Local recovery now allows twenty
+checks within fifteen seconds, preserving the first ten checks and adding only
+one-second background continuations. It still ends immediately on confirmed
+state or supersession and never delays capture, Stop or final delivery.
+
+Keep the original ten-check/five-second paired budget: existing peer transports
+have a seven-second socket and ten-second process limit. A first paired acquire
+joining a local hold acknowledges `joiningLocalHold` promptly, while the ledger,
+serialized join and permit retain ownership. Admission is not mute confirmation.
+Final release/expiry can cancel that join without waiting for local recovery.
+
+Neither window expiry nor a contrary label clears an outstanding toggle. A fresh
+matching state or replacement call is still required before another command.
+Virtual-time cases cover controls/labels beyond five seconds, both paired release
+orders, delayed confirmation, late cancellation, unchanged paired bounds and an
+AX read crossing the local deadline. Source and fixtures do not prove live audio.
+
 ## 2026-12-07 — Hand Codex click focus to one owner without dropping Claude
 
 The maintained Focus Inspector and the live M4 launch source matched before

@@ -1,5 +1,25 @@
 # Codex Voice controls and exposure
 
+## Longer local recovery — 8 December 2026, build 603 source
+
+Ethan asked to try mute/restore for longer because it gives up too early.
+Local Start and owned Stop retain the first ten fast checks, then allow ten
+more one-second checks, within fifteen seconds from the accepted request.
+Read and queueing time count toward that ceiling. Success ends checking at once;
+capture, Stop, HUD and delivery never wait for this background work.
+
+Unknown control state or uncertain identity may recover inside that window.
+Known absence, a replacement call or a newer boundary still ends the attempt.
+The one-pending-toggle rule below is unchanged: a longer window is more time
+to observe a command, never permission to repeat an unconfirmed toggle.
+
+Paired requests retain their existing ten-check/five-second policy and transport
+budgets. An overlapping paired capture can acknowledge `joiningLocalHold`
+without waiting behind local recovery; the ledger and queued transition retain
+the hold. That reply confirms admission only, not mic/speaker state. Final
+release and expiry still use existing cancellation and last-owner restoration.
+An already-running read can finish after its deadline, but cannot post late.
+
 ## One pending toggle per channel — 6 December 2026, build 596
 
 Once an event pair is posted, keep the exact call and requested state pending

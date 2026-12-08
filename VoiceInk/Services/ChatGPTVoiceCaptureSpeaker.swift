@@ -31,14 +31,22 @@ final class ChatGPTVoiceResolutionPermit: @unchecked Sendable {
 
 // Ethan (2026-11-28): "keep trying until it reaches the state which it expects ... ten
 // times exponential back off". Checks start immediately, then back off from tens of
-// milliseconds; the 5s ceiling is background recovery, never a capture-startup delay.
+// milliseconds; recovery never delays capture startup or delivery.
 // Each value is the pause before that check, measured from the end of the previous
 // check, so a slow 120ms AX read cannot collapse the backoff into a burst.
 // Both channels use these checks to confirm one outstanding toggle. — Claude Opus 5.5
-enum ChatGPTVoiceStateResolutionPolicy {
-    static let checkDelays: [TimeInterval] = [0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1, 1, 1]
+// Ethan (2026-12-08) asked local Start/Stop to keep trying longer: retain those fast
+// checks, then allow another ten one-second checks within 15s. — GPT-6.1 Sol
+struct ChatGPTVoiceStateResolutionPolicy: Sendable {
+    let checkDelays: [TimeInterval]
     /// Absolute ceiling from the request (Start or Stop), including queueing.
-    static let deadline: TimeInterval = 5
+    let deadline: TimeInterval
+    // Existing peers have a seven-second socket / ten-second process budget.
+    // Their bounded five-second resolution must not inherit the local extension.
+    static let pairedCapture = Self(
+        checkDelays: [0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1, 1, 1], deadline: 5)
+    static let localCapture = Self(
+        checkDelays: pairedCapture.checkDelays + Array(repeating: 1, count: 10), deadline: 15)
     /// Ethan's existing 300ms spacing between any two Voice shortcut commands.
     static let shortcutSpacing: TimeInterval = 0.3
 }

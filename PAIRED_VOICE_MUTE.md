@@ -104,6 +104,11 @@ microphone outcome. Optional `speakerConfirmed` reports a fresh observation of
 the intended speaker state where available. No reply or a timeout leaves the
 remote outcome unknown.
 
+When a paired capture joins a local hold, `detail: joiningLocalHold` acknowledges
+ownership before the local recovery finishes; it does not confirm either mute.
+The serialized join and lease remain active. Paired checks retain their five-second
+budget even when local recording boundaries allow fifteen seconds.
+
 For physical acceptance, use a disposable Voice call with its microphone and
 speaker initially on. Start a normal Agent Flow recording on the other Mac and
 confirm both Voice channels mute, then stop and confirm both restore. Repeat with
