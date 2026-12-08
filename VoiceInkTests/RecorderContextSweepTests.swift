@@ -571,15 +571,19 @@ struct RecorderContextSweepTests {
         let directory = ProcessInfo.processInfo.environment["VIPP_OUTLINE_SNAPSHOT_DIR"]
         for (kind, reduced) in [(RecorderContextAcceptancePulse.Kind.screenshot, false),
                                 (.screenshot, true), (.noPaste, true)] {
-            // The moving acknowledgement starts just after mounting, so the first
-            // capture lands in its entrance.
+            let plain = OutlineLeafHost(shape: shape, size: size, origin: CGPoint(x: 0, y: 0), reduced: reduced)
+            let acknowledged = OutlineLeafHost(shape: shape, size: size, origin: CGPoint(x: 0, y: 120), reduced: reduced)
+            defer { plain.close(); acknowledged.close() }
+            // Actual context arrives on an already-painted recorder. Creating its
+            // timestamp before mounting made setup time part of the still hold;
+            // the hosted first sample was black before a later sample painted.
+            // Establish real painted borders before starting the unchanged clock.
+            // Found and fixed by GPT-6.1 Sol.
+            try await plain.waitForPaintedBorder()
+            try await acknowledged.waitForPaintedBorder()
             let pulse = RecorderContextAcceptancePulse(
                 kind: kind, at: Date().addingTimeInterval(reduced ? 0 : 0.15))
-            let plain = OutlineLeafHost(shape: shape, size: size, origin: CGPoint(x: 0, y: 0),
-                                        pulse: nil, reduced: reduced)
-            let acknowledged = OutlineLeafHost(shape: shape, size: size, origin: CGPoint(x: 0, y: 120),
-                                               pulse: pulse, reduced: reduced)
-            defer { plain.close(); acknowledged.close() }
+            acknowledged.accept(pulse)
             let label = "\(kind) Reduce Motion=\(reduced)"
             func save(_ frame: NSBitmapImageRep, _ name: String) throws {
                 guard let directory else { return }
@@ -996,18 +1000,31 @@ struct RecorderContextSweepTests {
 @MainActor private final class OutlineLeafHost {
     private let panel: NSPanel
     private let host: NSHostingView<AnyView>
+    private let state = OutlineLeafPulseState()
 
-    init(shape: RoundedRectangle, size: CGSize, origin: CGPoint,
-         pulse: RecorderContextAcceptancePulse?, reduced: Bool) {
-        let root = RecorderCaptureOutline(shape: shape, acceptancePulse: pulse, reduceMotionForPreview: reduced)
-            .frame(width: size.width, height: size.height)
-            .background(Color.black)
-            .clipShape(shape)
+    init(shape: RoundedRectangle, size: CGSize, origin: CGPoint, reduced: Bool) {
+        let root = OutlineLiveLeaf(shape: shape, size: size, reduced: reduced, state: state)
         panel = NSPanel(contentRect: NSRect(origin: origin, size: size),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         host = NSHostingView(rootView: AnyView(root))
         panel.contentView = host
         panel.orderFrontRegardless()
+    }
+
+    func accept(_ pulse: RecorderContextAcceptancePulse) {
+        state.pulse = pulse
+    }
+
+    /// Waits only for this fixture's baseline paint, before the pulse clock starts. — GPT-6.1 Sol
+    func waitForPaintedBorder() async throws {
+        let deadline = Date().addingTimeInterval(2)
+        repeat {
+            await Task.yield()
+            let frame = try capture()
+            if try EdgeComparison(frame, frame).edgePixels > 100 { return }
+            try await Task.sleep(for: .milliseconds(20))
+        } while Date() < deadline
+        throw OutlineFixtureError.baselineDidNotPaint
     }
 
     func capture() throws -> NSBitmapImageRep {
@@ -1020,6 +1037,28 @@ struct RecorderContextSweepTests {
     func close() {
         panel.orderOut(nil)
         panel.close()
+    }
+}
+
+private enum OutlineFixtureError: Error { case baselineDidNotPaint }
+
+/// Changes only the synthetic accepted context after its real leaf is painted. — GPT-6.1 Sol
+@MainActor private final class OutlineLeafPulseState: ObservableObject {
+    @Published var pulse: RecorderContextAcceptancePulse?
+}
+
+/// Keeps the same mounted outline while the fixture supplies a new context pulse. — GPT-6.1 Sol
+@MainActor private struct OutlineLiveLeaf: View {
+    let shape: RoundedRectangle
+    let size: CGSize
+    let reduced: Bool
+    @ObservedObject var state: OutlineLeafPulseState
+
+    var body: some View {
+        RecorderCaptureOutline(shape: shape, acceptancePulse: state.pulse, reduceMotionForPreview: reduced)
+            .frame(width: size.width, height: size.height)
+            .background(Color.black)
+            .clipShape(shape)
     }
 }
 
