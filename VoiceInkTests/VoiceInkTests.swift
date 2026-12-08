@@ -5143,11 +5143,11 @@ struct VoiceInkTests {
         let nextStart = try #require(source.range(
             of: "            onNextTrackKeyDown:"
         ))
-        let monitorEnd = try #require(source.range(
-            of: "        )\n    }\n\n    static func shouldConsumeNextTrack",
+        let nextCallbackEnd = try #require(source.range(
+            of: "            onPrimaryTypingFocus:",
             range: nextStart.upperBound..<source.endIndex
         ))
-        let nextBody = source[nextStart.lowerBound..<monitorEnd.lowerBound]
+        let nextBody = source[nextStart.lowerBound..<nextCallbackEnd.lowerBound]
         let cancellation = try #require(nextBody.range(
             of: "cancelPendingPrimaryDecisions()"
         ))
