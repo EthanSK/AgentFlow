@@ -74,7 +74,7 @@ private final class MenuBarMediaKeyController {
     let passiveMessages = ["host-status", "hellochat-video-status-request",
                            "video-music-provider-observation", "video-music-recording-evidence",
                            "video-music-prepared"]
-    if !passiveMessages.contains(message.type) {
+    if !passiveMessages.contains(message.type) && !(message.type == "hellochat-tab-zoom-request" && message.tabZoomRequest?.action == .inspect) {
       controlQuietUntil = now.addingTimeInterval(2.5)
       if let token = message.holdToken {
         if message.type == "end-youtube-speed-hold" { updateSpeedHolds.removeValue(forKey: token) }
@@ -182,6 +182,7 @@ private final class MenuBarMediaKeyController {
     observeVoiceInkRecording()
     observeAgenticMouseYouTubeCommands()
     observeHelloChatVideoRequests()
+    observeHelloChatTabZoomRequests()
     musicResumeRelay.start()
     if isHardwareMediaKeyRoutingEnabled {
       observeAppActivation()
@@ -458,6 +459,60 @@ private final class MenuBarMediaKeyController {
   // H Chat's spoken "pause video" / "play video" commands and its availability check. Each request
   // is one-shot: it is relayed at most once, only while the Chrome bridge is connected, and never
   // retained for replay on reconnect (unlike VoiceInk's durable recording state).
+  private var tabZoomRequests = HelloChatTabZoom.Requests()
+  private var pendingTabZoom: [String: (HelloChatTabZoom.Request, String)] = [:]
+
+  // Independent from video selection and music ownership; there is no replay on reconnect. — GPT-6.1 Sol
+  private func observeHelloChatTabZoomRequests() {
+    DistributedNotificationCenter.default().addObserver(self, selector: #selector(handleHelloChatTabZoomRequest(_:)),
+      name: HelloChatTabZoom.request, object: nil)
+  }
+
+  @objc private func handleHelloChatTabZoomRequest(_ notification: Notification) {
+    guard let request = HelloChatTabZoom.decodeRequest(notification) else {
+      // Correlate recognizable malformed requests without accepting their extra arguments. — GPT-6.1 Sol
+      if let payload = notification.userInfo?["payload"] as? String, payload.utf8.count <= 4096,
+         let data = payload.data(using: .utf8), let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        HelloChatTabZoom.rejectMalformed(raw)
+      }
+      return
+    }
+    let now = BridgeNotification.now()
+    pendingTabZoom = pendingTabZoom.filter { $0.value.0.issuedAt + 5000 >= now }
+    let reason = tabZoomRequests.admit(request, now: now) ??
+      (pendingTabZoom.count >= 64 ? "request-capacity" :
+        !isBridgeConnected ? "chrome-bridge-disconnected" :
+        !ChromeTabZoomContext.isCurrent(request) ? "native-context-changed" : nil)
+    guard reason == nil, let bridgeID = connectedBridgeId else {
+      HelloChatTabZoom.post(.refusal(request, reason ?? "chrome-bridge-disconnected"))
+      return
+    }
+    pendingTabZoom[request.requestId.lowercased()] = (request, bridgeID)
+    var message = BridgeMessage(type: "hellochat-tab-zoom-request")
+    message.bridgeId = bridgeID
+    message.tabZoomRequest = request
+    postBridgeCommand(message)
+  }
+
+  private func relayHelloChatTabZoomReply(_ message: BridgeMessage) {
+    guard var result = message.tabZoomResult,
+          let (request, bridgeID) = pendingTabZoom[result.requestId.lowercased()],
+          message.bridgeId == bridgeID, result.action == request.action, result.protocolVersion == 1 else { return }
+    pendingTabZoom.removeValue(forKey: result.requestId.lowercased())
+    if connectedBridgeId != bridgeID || !request.isFresh(now: BridgeNotification.now()) || !ChromeTabZoomContext.isCurrent(request) {
+      result.state = result.attempted ? .uncertain : .rejected
+      result.confirmed = false
+      result.changed = false
+      result.reason = "native-context-changed"
+      result.providerBinding = nil
+    }
+    if result.capabilities.contains(HelloChatTabZoom.workerCapability) && result.capabilities.contains(HelloChatTabZoom.hostCapability) {
+      result.capabilities.append(HelloChatTabZoom.relayCapability)
+    }
+    log("H Chat tab zoom action=\(result.action.rawValue) state=\(result.state.rawValue) attempted=\(result.attempted) confirmed=\(result.confirmed) reason=\(result.reason)")
+    HelloChatTabZoom.post(result)
+  }
+
   private func observeHelloChatVideoRequests() {
     DistributedNotificationCenter.default().addObserver(
       self,
@@ -996,6 +1051,9 @@ private final class MenuBarMediaKeyController {
       case "hellochat-video-status", "hellochat-video-result":
         recordBridge(message)
         relayHelloChatVideoReply(message)
+
+      case "hellochat-tab-zoom-result":
+        relayHelloChatTabZoomReply(message)
 
       default:
         log("Ignoring unknown bridge message type: \(message.type)")

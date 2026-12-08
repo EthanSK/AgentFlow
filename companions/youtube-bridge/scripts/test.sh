@@ -16,7 +16,7 @@ contract_root="$(mktemp -d "${TMPDIR:-/tmp}/hchat-volume-contract.XXXXXX")"
 contract_dir="$contract_root/build.noindex"
 mkdir -p "$contract_dir"
 trap 'rm -rf "$contract_root"' EXIT
-for contract_source in tests/AgenticMousePlaybackToggleContractTests.swift tests/HelloChatYouTubeVolumeContractTests.swift tests/HelloChatReplyVideoHoldContractTests.swift tests/VideoMusicResumeContractTests.swift; do
+for contract_source in tests/AgenticMousePlaybackToggleContractTests.swift tests/HelloChatYouTubeVolumeContractTests.swift tests/HelloChatReplyVideoHoldContractTests.swift tests/VideoMusicResumeContractTests.swift tests/HelloChatTabZoomContractTests.swift; do
   swiftc -parse-as-library shared/GeneratedVideoMusicProtocol.swift shared/AgentFlowBridgeShared.swift menu-bar/VideoMusicResumeRelay.swift "$contract_source" -o "$contract_dir/contract"
   "$contract_dir/contract"
 done

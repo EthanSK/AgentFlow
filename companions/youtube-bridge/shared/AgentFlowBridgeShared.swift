@@ -1,6 +1,170 @@
 // Shared native bridge wire types and notification envelopes; helpers and inert contract tests use this source. — GPT-6.1 Sol
 import Foundation
 import Darwin
+import AppKit
+import CoreGraphics
+
+// H Chat owns percentage parsing. Bridge owns one actual tab observation and, at most, one bound
+// Chrome API write; factor 2 means 200%, never two keypresses. No zoom settings are changed. — GPT-6.1 Sol
+enum HelloChatTabZoom {
+  struct Request: Codable, Equatable {
+    let protocolVersion: Int
+    let requestId: String
+    let action: Action
+    let issuedAt: Int
+    let chromePID: Int32
+    let chromeLaunchedAt: Double
+    let inputCounters: [UInt32]
+    var providerBinding: String?
+    var expectedFactor: Double?
+    var factor: Double?
+
+    var isValid: Bool {
+      guard protocolVersion == 1, UUID(uuidString: requestId) != nil, issuedAt >= 0,
+            chromePID > 0, chromeLaunchedAt.isFinite, chromeLaunchedAt > 0, inputCounters.count == 4 else { return false }
+      switch action {
+      case .inspect: return providerBinding == nil && expectedFactor == nil && factor == nil
+      case .set:
+        guard let providerBinding, UUID(uuidString: providerBinding) != nil, let expectedFactor,
+              expectedFactor.isFinite, expectedFactor > 0, let factor, factor.isFinite else { return false }
+        // A bounded supported range, not an assertion that setZoom is an atomic compare-and-set. — GPT-6.1 Sol
+        return (0.25 ... 5).contains(factor)
+      }
+    }
+
+    func isFresh(now: Int) -> Bool { issuedAt <= now + 1000 && now <= issuedAt + maximumAge }
+  }
+
+  struct Result: Codable {
+    var protocolVersion = 1
+    let requestId: String
+    let action: Action
+    var state: State
+    var reason: String
+    var stage: Stage
+    var attempted = false
+    var confirmed = false
+    var changed = false
+    var capabilities: [String] = []
+    var providerBinding: String?
+    var providerInstanceID: String?
+    var windowID: Int?
+    var tabID: Int?
+    var factor: Double?
+    var previousFactor: Double?
+    var requestedFactor: Double?
+    var mode: String?
+    var scope: String?
+    var defaultZoomFactor: Double?
+    var bindingExpiresAt: Int?
+
+    static func refusal(_ request: Request, _ reason: String, state: State = .rejected) -> Result {
+      Result(requestId: request.requestId, action: request.action, state: state, reason: reason,
+             stage: request.action == .inspect ? .inspect : .prewrite)
+    }
+  }
+
+  enum Action: String, Codable { case inspect, set }
+  enum State: String, Codable { case ok, rejected, unavailable, uncertain }
+  enum Stage: String, Codable { case inspect, prewrite, write, readback }
+  static let request = Notification.Name("com.ethansk.hellochat.tabZoom.request")
+  static let reply = Notification.Name("com.ethansk.hellochat.tabZoom.reply")
+  static let maximumAge = 2500
+  static let workerCapability = "tabZoomV1"
+  static let hostCapability = "hostTabZoomV1"
+  static let relayCapability = "relayTabZoomV1"
+
+  static func decodeRequest(_ notification: Notification) -> Request? {
+    guard notification.name == request,
+          let json = notification.userInfo?["payload"] as? String, json.utf8.count <= 4096,
+          let data = json.data(using: .utf8),
+          let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+    var keys: Set<String> = ["protocolVersion", "requestId", "action", "issuedAt", "chromePID", "chromeLaunchedAt", "inputCounters"]
+    if raw["action"] as? String == Action.set.rawValue { keys.formUnion(["providerBinding", "expectedFactor", "factor"]) }
+    guard Set(raw.keys) == keys, let decoded = try? JSONDecoder().decode(Request.self, from: data), decoded.isValid else { return nil }
+    return decoded
+  }
+
+  static func post(_ result: Result) {
+    guard let data = try? JSONEncoder().encode(result), let payload = String(data: data, encoding: .utf8) else { return }
+    DistributedNotificationCenter.default().postNotificationName(reply, object: nil,
+      userInfo: ["payload": payload], deliverImmediately: true)
+  }
+
+  static func rejectMalformed(_ raw: [String: Any]) {
+    guard let requestID = raw["requestId"] as? String, UUID(uuidString: requestID) != nil,
+          let action = raw["action"] as? String, action.utf8.count <= 32,
+          action.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) }) else { return }
+    let value: [String: Any] = ["protocolVersion": 1, "requestId": requestID, "action": action,
+      "state": "rejected", "reason": Action(rawValue: action) == nil ? "unsupported-action" : "invalid-request",
+      "stage": "prewrite", "attempted": false, "confirmed": false, "changed": false, "capabilities": []]
+    guard let data = try? JSONSerialization.data(withJSONObject: value), let payload = String(data: data, encoding: .utf8) else { return }
+    DistributedNotificationCenter.default().postNotificationName(reply, object: nil,
+      userInfo: ["payload": payload], deliverImmediately: true)
+  }
+
+  // Preserve fresh IDs until expiry instead of evicting them under a flood and admitting a replay.
+  // Each layer can refuse capacity; no command is queued or retried. — GPT-6.1 Sol
+  struct Requests {
+    private var seen: [String: Int] = [:]
+    mutating func admit(_ request: Request, now: Int) -> String? {
+      seen = seen.filter { $0.value >= now }
+      guard request.isValid else { return "invalid-request" }
+      guard request.isFresh(now: now) else { return "stale-request" }
+      let key = request.requestId.lowercased()
+      guard seen[key] == nil else { return "duplicate-request" }
+      guard seen.count < 64 else { return "request-capacity" }
+      seen[key] = request.issuedAt + maximumAge
+      return nil
+    }
+  }
+}
+
+// Reuse H Chat's frozen launchDate + four HID counters. API zoom emits no synthetic key, so
+// there is no own-keyDown adjustment or new input listener. — GPT-6.1 Sol
+enum ChromeTabZoomContext {
+  struct Observation {
+    let pid: Int32
+    let launchedAt: Double
+    let isChrome: Bool
+    let frontmostPID: Int32?
+    let counters: [UInt32]
+  }
+
+  static func matches(_ request: HelloChatTabZoom.Request, _ observation: Observation?) -> Bool {
+    guard request.isValid, let observation else { return false }
+    return observation.isChrome && observation.pid == request.chromePID &&
+      observation.launchedAt == request.chromeLaunchedAt && observation.frontmostPID == request.chromePID &&
+      observation.counters == request.inputCounters
+  }
+
+  static func isCurrent(_ request: HelloChatTabZoom.Request, requireChromeAncestor: Bool = false) -> Bool {
+    guard let app = NSRunningApplication(processIdentifier: request.chromePID), let launched = app.launchDate,
+          !app.isTerminated else { return false }
+    let observed = Observation(pid: app.processIdentifier, launchedAt: launched.timeIntervalSince1970,
+      isChrome: app.bundleIdentifier == "com.google.Chrome", frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+      counters: [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].map {
+        CGEventSource.counterForEventType(.hidSystemState, eventType: $0)
+      })
+    guard matches(request, observed) else { return false }
+    return !requireChromeAncestor || hasAncestor(request.chromePID)
+  }
+
+  private static func hasAncestor(_ expected: Int32) -> Bool {
+    var pid = getppid()
+    for _ in 0 ..< 16 {
+      if pid == expected { return true }
+      guard pid > 1 else { return false }
+      var info = proc_bsdinfo()
+      let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+      guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_pid == UInt32(pid) else { return false }
+      let parent = Int32(info.pbi_ppid)
+      guard parent != pid else { return false }
+      pid = parent
+    }
+    return false
+  }
+}
 
 enum MediaOwner: String {
   case spotify
@@ -17,6 +181,11 @@ enum SpotifyState: String {
 
 struct BridgeMessage: Codable {
   var type: String
+  // Tab zoom is a separate typed operation, never a video/music action. — GPT-6.1 Sol
+  var tabZoomRequest: HelloChatTabZoom.Request?
+  var tabZoomResult: HelloChatTabZoom.Result?
+  var tabZoomNonce: String?
+  var tabZoomAdmitted: Bool?
   var bridgeId: String?
   var tabId: Int?
   var title: String?

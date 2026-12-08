@@ -2,7 +2,7 @@
 // Routes recording and spoken video commands; only explicit H Chat Play reveals its chosen tab.
 // Automatic playback and other commands never focus Chrome. — GPT-6.1 Sol
 
-importScripts('video-music-protocol.js', 'tab-history.js', 'website-opener.js', 'generic-video-router.js', 'video-music-history.js');
+importScripts('video-music-protocol.js', 'tab-history.js', 'website-opener.js', 'generic-video-router.js', 'video-music-history.js', 'tab-zoom.js');
 
 const videoMusicHistory = typeof createVideoMusicHistory === 'function' ? createVideoMusicHistory() : null;
 const pendingVideoMusicPreparations = new Map();
@@ -39,6 +39,27 @@ const usesGenericVideo = async tabId => {
 
 /** @type {chrome.runtime.Port | null} */
 let nativePort = null;
+
+// The same native connection performs the last OS identity/input check after Chrome reads.
+// No new service, media queue, input emitter or reconnect replay is involved. — GPT-6.1 Sol
+const pendingTabZoomAdmissions = new Map();
+const tabZoom = typeof ChromeTabZoom === 'object' ? ChromeTabZoom.createController({
+  chrome,
+  admit: (request, connectionID, deadline) => new Promise((resolve) => {
+    const port = nativePort;
+    if (!port || pendingTabZoomAdmissions.size >= 64 || Date.now() > deadline) { resolve(false); return; }
+    const nonce = crypto.randomUUID();
+    const finish = (accepted) => {
+      clearTimeout(timer);
+      pendingTabZoomAdmissions.delete(nonce);
+      resolve(accepted === true && nativePort === port && Date.now() <= deadline);
+    };
+    const timer = setTimeout(() => finish(false), Math.max(0, deadline - Date.now()));
+    pendingTabZoomAdmissions.set(nonce, { requestID: request.requestId, connectionID, finish });
+    try { port.postMessage({ type: 'hellochat-tab-zoom-admission-request', bridgeId: connectionID,
+      tabZoomRequest: request, tabZoomNonce: nonce }); } catch { finish(false); }
+  }),
+}) : null;
 
 /** @type {number | undefined} */
 let nativeReconnectTimeout;
@@ -1192,6 +1213,9 @@ const connectNativeHost = () => {
   nativePort.onDisconnect.addListener(() => {
     const disconnectMessage = chrome.runtime.lastError?.message;
     nativePort = null;
+    tabZoom?.invalidateConnection();
+    for (const pending of pendingTabZoomAdmissions.values()) pending.finish(false);
+    pendingTabZoomAdmissions.clear();
     videoMusicHistory?.invalidate();
     for (const complete of pendingVideoMusicPreparations.values()) complete(null);
     pendingVideoMusicPreparations.clear();
@@ -1386,6 +1410,21 @@ const handleNativeMessage = (message) => {
   const typedMessage = /** @type {{ type?: unknown; tabId?: unknown; reason?: unknown; seekSeconds?: unknown; volumeDelta?: unknown; holdToken?: unknown; playbackRate?: unknown; restorePlaybackRate?: unknown; holdLeaseMilliseconds?: unknown; tabHistoryDirection?: unknown; chromeWebsite?: unknown }} */ (message);
 
   switch (typedMessage.type) {
+    case 'hellochat-tab-zoom-admission-result': {
+      const pending = pendingTabZoomAdmissions.get(message.tabZoomNonce);
+      if (pending?.requestID === message.requestId && pending.connectionID === message.bridgeId) pending.finish(message.tabZoomAdmitted);
+      return;
+    }
+    case 'hellochat-tab-zoom-request': {
+      const port = nativePort;
+      if (!port || !tabZoom) return;
+      void tabZoom.handle(message.tabZoomRequest, message.bridgeId).then((result) => {
+        if (nativePort === port) {
+          try { port.postMessage({ type: 'hellochat-tab-zoom-result', tabZoomResult: result }); } catch { /* A lost reply is not replayed. */ }
+        }
+      });
+      return;
+    }
     case 'toggle-youtube':
       toggleYouTubeTab(
         typeof typedMessage.tabId === 'number' ? typedMessage.tabId : undefined,

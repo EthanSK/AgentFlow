@@ -17,6 +17,8 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
   private var statusFallbackTimer: Timer?
   private var logPruneTimer: Timer?
   private var lastForwardedStatusAt = Date.distantPast
+  private var tabZoomRequests = HelloChatTabZoom.Requests()
+  private var pendingTabZoom: [String: HelloChatTabZoom.Request] = [:]
 
   func run() {
     // Tag every line this binary writes as native-host (the extension's funnelled lines still carry
@@ -110,6 +112,32 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
 
   private func handleChromeMessage(_ message: BridgeMessage) {
     switch message.type {
+      case "hellochat-tab-zoom-admission-request":
+        guard let request = message.tabZoomRequest, let nonce = message.tabZoomNonce,
+              UUID(uuidString: nonce) != nil, message.bridgeId == bridgeId else { return }
+        var response = BridgeMessage(type: "hellochat-tab-zoom-admission-result")
+        response.bridgeId = bridgeId
+        response.requestId = request.requestId
+        response.tabZoomNonce = nonce
+        response.tabZoomAdmitted = pendingTabZoom[request.requestId.lowercased()] == request &&
+          request.isFresh(now: BridgeNotification.now()) && ChromeTabZoomContext.isCurrent(request, requireChromeAncestor: true)
+        sendNativeMessage(response)
+
+      case "hellochat-tab-zoom-result":
+        guard var result = message.tabZoomResult,
+              let request = pendingTabZoom.removeValue(forKey: result.requestId.lowercased()),
+              result.protocolVersion == 1, result.action == request.action else { return }
+        if !request.isFresh(now: BridgeNotification.now()) || !ChromeTabZoomContext.isCurrent(request, requireChromeAncestor: true) {
+          result.state = result.attempted ? .uncertain : .rejected
+          result.confirmed = false
+          result.changed = false
+          result.reason = "native-context-changed"
+          result.providerBinding = nil
+        }
+        if result.capabilities.contains(HelloChatTabZoom.workerCapability) { result.capabilities.append(HelloChatTabZoom.hostCapability) }
+        var reply = BridgeMessage(type: "hellochat-tab-zoom-result")
+        reply.tabZoomResult = result
+        postBridgeMessage(reply)
       case "extension-ready":
         postBridgeMessage(type: "extension-ready")
         requestMenuBarStatus()
@@ -205,6 +233,10 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
 
   @objc private func handleAppNotification(_ notification: Notification) {
     guard let message = BridgeNotification.decode(notification) else {
+      if let payload = notification.userInfo?[BridgeNotification.payloadKey] as? String, payload.utf8.count <= 8192,
+         let data = payload.data(using: .utf8), let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+         raw["bridgeId"] as? String == bridgeId, raw["type"] as? String == "hellochat-tab-zoom-request",
+         let request = raw["tabZoomRequest"] as? [String: Any] { HelloChatTabZoom.rejectMalformed(request) }
       // A bad argument type can fail Codable before the typed checks below.
       // Only this exact host may decline a recognizable video request; never
       // manufacture an acknowledgement for a broadcast or another host.
@@ -227,6 +259,21 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
     }
 
     switch message.type {
+      case "hellochat-tab-zoom-request":
+        guard message.bridgeId == bridgeId, let request = message.tabZoomRequest else { return }
+        let now = BridgeNotification.now()
+        pendingTabZoom = pendingTabZoom.filter { $0.value.issuedAt + 5000 >= now }
+        let reason = tabZoomRequests.admit(request, now: now) ??
+          (pendingTabZoom.count >= 64 ? "request-capacity" :
+            ChromeTabZoomContext.isCurrent(request, requireChromeAncestor: true) ? nil : "native-context-changed")
+        if let reason {
+          var response = BridgeMessage(type: "hellochat-tab-zoom-result")
+          response.tabZoomResult = .refusal(request, reason)
+          postBridgeMessage(response)
+          return
+        }
+        pendingTabZoom[request.requestId.lowercased()] = request
+        sendNativeMessage(message)
       case "host-upgrade-reconnect":
         let now = BridgeNotification.now()
         guard let launchBuild, message.bridgeId == bridgeId, message.nativeHostBuild == launchBuild,

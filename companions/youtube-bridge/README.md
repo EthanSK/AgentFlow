@@ -10,6 +10,8 @@ Generic controls cover play/pause, seeking, volume and temporary 2× speed on st
 
 ## How It Works
 
+The separate [H Chat tab zoom protocol](TAB_ZOOM.md) documents exact Chrome zoom inspection and a one-shot bound API change. It does not use video selection or playback commands.
+
 - Hardware media-key routing is intentionally disabled. Do not re-enable the macOS media-key event tap for the Agent Flow flow.
 - The menu bar app listens for Agent Flow recording lifecycle notifications and relays directional YouTube commands through the native bridge.
 - The Chrome extension watches YouTube tabs and reports video play/pause state through a thin native bridge.
