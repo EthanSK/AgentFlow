@@ -1,5 +1,12 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-08 — Async observation of a220ms fade in an otherwise fresh test host
+
+Recorder-only Mini preflight20261208-210337 failed one strict animated Mini argument after the native timer measured320.73ms without observation inside the220ms animation. All later samples saw the completed, hidden window. A timer on the native run loop did not itself guarantee a usable frame when its test had yielded through an async continuation. Keep the original failure and narrow this conclusion to observability; the work causing that gap is unproved.
+
+Test-only synchronous run-loop observation retains real intermediate alpha/content, the original one-second bound and normal completion/cancel/reset after yielding. Focused20261208-211620 passed native7 three times and context19; an uninstalled old-Mini control still failed only the disappearing-content assertion before the restored source passed. Reconsider the async observer only with a measured observation interval compatible with the user's unchanged animation. Do not lengthen production animation, accept endpoints, remove the content assertion or present local passes as guaranteed hosted/acoustic acceptance.
+
+
 ### Repeating a Codex Voice toggle after a timer and two contrary labels
 
 - Installed build 590 posted each channel three times in a single recording

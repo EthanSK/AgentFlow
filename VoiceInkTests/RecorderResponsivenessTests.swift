@@ -89,7 +89,7 @@ struct RecorderPanelDismissalTests {
         fade.hide(panels: panels, animated: true, reducedMotion: false) { finished = true }
         #expect(!finished && fade.isFading)
         let sampleStarted = ContinuousClock.now
-        let interpolated = try await observeNativeAnimation {
+        let interpolated = try observeNativeAnimation {
             panels.allSatisfy { $0.isVisible && $0.alphaValue > 0 && $0.alphaValue < 1 }
         }
         #expect(interpolated,
@@ -120,7 +120,7 @@ struct RecorderPanelDismissalTests {
         var finished = false
         fade.hide(panels: panels, animated: true, reducedMotion: false) { finished = true }
         let cancellationStarted = ContinuousClock.now
-        let cancellationInterpolated = try await observeNativeAnimation {
+        let cancellationInterpolated = try observeNativeAnimation {
             panels.allSatisfy { $0.isVisible && $0.alphaValue > 0 && $0.alphaValue < 1 }
         }
         #expect(cancellationInterpolated,
@@ -207,7 +207,7 @@ struct RecorderPanelDismissalTests {
             return
         }
         var during: [Int] = []
-        let sampled = try await observeNativeAnimation {
+        let sampled = try observeNativeAnimation {
             guard panels.allSatisfy({ $0.isVisible && $0.alphaValue > 0.1 && $0.alphaValue < 0.6 }) else {
                 return false
             }
@@ -279,48 +279,33 @@ struct RecorderPanelDismissalTests {
         }
     }
 
-    // A full target measured a 155ms test-task resumption gap inside a 220ms fade.
-    // Observe on AppKit's own main run loop, while the async test yields, so native
-    // frame observation does not depend on Swift task resumption. Preserve the same
-    // one-second bound and strict intermediate-alpha/content requirements.
+    // The async observer still measured a320ms main-loop gap inside the220ms fade
+    // in a fresh test host. Service the native run loop directly for this bounded
+    // observation, keeping its test continuation on the same stack. The real
+    // AppKit animation and strict alpha/content assertions remain unchanged; yield
+    // afterward so the production MainActor completion can finish normally.
     // — GPT-6.1 Sol
-    @MainActor private func observeNativeAnimation(_ condition: @escaping @MainActor () throws -> Bool) async throws -> Bool {
+    @MainActor private func observeNativeAnimation(_ condition: () throws -> Bool) throws -> Bool {
         try Task.checkCancellation()
         let started = ContinuousClock.now
         let deadline = started.advanced(by: .seconds(1))
         var last = started
         var maxGap = Duration.zero
         var samples = 0
-        let result: Bool = try await withCheckedThrowingContinuation { continuation in
-            var timer: Timer?
-            let nativeTimer = Timer(timeInterval: 0.002, repeats: true) { _ in
-                // This timer is installed only on RunLoop.main. — GPT-6.1 Sol
-                MainActor.assumeIsolated {
-                    let now = ContinuousClock.now
-                    maxGap = max(maxGap, last.duration(to: now))
-                    last = now
-                    samples += 1
-                    do {
-                        let observed = try condition()
-                        guard observed || now >= deadline else { return }
-                        timer?.invalidate()
-                        timer = nil
-                        if !observed {
-                            print("RecorderFadeDiagnostic observer elapsed=\(started.duration(to: .now)) samples=\(samples) maxGap=\(maxGap) appRunning=\(NSApplication.shared.isRunning) appActive=\(NSApplication.shared.isActive)")
-                        }
-                        continuation.resume(returning: observed)
-                    } catch {
-                        timer?.invalidate()
-                        timer = nil
-                        continuation.resume(throwing: error)
-                    }
-                }
+        repeat {
+            let now = ContinuousClock.now
+            maxGap = max(maxGap, last.duration(to: now))
+            last = now
+            samples += 1
+            if try condition() {
+                print("RecorderFadeDiagnostic observer observed=true elapsed=\(started.duration(to: .now)) samples=\(samples) maxGap=\(maxGap)")
+                return true
             }
-            timer = nativeTimer
-            RunLoop.main.add(nativeTimer, forMode: .common)
-        }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.002))
+        } while ContinuousClock.now < deadline
         try Task.checkCancellation()
-        return result
+        print("RecorderFadeDiagnostic observer observed=false elapsed=\(started.duration(to: .now)) samples=\(samples) maxGap=\(maxGap) appRunning=\(NSApplication.shared.isRunning) appActive=\(NSApplication.shared.isActive)")
+        return false
     }
 }
 
