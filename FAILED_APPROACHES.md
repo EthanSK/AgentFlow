@@ -1,5 +1,12 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-08 — Infer a History Copy defect from an unready or missed synthetic click
+
+Full local603 gate20261208-212343 failed one collapsed plain-Copy assertion while the original setup subsequently passed the complete14-function window suite alone. The missed original click did not record row or native focus state. Its unrelated previous clipboard is not reproduction input and must never be logged by future failed comparisons. Keep the balanced single down/up and every exact content/independent-control assertion.
+
+The revised fixture gives SwiftUI its real main-actor turn within the same150ms setup allowance and logs only row/activity/key-window/change-count metadata. All14 functions passed three canonical focused repetitions; original and revised successful controls were inactive/non-key, so adding activation or changing production Copy is unjustified. Reconsider a production repair only with an actual reproducible failed control path. Full-source release qualification is still separate.
+
+
 ## 2026-12-08 — Async observation of a220ms fade in an otherwise fresh test host
 
 Recorder-only Mini preflight20261208-210337 failed one strict animated Mini argument after the native timer measured320.73ms without observation inside the220ms animation. All later samples saw the completed, hidden window. A timer on the native run loop did not itself guarantee a usable frame when its test had yielded through an async continuation. Keep the original failure and narrow this conclusion to observability; the work causing that gap is unproved.

@@ -134,7 +134,7 @@ struct MainWindowPresentationTests {
         }
     }
 
-    @MainActor @Test func collapsedHistoryCopyWorksAtEnlargedSizeWithoutExpanding() throws {
+    @MainActor @Test func collapsedHistoryCopyWorksAtEnlargedSizeWithoutExpanding() async throws {
         let canonical = "Opening words\n<app_selection source=\"test\"><text>"
             + String(repeating: "Do not lose any of this full context. ", count: 1000)
             + "</text></app_selection>\nFinal words"
@@ -160,7 +160,7 @@ struct MainWindowPresentationTests {
             }
             pasteboard.writeObjects(restored)
         }
-        for row in rows {
+        for (rowIndex, row) in rows.enumerated() {
             var expanded = 0
             var checked = 0
             let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 100, y: 100),
@@ -179,7 +179,12 @@ struct MainWindowPresentationTests {
             window.orderFrontRegardless()
             window.makeKey()
             defer { window.orderOut(nil); window.close() }
-            settle(host)
+            // Give the mounted SwiftUI controls their real main-actor turn before
+            // the first click. The former nested run-loop wait did not yield the
+            // test task; keep its existing150ms setup budget. — GPT-6.1 Sol
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(150))
+            host.layoutSubtreeIfNeeded()
             #expect(host.frame.size == MainWindowLayout.minimumSize)
             #expect(host.bounds.size == host.frame.size)
 
@@ -194,14 +199,22 @@ struct MainWindowPresentationTests {
 
             // Real mouse events at the scaled Copy control, not its action or
             // AXPress. It must work before expansion, including a recovered draft.
+            // Seed synthetic text so a missed click cannot print the worker's
+            // existing clipboard in a failed expectation. Compare only a Boolean;
+            // a concurrent clipboard change must not leak private text either.
+            // Exact payload checks remain mandatory. — GPT-6.1 Sol
+            pasteboard.clearContents()
+            #expect(pasteboard.setString("Synthetic Copy fixture pending", forType: .string))
+            let beforeCopy = pasteboard.changeCount
             try click(window, logicalPoint: NSPoint(x: 730, y: 14))
-            #expect(pasteboard.string(forType: .string) == "Opening words\n\nFinal words")
+            print("HistoryCopyFixture row=\(rowIndex) appActive=\(NSApp.isActive) keyWindow=\(window.isKeyWindow) clipboardChanged=\(pasteboard.changeCount != beforeCopy)")
+            let plainMatches = pasteboard.string(forType: .string) == "Opening words\n\nFinal words"
+            #expect(plainMatches, "Plain Copy payload mismatch in synthetic row \(rowIndex)")
             #expect(expanded == 0 && checked == 0)
             let savedSource = row.historyDisplayText
             try click(window, logicalPoint: NSPoint(x: 850, y: 14))
-            #expect(pasteboard.string(forType: .string) ==
-                HistoryContextPresentation.message(for: row).text)
-            #expect(pasteboard.string(forType: .string) == canonical)
+            expectClipboard(HistoryContextPresentation.message(for: row).text)
+            expectClipboard(canonical)
             #expect(expanded == 0 && checked == 0)
             #expect(row.historyDisplayText == savedSource)
 
@@ -225,9 +238,9 @@ struct MainWindowPresentationTests {
         try withWindow(TranscriptionListItem(transcription: row, isSelected: false, isChecked: false,
             onSelect: { selected += 1 }, onToggleCheck: { checked += 1 })) { window in
             try click(window, logicalPoint: NSPoint(x: 892, y: 24))
-            #expect(pasteboard.string(forType: .string) == "Opening words\n\nFinal words")
+            expectClipboard("Opening words\n\nFinal words")
             try click(window, logicalPoint: NSPoint(x: 926, y: 24))
-            #expect(pasteboard.string(forType: .string) == canonical)
+            expectClipboard(canonical)
             #expect(selected == 0 && checked == 0)
         }
     }
@@ -380,18 +393,16 @@ struct MainWindowPresentationTests {
         try withWindow(HistoryDraftHeader(title: "Live draft at exit", text: xml,
                                           copyIdentifier: "test-draft-copy")) { window in
             try click(window, logicalPoint: NSPoint(x: 750, y: 14))
-            #expect(pasteboard.string(forType: .string) == String(repeating: "Every retained word and attribute. ", count: 1000))
+            expectClipboard(String(repeating: "Every retained word and attribute. ", count: 1000))
             try click(window, logicalPoint: NSPoint(x: 870, y: 14))
-            #expect(pasteboard.string(forType: .string) ==
-                HistoryContextPresentation.copyText(xml, format: .formatted))
+            expectClipboard(HistoryContextPresentation.copyText(xml, format: .formatted))
         }
         pasteboard.clearContents()
         try withWindow(HistoryRecoveredCodexView(text: xml)) { window in
             try click(window, logicalPoint: NSPoint(x: 750, y: 14))
-            #expect(pasteboard.string(forType: .string) == String(repeating: "Every retained word and attribute. ", count: 1000))
+            expectClipboard(String(repeating: "Every retained word and attribute. ", count: 1000))
             try click(window, logicalPoint: NSPoint(x: 870, y: 14))
-            #expect(pasteboard.string(forType: .string) ==
-                HistoryContextPresentation.copyText(xml, format: .formatted))
+            expectClipboard(HistoryContextPresentation.copyText(xml, format: .formatted))
         }
     }
 
@@ -411,6 +422,13 @@ struct MainWindowPresentationTests {
         defer { window.orderOut(nil); window.close() }
         settle(host)
         try action(window)
+    }
+
+    // A failed UI click must not include the worker's unrelated clipboard in logs.
+    // Preserve the exact payload assertion without interpolating its value. — GPT-6.1 Sol
+    @MainActor private func expectClipboard(_ expected: String) {
+        let matches = NSPasteboard.general.string(forType: .string) == expected
+        #expect(matches, "Clipboard did not contain the synthetic expected payload")
     }
 
     @MainActor private func settle(_ host: NSView) {
