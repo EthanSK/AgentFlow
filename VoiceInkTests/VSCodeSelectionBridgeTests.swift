@@ -33,6 +33,18 @@ struct VSCodeSelectionBridgeTests {
         #expect(VSCodeSelectionBridge.validatedText(snapshot, for: startup, now: 10_050) == nil)
     }
 
+    @Test(arguments: ["editor", "terminal"])
+    func startupAcceptsTheCompanionsSameMillisecondSnapshot(_ surface: String) {
+        let startup = VSCodeSelectionBridge.Request(nonce: request.nonce, sourcePID: 42,
+            gestureStartedAt: 10_000.25, requestedAt: 10_050.80, surface: surface, captureKind: "startup")
+        var snapshot = VSCodeSelectionBridge.Response(version: 1, nonce: request.nonce,
+            sourcePID: 42, changedAt: nil, text: "already selected", surface: surface,
+            observedAt: 10_050, captureKind: "startup")
+        #expect(VSCodeSelectionBridge.validatedText(snapshot, for: startup, now: 10_051.35) == "already selected")
+        snapshot.observedAt = 10_049
+        #expect(VSCodeSelectionBridge.validatedText(snapshot, for: startup, now: 10_051.35) == nil)
+    }
+
     @Test func startupTerminalSnapshotRequiresTheSamePaneAndFreshObservation() {
         let startup = VSCodeSelectionBridge.Request(nonce: request.nonce, sourcePID: 42,
             gestureStartedAt: 10_000, requestedAt: 10_000, surface: "terminal", captureKind: "startup")

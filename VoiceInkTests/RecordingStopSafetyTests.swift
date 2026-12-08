@@ -12,7 +12,7 @@ import Combine
 /// shared Recorder, and a cooperative quit waits for a start that has no card yet.
 @Suite(.serialized)
 struct RecordingStopSafetyTests {
-    @Test func recorderTearsDownOwnedVideoBeforeAudioAndVoiceRestoration() throws {
+    @Test func recorderQueuesVoiceRestoreBeforeHardwareAndMeasuresTheRealCutoff() throws {
         let recorder = try source("VoiceInk/Recorder.swift")
         let stop = try #require(recorder.range(of: "    func stopRecording(\n"))
         let end = try #require(recorder.range(of: "    private func muteSystemAudio()", range: stop.upperBound..<recorder.endIndex))
@@ -25,14 +25,15 @@ struct RecordingStopSafetyTests {
         ))
         let finishCapture = try #require(body.range(of: "recordingActivity.captureStopped("))
         let stopVoice = try #require(body.range(of: "await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped("))
-        let restoreVoice = try #require(body.range(of: "await ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture("))
+        let restoreVoice = try #require(body.range(of: "requestVoiceRestoration()"))
 
         #expect(finishYouTube.lowerBound < hardwareStop.lowerBound)
         #expect(hardwareStop.lowerBound < mediaJoin.lowerBound)
         #expect(mediaJoin.lowerBound < finishPlayback.lowerBound)
         #expect(finishPlayback.lowerBound < finishCapture.lowerBound)
-        #expect(finishCapture.lowerBound < stopVoice.lowerBound)
-        #expect(stopVoice.lowerBound < restoreVoice.lowerBound)
+        #expect(restoreVoice.lowerBound < finishYouTube.lowerBound)
+        #expect(hardwareStop.lowerBound < stopVoice.lowerBound)
+        #expect(stopVoice.lowerBound < mediaJoin.lowerBound)
         #expect(body.components(separatedBy: "recordingActivity.finishVideoPause(").count == 2)
         #expect(body.contains("at: stoppedAt, reason: \"stopped\""))
     }
@@ -132,7 +133,9 @@ struct RecordingStopSafetyTests {
         let sameSession = try #require(stopBody.range(of: "guard activeRecordingSession === active"))
         let transcribing = try #require(stopBody.range(of: "active.phase = .transcribing"))
         let releaseAudio = try #require(stopBody.range(of: "await recorder.stopRecording("))
-        #expect(duplicateGuard.lowerBound < finishYouTube.lowerBound)
+        let restoreVoice = try #require(stopBody.range(of: "recorder.requestVoiceRestoration()"))
+        #expect(duplicateGuard.lowerBound < restoreVoice.lowerBound)
+        #expect(restoreVoice.lowerBound < finishYouTube.lowerBound)
         #expect(finishYouTube.lowerBound < completion.lowerBound)
         #expect(completion.lowerBound < acknowledge.lowerBound)
         #expect(autoSend.lowerBound < acknowledge.lowerBound)
@@ -143,7 +146,13 @@ struct RecordingStopSafetyTests {
 
         let cancel = try #require(engine.range(of: "    func cancelSession(_ session: RecordingSession)"))
         let reset = try #require(engine.range(of: "    func resetRecordingSession()"))
-        #expect(engine[cancel.upperBound..<reset.lowerBound].contains("session.pendingStopDelay?.cancel()"))
+        let cancelBody = engine[cancel.upperBound..<reset.lowerBound]
+        let cancelRestoresVoice = try #require(cancelBody.range(
+            of: "if activeRecordingSession === session { recorder.requestVoiceRestoration() }"
+        ))
+        let cancelStopsMedia = try #require(cancelBody.range(of: "recorder.recordingActivity.finishVideoPause("))
+        #expect(cancelRestoresVoice.lowerBound < cancelStopsMedia.lowerBound)
+        #expect(cancelBody.contains("session.pendingStopDelay?.cancel()"))
         #expect(engine[reset.upperBound...].contains("session.pendingStopDelay?.cancel()"))
     }
 

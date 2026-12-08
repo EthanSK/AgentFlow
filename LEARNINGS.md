@@ -1,5 +1,25 @@
 # Learnings
 
+## 2026-12-08 — Extend local Voice recovery without extending paired replies
+
+The five-second Start/Stop policy can finish while the same call's controls or
+posted-command labels are still unavailable. Local recovery now allows twenty
+checks within fifteen seconds, preserving the first ten checks and adding only
+one-second background continuations. It still ends immediately on confirmed
+state or supersession and never delays capture, Stop or final delivery.
+
+Keep the original ten-check/five-second paired budget: existing peer transports
+have a seven-second socket and ten-second process limit. A first paired acquire
+joining a local hold acknowledges `joiningLocalHold` promptly, while the ledger,
+serialized join and permit retain ownership. Admission is not mute confirmation.
+Final release/expiry can cancel that join without waiting for local recovery.
+
+Neither window expiry nor a contrary label clears an outstanding toggle. A fresh
+matching state or replacement call is still required before another command.
+Virtual-time cases cover controls/labels beyond five seconds, both paired release
+orders, delayed confirmation, late cancellation, unchanged paired bounds and an
+AX read crossing the local deadline. Source and fixtures do not prove live audio.
+
 ## 2026-12-07 — Hand Codex click focus to one owner without dropping Claude
 
 The maintained Focus Inspector and the live M4 launch source matched before
@@ -33,6 +53,184 @@ normally; the new helper confirmed Codex disabled, one healthy shared worker,
 unchanged saved choices and foreground, with the same native Agent Flow
 process. Model Bar's installation and actual pane-click acceptance remain
 owned by its separate migration; helper health alone does not prove a click.
+
+## 2026-12-07 — VS Code startup snapshots have an integer-millisecond clock
+
+Agent Flow 601 missed two real VS Code startup selections while a fresh
+highlight reached the Better Git bridge in the same session. Those logs do
+not identify the exact predicate that failed. The installed companion uses
+JavaScript Date.now() for its fresh snapshot, while the native request sent a
+fractional millisecond. A direct fixture of the production Swift validator
+rejected a genuine snapshot from the same tick.
+
+Build 602 compares the request at the companion's whole-millisecond
+resolution. A reply from the preceding tick still fails, as do incorrect
+nonce, PID, surface or capture intent. The current selection remains a
+one-shot read of the source app at start. The typing-focus ordering, delays,
+live gesture checks and Primary paste/Enter are unchanged.
+
+## 2026-12-07 — Restore the exact pre-experiment Primary delivery
+
+Ethan rejected the repeated-Enter experiment after reporting that Return sometimes
+outlined the pane rather than submitting. He requested the exact behavior from a
+few days earlier. Both current delivery files before the experiment are identical
+to the December 3 checkpoint `0dc6826c`. Build 601 restores those two files and
+the original keyboard guard tests byte-for-byte: one current-input paste, the
+existing 500 ms allowance, and one configured key. The old normal path neither
+finds nor focuses a recipient input; Accessibility permission authorizes its
+keyboard events. Mode resolution and separate context/Next helpers may still
+read Accessibility outside that path. The pane-outline cause is unproved, so
+this rollback does not claim to repair a separate focus helper.
+
+
+---
+**Date:** 2026-12-07T12:54:35Z
+**Trigger:** Ethan reported the feature missing while looking at Settings on 2026-12-07.
+**Symptom:** Quiet hours were missing from Ethan’s Agent Flow Settings although an earlier result claimed they were available.
+**Root cause:** The controls were built and installed as a separate Codex Speech app, so the actual Settings page Ethan used was unchanged.
+**Fix:** Embed Opus’s controls at the top of Agent Flow Settings; keep the shared Python helper as the only schedule owner and the Swift UI as one editable original in Agent Flow.
+**Commit:** df0813e537bf17a5d416b8276a1fa4daef8763e6
+**Guard:** Build 598 installed with matching Developer ID, persistent canonical PID and readiness; 47 native checks passed; actual Settings controls, editable wake-up, equal-time rejection and restored 02:00–11:00 verified. Ethan confirmed Bedtime was visible.
+---
+
+
+## 2026-12-07 — Keep the old paste and use ordinary Codex Enter follow-ups
+
+Ethan explicitly asked again for a few spaced Enter presses after learning
+that Codex can enqueue duplicates during slow preparation. Build 599 retains
+the original 500 ms first-key allowance for Primary. Plain Enter beginning
+in foreground Codex can get up to two extra presses, 45 ms apart. These
+presses own no editor and stop on a changed process, a pointer-down, recorder
+focus, a superseding recording, or the short deadline. Paste-only, modified
+keys, other apps and saved Next do not use the follow-ups.
+
+The 46-test Mini selection includes balanced key events and cancellation after
+the first gap. The user reported normal typing again on 598 before the 599
+change. Native focus receipts alone cannot identify a keyboard recipient or
+the source of duplicated letters.
+
+A natural send on 599 in Ethan's actual Codex workspace posted the old first
+Enter without entering the follow-up path. AppKit's current process, bundle
+URL, and bundle identifier showed the workspace was running inside
+ChatGPT.app, not Codex.app. Build 600 uses the existing shared
+com.openai.codex bundle identity. A passing keyboard sequence fixture alone
+does not establish that the installed desktop shell is admitted.
+
+## 2026-12-07 — Draft verification stopped Primary before Send
+
+Installed build 596 pasted twice into Codex and then reported
+`send=draftUnverified` at the pre-action gate added by 911ac391. Neither Send
+nor Enter was issued. That log groups composer identity, draft readback, input
+events, and text equality, so it cannot attribute the individual failures.
+The original Swift matcher reproduced refusals for an otherwise exact paste
+into an existing non-owned draft and for differing line-break representation.
+
+Build 597 restores the old system-focused Primary route, with one configured
+Enter after the existing 500 ms allowance, existing queue and cancellation
+behavior, and no app-specific draft gate. The exact-source Mini gate passed
+44 tests. This is distinct from build 590's earlier Enter dispatch that Codex
+did not accept and Ethan resolved with manual Enter.
+
+## 2026-12-06 — A stale Voice label cannot authorize a second toggle
+
+Ethan saw mute, unmute, then mute within one Start. The running build posted
+three toggles for each channel. The second posts were already more than one
+second after the first. The prior 500 ms settle and two contrary reads still
+allowed a stale label to trigger another toggle.
+
+The installed app only exposes channel toggle shortcuts. Track one unconfirmed
+post per channel and exact call. A reversed or unreadable label keeps it pending.
+A matching label settles the post, and a proven replacement call starts fresh.
+A genuine transport refusal before dispatch can retry inside the existing
+window. If dispatch occurs but the shortcut is swallowed, remain unconfirmed
+and skip another automatic toggle on that call until matching readback arrives.
+The 5 s bound still limits active checking. A pending marker is passive across
+boundaries and gives no authority to restore a user-owned choice.
+
+## 2026-12-06 — Queue local Voice at accepted recording boundaries
+
+Ethan requested the local Codex Voice mute as the first capture work at Start
+and the owned restore as the first work when Stop is accepted. After microphone
+admission, reserve the Voice lease before HUD, audio setup and recording journal
+work. Typing-only and unaccepted starts have no Voice lease. On Stop or an
+accepted startup Cancel, retire that exact generation before the recording tail
+or cleanup. Preserve the configured real tail and paired-Mac suppression through
+the actual hardware cutoff. The local Voice mic can open during the tail, so
+the user's immediate speech may go to both local apps. Keep the speaker-first,
+300 ms shortcut spacing and exact-call/ownership checks. Restore does not wait
+for WAV finalization or for a previous Voice read to become successful.
+
+A cold first capture can find the correct live call and successfully send
+shortcuts without confirming either control. Installed 590 showed that path
+followed by an immediate second capture with both readbacks confirmed for the
+same call. Distinguish it from initially unavailable controls after switching
+apps. Neither case warrants blind toggles or taking focus from the destination.
+The short check sequence may follow the bound call through an unknown read.
+Known termination, replacement or a newer recording boundary ends that attempt.
+
+Privacy-safe diagnostics separate accepted Start/Stop, actual PCM receipts,
+shortcut dispatch and control readback. A posted key is not native audio
+confirmation. The final hardware timestamp and the Voice result can arrive
+in either order and still produce exactly one stopped record.
+
+## 2026-12-06 — Crazy Mode preserves the original motion, with a separate speed limit
+
+Ethan named the uncapped recorder-outline animation Crazy Mode and asked to turn
+it off on his Mac. The Interface checkbox persists with the other settings.
+Missing preferences retain the original animation. Older backups omit the
+choice without replacing the current setting.
+
+Off integrates a ceiling of 6× the five-second outline baseline. It applies
+after the existing input or transcription speed is calculated, including
+momentum carried into transcription. Clipping phase would instead freeze or
+jump the colours. The cap retains ordinary slow motion, coasting, the loading
+direction, the existing visual clock and static Reduce Motion.
+
+The final Mini Xcode test action passed 191 tests, including a real AppKit click
+on the shared SwiftUI checkbox, changes in the rendered outline, and persistence
+in an isolated defaults suite. The first fixture's raw accessibility lookup
+could not see that hosted control, so the passing test uses the existing native
+click fixture.
+
+## 2026-12-06 — Posting Enter did not submit the current Codex draft
+
+Installed build 590 logged a Primary paste and one HID Enter. Codex logged the
+matching user message 13.6 seconds later, and Ethan confirmed he pressed Enter
+manually. Transport dispatch did not establish acceptance. The incident did not
+record which control owned system focus at the automated key boundary.
+
+For a supported, already-foreground Codex composer, build 593 proves the local
+chat, window, editor and complete draft before using the same composer's native
+Send or Queue control once. The renderer handles both through its submit action.
+An appended matching Codex user message is separate evidence of acceptance.
+Missing evidence, a changed draft or a replaced composer never triggers another
+action. This exception preserves the usual system-focused Primary paste, paste-only
+and both saved Next routes.
+
+The exact Mini gate ran 137 named tests and built the universal candidate. The
+test runner needs the trailing parentheses in individual Swift Testing selectors.
+A build with 126 passing tests was rejected when the requested functions were
+absent. Build 593 is signed and staged. Live Claude Code Desktop acceptance and
+activation on the primary Mac remain pending.
+
+## 2026-12-06 — An inconclusive Codex Voice call lookup can recover during recording Start
+
+A Voice call can still be active with no running Core Audio input. The fresh
+ledger read now distinguishes a successful zero-call result from failures and
+multiple active candidates. Only the inconclusive case uses the existing bounded
+Start rechecks without a running input. A unique call and readable live controls
+still have to authorize each action. The capture path does not wait for this work.
+If identity stays inconclusive at an owned Stop, report it as unreadable. A
+missing identity alone cannot prove the original call ended or changed. The
+paired transport already allows 7 seconds of socket idle and 10 seconds of
+process time for the existing 5-second resolution deadline.
+
+Mini Xcode checks exercised the actual coordinator with two inconclusive reads before
+a call was proven, no unique call through the full budget, and confirmed absence.
+The first case muted and restored only the same call. The other cases posted no keys.
+A separate installed-590 incident already detected the call and posted both shortcut
+types without confirming both resulting states. The identity fix does not account for
+that dispatch/effect failure.
 
 ## 2026-12-05 — Paired Voice mute defaults to ready Agent Bridge peers
 
@@ -8495,3 +8693,15 @@ file. Do not ship unrelated private source merely to update this one route.
 A Vocabulary count is independent of the Word Replacements count. Builds that still open Dictionary on Word Replacements can show an empty page with a populated vocabulary. Read the live dictionary through its actual SwiftData store before reconciling data. A fresh copy matters when the user is pruning a list during the work.
 
 The standalone dictionary schema can add the Vocabulary replication model in the same store. A migration check against a private copy of an existing dictionary retained every term and applied a synthetic incoming term through the real receiver. Save the vocabulary changes and their revisions together so a replay is a no-op. Record a deletion when the word was present locally or already replicated, so a previously offline Mac cannot re-add its old copy. The compatibility probe carries no vocabulary. Require existing SSH host-key verification before sending text, even though the status-only Voice mute path historically uses Agent Bridge's permissive host-key policy.
+
+
+## 2026-12-08 — Recording shortcut letter and listener proof
+
+Ethan chose Control+Option+Shift+F for Primary recording, replacing his modifier-only Control+Option+Shift binding. This is a personal persisted shortcut change, not a change to factory defaults or generic paste/Return delivery. Keep physical-release one-trigger semantics for the two owned mouse producers. Secondary was briefly requested off, then that request was explicitly withdrawn before any write; preserve it until the user settles its separate choice. Modifier-only recording and the separate both-Command/both-Option typing chord are different paths.
+
+Verify a configured shortcut through the actual successful monitor registration, not just plist bytes. The bounded registration notice reports key kind/code/modifiers, Primary mode and Secondary selection, without draft text. Safe event-routing fixtures use installSystemEventTap:false; constructing CGEvents there does not post them to the Mac or start capture. Runtime registration still needs the installed process's own notice, and physical use remains a separate acceptance check.
+
+
+## 2026-12-08 — Keep the Next-route guard inside its callback
+
+The first complete1234-function603 preflight passed the7 native recorder functions and1226 remainder functions, then failed one source-boundary fixture. Adding the bounded recording-shortcut registration notice legitimately moved the method suffix that fixture searched for. Bind the check to the next callback argument, `onPrimaryTypingFocus`, rather than a later method's opening. Keep the original cancellation-before-recordingStart assertion and all deferred Primary current-input exclusions. This is a test-only repair; the installed603 app inputs stay unchanged. The old suffix was reproduced missing locally before correction, and full canonical requalification remains required before Actions.

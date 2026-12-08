@@ -29,6 +29,7 @@ struct SettingsView: View {
     #if LOCAL_BUILD
     @AppStorage(VocabularySyncPreference.key) private var syncVocabulary = true
     #endif
+    @StateObject private var notificationQuietHours = QuietHoursStore.fromBundle()
     @State private var showResetOnboardingAlert = false
     @State private var hasCancelRecordingShortcut = ShortcutStore.shortcut(for: .cancelRecorder) != nil
 
@@ -37,6 +38,14 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            // This is the actual Settings page Ethan uses. The optional Codex
+            // speech helper owns the schedule; never create another store.
+            // — GPT-6.1 Sol
+            if FileManager.default.fileExists(atPath: FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".codex/skills/speak-action-reminder/scripts/quiet_hours.py").path) {
+                QuietHoursSettingsRows(store: notificationQuietHours)
+            }
+
             Section {
                 LabeledContent("Primary Shortcut") {
                     HStack(spacing: 8) {
@@ -255,6 +264,7 @@ struct SettingsView: View {
                 }
 
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
+                RecorderOutlineCrazyModeCheckbox()
                 Toggle("Voice Control Progress", isOn: $voiceControlProgressEnabled)
                 Text("Show attempts and results when Agent Flow mutes or restores Codex Voice for recording.")
                     .settingsDescription()
@@ -362,6 +372,17 @@ struct SettingsView: View {
         }
         .labelsHidden()
         .fixedSize()
+    }
+}
+
+struct RecorderOutlineCrazyModeCheckbox: View {
+    @AppStorage(RecorderOutlineCrazyModePreference.key)
+    private var crazyModeEnabled = RecorderOutlineCrazyModePreference.defaultValue
+
+    var body: some View {
+        Toggle("Crazy Mode", isOn: $crazyModeEnabled)
+            .toggleStyle(.checkbox)
+            .help("Let the outline keep speeding up while you speak, type or wait for transcription. When off, its speed has a limit.")
     }
 }
 

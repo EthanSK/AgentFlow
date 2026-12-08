@@ -1,6 +1,55 @@
 # Codex Voice controls and exposure
 
-## Current requested recording policy — bounded retries, 2026-11-28 (build 573 source)
+## Longer local recovery — 8 December 2026, build 603 source
+
+Ethan asked to try mute/restore for longer because it gives up too early.
+Local Start and owned Stop retain the first ten fast checks, then allow ten
+more one-second checks, within fifteen seconds from the accepted request.
+Read and queueing time count toward that ceiling. Success ends checking at once;
+capture, Stop, HUD and delivery never wait for this background work.
+
+Unknown control state or uncertain identity may recover inside that window.
+Known absence, a replacement call or a newer boundary still ends the attempt.
+The one-pending-toggle rule below is unchanged: a longer window is more time
+to observe a command, never permission to repeat an unconfirmed toggle.
+
+Paired requests retain their existing ten-check/five-second policy and transport
+budgets. An overlapping paired capture can acknowledge `joiningLocalHold`
+without waiting behind local recovery; the ledger and queued transition retain
+the hold. That reply confirms admission only, not mic/speaker state. Final
+release and expiry still use existing cancellation and last-owner restoration.
+An already-running read can finish after its deadline, but cannot post late.
+
+## One pending toggle per channel — 6 December 2026, build 596
+
+Once an event pair is posted, keep the exact call and requested state pending
+until readable matching state arrives or the call changes. A late, contrary or
+missing label cannot say that Codex rejected the command. Never use timer expiry
+to authorize another toggle, even across a quick Stop or successor capture. A
+transport refusal that proves no key was sent can retry inside the existing
+bounded checks. The app still cannot distinguish a swallowed shortcut from
+late native application, so report that result as unconfirmed. This supersedes
+the 500 ms/two-contradiction policy described below. Preserve earliest boundary
+dispatch, paired-device ownership and 300 ms shortcut spacing.
+
+## Accepted Start and Stop — 6 December 2026, build 595
+
+Begin the local Voice check once the recording owns microphone admission, ahead
+of hardware setup. Release that same local lease at an accepted Stop or startup
+Cancel so Voice can be ready while Agent Flow finishes its existing PCM tail.
+Paired-device suppression follows actual hardware cutoff. Keep the typing-only
+and stale-generation checks, existing bounded recovery, speaker-first 300 ms
+spacing, independent manual choices and exact-call final dispatch checks.
+
+Distinguish an inconclusive call lookup from delayed controls for a known call,
+and both from a posted command with no verified audio effect. A first-after-idle
+miss on build 590 showed two mic posts, no confirmed mute, and a successful
+immediate second recording for the same call. Readable AX windows and a native
+post by themselves cannot locate the exact failure. No new foreground or window
+observer is required for the bounded check sequence. Log accepted request,
+dispatch, readback and first/last captured PCM as separate facts.
+
+## Earlier bounded retry policy — 28 November 2026 (build 573 source)
 
 Ethan's later 28 November request: "instead of just doing one attempt, it does
 multiple attempts and it keeps its check of the accessibility elements ... just

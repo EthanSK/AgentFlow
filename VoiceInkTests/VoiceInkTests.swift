@@ -255,6 +255,95 @@ private final class PrimaryShortcutHandlerTestState {
     }
 }
 
+struct RecordingLetterShortcutTests {
+    @Test @MainActor func primaryLetterChordPersistsThroughTheExistingShortcutStore() throws {
+        let action = ShortcutAction.mode(UUID())
+        defer { ShortcutStore.removeShortcutStorage(for: action) }
+        let requested = Shortcut.key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: [.control, .option, .shift])
+        #expect(ShortcutValidator.validationError(for: requested, action: action) == nil)
+        ShortcutStore.setShortcut(requested, for: action)
+        let saved = try #require(UserDefaults.standard.data(forKey: action.userDefaultsKey))
+        let reloaded = try JSONDecoder().decode(Shortcut.self, from: saved)
+        #expect(reloaded == requested)
+        #expect(ShortcutStore.shortcut(for: action) == requested)
+        #expect(RecordingShortcutManager.recordingShortcutRegistrationDescription(reloaded) == "key:3:917504")
+        ShortcutStore.setShortcut(nil, for: action)
+        #expect(UserDefaults.standard.data(forKey: action.userDefaultsKey) == nil)
+        #expect(ShortcutStore.persistenceState(for: action) == .cleared)
+        #expect(RecordingShortcutManager.recordingShortcutRegistrationDescription(ShortcutStore.shortcut(for: action)) == "unbound")
+    }
+
+    @Test @MainActor func letterPrimaryDoesNotTreatUnboundModifiersAsRecording() async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var downs: [ShortcutAction] = []
+        var ups: [ShortcutAction] = []
+        #expect(monitor.start(
+            shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: [.control, .option, .shift])],
+            onKeyDown: { action, _ in downs.append(action) },
+            onKeyUp: { action, _ in ups.append(action) }, installSystemEventTap: false
+        ))
+        for modifiers: NSEvent.ModifierFlags in [[.control], [.control, .option], [.control, .option, .shift], [], [.command], [.command, .option], [.command, .option, .shift], []] {
+            let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Shift), keyDown: !modifiers.isEmpty))
+            event.flags = CGEventFlags(rawValue: UInt64(modifiers.rawValue))
+            #expect(!monitor.handleCGEvent(type: .flagsChanged, event: event))
+        }
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        #expect(downs.isEmpty && ups.isEmpty)
+    }
+
+    @Test(arguments: [false, true]) @MainActor func primaryLetterChordDispatchesOnePressDespiteRepeatsAndReleaseOrder(releaseModifiersFirst: Bool) async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var downs: [ShortcutAction] = []
+        var ups: [ShortcutAction] = []
+        let flags: NSEvent.ModifierFlags = [.control, .option, .shift]
+        #expect(monitor.start(
+            shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: flags)],
+            onKeyDown: { action, _ in downs.append(action) },
+            onKeyUp: { action, _ in ups.append(action) }, installSystemEventTap: false
+        ))
+        func event(_ type: CGEventType, key: Int, modifiers: NSEvent.ModifierFlags) throws -> Bool {
+            let value = try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: type != .keyUp))
+            value.flags = CGEventFlags(rawValue: UInt64(modifiers.rawValue))
+            return monitor.handleCGEvent(type: type, event: value)
+        }
+        #expect(try event(.keyDown, key: kVK_ANSI_F, modifiers: flags))
+        for _ in 0..<3 { #expect(try event(.keyDown, key: kVK_ANSI_F, modifiers: flags)) }
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        #expect(downs == [.primaryRecording] && ups.isEmpty)
+        if releaseModifiersFirst {
+            #expect(try event(.flagsChanged, key: kVK_Shift, modifiers: [.control, .option]))
+        }
+        _ = try event(.keyUp, key: kVK_ANSI_F, modifiers: releaseModifiersFirst ? [] : flags)
+        #expect(!monitor.handleCGEvent(type: .keyUp, event: try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_F), keyDown: false))))
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        #expect(downs == [.primaryRecording] && ups == [.primaryRecording])
+    }
+
+    @Test @MainActor func letterPrimaryPreservesTheConfiguredSecondaryToggleAlias() async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var downs: [ShortcutAction] = []
+        var ups: [ShortcutAction] = []
+        #expect(monitor.start(
+            shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: [.control, .option, .shift]),
+                        .secondaryRecording: .modifierOnly(keyCode: nil, modifierFlags: [.command, .option, .shift])],
+            deferredModifierToggleActions: [.secondaryRecording],
+            onKeyDown: { action, _ in downs.append(action) },
+            onKeyUp: { action, _ in ups.append(action) }, installSystemEventTap: false
+        ))
+        for (key, rawFlags) in [(kVK_Command, UInt(0x100008)), (kVK_Option, UInt(0x180028)), (kVK_Shift, UInt(0x1a002a)), (kVK_Shift, UInt(0x180028)), (kVK_Option, UInt(0x100008)), (kVK_Command, UInt(0))] {
+            let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: rawFlags != 0))
+            event.flags = CGEventFlags(rawValue: UInt64(rawFlags))
+            _ = monitor.handleCGEvent(type: .flagsChanged, event: event)
+        }
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        #expect(downs == [.primaryRecording] && ups == [.primaryRecording])
+    }
+
+}
+
 struct VoiceInkTests {
     @Test @MainActor func agenticMouseMediaNextBypassesRecorderWithoutChangingPhysicalPressOwnership() throws {
         let mousePID: pid_t = 4201
@@ -4044,7 +4133,7 @@ struct VoiceInkTests {
         let hardwareStart = try #require(startBody.range(
             of: "coreAudioRecorder.startRecording("
         ))
-        #expect(mediaReservation.lowerBound < chatGPTPreflight.lowerBound)
+        #expect(chatGPTPreflight.lowerBound < mediaReservation.lowerBound)
         #expect(mediaReservation.lowerBound < hardwareStart.lowerBound)
         #expect(startupMediaJoin.lowerBound < hardwareStart.lowerBound)
         #expect(stopBody.contains("playbackController.finishRecordingPause("))
@@ -5054,11 +5143,11 @@ struct VoiceInkTests {
         let nextStart = try #require(source.range(
             of: "            onNextTrackKeyDown:"
         ))
-        let monitorEnd = try #require(source.range(
-            of: "        )\n    }\n\n    static func shouldConsumeNextTrack",
+        let nextCallbackEnd = try #require(source.range(
+            of: "            onPrimaryTypingFocus:",
             range: nextStart.upperBound..<source.endIndex
         ))
-        let nextBody = source[nextStart.lowerBound..<monitorEnd.lowerBound]
+        let nextBody = source[nextStart.lowerBound..<nextCallbackEnd.lowerBound]
         let cancellation = try #require(nextBody.range(
             of: "cancelPendingPrimaryDecisions()"
         ))

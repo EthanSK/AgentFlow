@@ -175,6 +175,8 @@ class ImportExportService {
             recorderType: recorderUIManager.recorderPanelStyle.rawValue,
             recorderCaptureOutlineEnabled: UserDefaults.standard.object(forKey: RecorderCaptureOutlinePreference.preferenceKey) as? Bool
                 ?? RecorderCaptureOutlinePreference.defaultValue,
+            recorderOutlineCrazyModeEnabled: UserDefaults.standard.object(forKey: RecorderOutlineCrazyModePreference.key) as? Bool
+                ?? RecorderOutlineCrazyModePreference.defaultValue,
             voiceControlProgressEnabled: ChatGPTVoiceControlProgressPreference.isEnabled(),
             isTranscriptionCleanupEnabled: UserDefaults.standard.bool(forKey: keyIsTranscriptionCleanupEnabled),
             transcriptionRetentionMinutes: UserDefaults.standard.integer(forKey: keyTranscriptionRetentionMinutes),

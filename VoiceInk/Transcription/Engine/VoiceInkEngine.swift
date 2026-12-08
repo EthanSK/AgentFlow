@@ -1024,6 +1024,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         if let active = activeRecordingSession {
             guard !active.shouldCancel, active.pendingStopDelay == nil else { return false }
+            recorder.requestVoiceRestoration()
             // Release the exact browser video at the accepted Stop. AUHAL and
             // realtime still capture the full configured tail independently.
             recorder.recordingActivity.finishVideoPause(for: active.startID, disposition: stopPlaybackDisposition)
@@ -1414,6 +1415,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         session.microphoneOff = typingFocusStartID == startID
         session.beganMicrophoneOff = session.microphoneOff
         session.hasCapturedAudio = !session.microphoneOff
+        if !session.microphoneOff { recorder.beginVoiceMuteCapture() }
         session.onTypingSubmit = { [weak self, weak session] in
             guard let self, let session else { return }
             Task { @MainActor in await self.finishTypedInput(session) }
@@ -2500,6 +2502,9 @@ class VoiceInkEngine: NSObject, ObservableObject {
     //     unwinds; here we just flag + mark it cancelling.
     func cancelSession(_ session: RecordingSession) async {
         if session.phase == .recording {
+            // A re-press while Start is still opening the mic is an accepted
+            // Cancel. Revoke its pending Voice changes before capture cleanup.
+            if activeRecordingSession === session { recorder.requestVoiceRestoration() }
             recorder.recordingActivity.finishVideoPause(for: session.startID)
         }
         // VIPPDebug: poison point. For a recording session this is a clean discard; for an

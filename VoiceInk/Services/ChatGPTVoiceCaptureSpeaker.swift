@@ -31,18 +31,22 @@ final class ChatGPTVoiceResolutionPermit: @unchecked Sendable {
 
 // Ethan (2026-11-28): "keep trying until it reaches the state which it expects ... ten
 // times exponential back off". Checks start immediately, then back off from tens of
-// milliseconds; the 5s ceiling is background recovery, never a capture-startup delay.
+// milliseconds; recovery never delays capture startup or delivery.
 // Each value is the pause before that check, measured from the end of the previous
 // check, so a slow 120ms AX read cannot collapse the backoff into a burst.
-// Both channels share this schedule and the settle rule below. — Claude Opus 5.5
-enum ChatGPTVoiceStateResolutionPolicy {
-    static let checkDelays: [TimeInterval] = [0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1, 1, 1]
+// Both channels use these checks to confirm one outstanding toggle. — Claude Opus 5.5
+// Ethan (2026-12-08) asked local Start/Stop to keep trying longer: retain those fast
+// checks, then allow another ten one-second checks within 15s. — GPT-6.1 Sol
+struct ChatGPTVoiceStateResolutionPolicy: Sendable {
+    let checkDelays: [TimeInterval]
     /// Absolute ceiling from the request (Start or Stop), including queueing.
-    static let deadline: TimeInterval = 5
-    /// A read this soon after our own post that contradicts it is treated as a lagging label.
-    static let postSettle: TimeInterval = 0.5
-    /// Fresh post-settle reads that must contradict our last post before acting on them.
-    static let contradictionsBeforeActing = 2
+    let deadline: TimeInterval
+    // Existing peers have a seven-second socket / ten-second process budget.
+    // Their bounded five-second resolution must not inherit the local extension.
+    static let pairedCapture = Self(
+        checkDelays: [0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1, 1, 1], deadline: 5)
+    static let localCapture = Self(
+        checkDelays: pairedCapture.checkDelays + Array(repeating: 1, count: 10), deadline: 15)
     /// Ethan's existing 300ms spacing between any two Voice shortcut commands.
     static let shortcutSpacing: TimeInterval = 0.3
 }
@@ -53,51 +57,30 @@ enum ChatGPTVoiceResolutionDecision: Equatable, Sendable {
     case post
 }
 
-/// Shared per-channel rule for the bounded desired-state loop.
-///
-/// Codex's Voice labels can lag native audio, and the toggle shortcut has no
-/// acknowledgement. A second toggle sent while the first is still repainting
-/// would undo it, so a read that contradicts our own recent post is not trusted
-/// until the post has settled AND two consecutive fresh reads still contradict
-/// it. Only then may a mismatch justify another toggle (a missed first press) or
-/// a match finish the channel. Unknown reads never act and break the streak.
-/// This narrows, but cannot eliminate, the lag hazard: a label that lags longer
-/// than the settle plus one more backoff step can still look like a missed press,
-/// and no read proves who caused an unseen external change. — Claude Opus 5.5
-struct ChatGPTVoiceChannelSettle: Sendable {
-    private var call: ChatGPTVoiceCall?
-    private var lastPostAt: TimeInterval?
-    private var lastPostMuted = false
-    private var contradictions = 0
+/// Each channel has at most one unconfirmed toggle for the exact active call.
+/// A contradictory label can outlive the retry deadline even after the audio
+/// changed. Keep the command outstanding across Start/Stop and paired handoffs
+/// until a matching state is observed or that call is replaced.
+/// Found and fixed by GPT-6.2 Sol.
+struct ChatGPTVoiceToggleConfirmation: Sendable {
+    private var pending: (call: ChatGPTVoiceCall, targetMuted: Bool)?
 
-    mutating func decide(read: Bool?, target: Bool, call: ChatGPTVoiceCall,
-                         now: TimeInterval) -> ChatGPTVoiceResolutionDecision {
-        if self.call != call { self = .init(); self.call = call }
-        guard let read else { contradictions = 0; return .wait }
-        if let postedAt = lastPostAt {
-            if read == lastPostMuted {
-                // Our post is visible; later reads describe genuinely newer state.
-                lastPostAt = nil
-                contradictions = 0
-            } else if now - postedAt < ChatGPTVoiceStateResolutionPolicy.postSettle {
-                contradictions = 0
-                return .wait
-            } else {
-                contradictions += 1
-                guard contradictions >= ChatGPTVoiceStateResolutionPolicy.contradictionsBeforeActing
-                else { return .wait }
-                lastPostAt = nil
-                contradictions = 0
-            }
+    func hasPendingToggle(for call: ChatGPTVoiceCall) -> Bool {
+        pending?.call == call
+    }
+
+    mutating func decide(read: Bool?, target: Bool, call: ChatGPTVoiceCall) -> ChatGPTVoiceResolutionDecision {
+        if let pending, pending.call != call { self.pending = nil }
+        guard let read else { return .wait }
+        if let pending {
+            guard read == pending.targetMuted else { return .wait }
+            self.pending = nil
         }
         return read == target ? .satisfied : .post
     }
 
-    mutating func recordPost(muted: Bool, call: ChatGPTVoiceCall, now: TimeInterval) {
-        if self.call != call { self = .init(); self.call = call }
-        lastPostAt = now
-        lastPostMuted = muted
-        contradictions = 0
+    mutating func recordPost(muted: Bool, call: ChatGPTVoiceCall) {
+        pending = (call, muted)
     }
 }
 
@@ -112,7 +95,8 @@ enum ChatGPTVoiceSpeakerPost: Equatable, Sendable, Codable {
 protocol ChatGPTVoiceSpeakerTransport: Sendable {
     func activeSpeakerCall() async -> ChatGPTVoiceCall?
     // Must freshly observe fromMuted on this call before posting; nil state skips.
-    // The result confirms dispatch only, never native acceptance. — GPT-6.1 Sol
+    // A date means the events went out. Nil means no events were dispatched.
+    // Neither outcome is a readback from Codex. — GPT-6.1 Sol
     func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool) async -> Date?
     func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool, beforeDeadline: TimeInterval, permit: ChatGPTVoiceResolutionPermit) async -> Date?
     func speakerObservation(for call: ChatGPTVoiceCall) async -> ChatGPTVoiceSpeakerObservation?
@@ -131,7 +115,7 @@ actor ChatGPTVoiceCaptureSpeaker {
     private let automaticControlEnabled: Bool
     private let logger = Logger(subsystem: "com.ethansk.VoiceInkPlusPlus", category: "ChatGPTVoiceCaptureSpeaker")
     private var ownedCall: ChatGPTVoiceCall?
-    private var resolutionSettle = ChatGPTVoiceChannelSettle()
+    private var toggleConfirmation = ChatGPTVoiceToggleConfirmation()
 
     nonisolated var automaticControlIsEnabled: Bool { automaticControlEnabled }
 
@@ -195,8 +179,7 @@ actor ChatGPTVoiceCaptureSpeaker {
         _ = await transport.speakerObservation(for: call)
     }
 
-    func decideResolution(muted target: Bool, call: ChatGPTVoiceCall, preservingOwnedState: Bool = false,
-                          uptime: @Sendable () -> TimeInterval) async
+    func decideResolution(muted target: Bool, call: ChatGPTVoiceCall, preservingOwnedState: Bool = false) async
         -> (decision: ChatGPTVoiceResolutionDecision, observation: ChatGPTVoiceSpeakerObservation?) {
         guard automaticControlEnabled else { return (.satisfied, nil) }
         // Ownership never follows a replacement call.
@@ -209,7 +192,7 @@ actor ChatGPTVoiceCaptureSpeaker {
             // unmute of the already-owned speaker. Its final Stop still rechecks.
             return (.satisfied, read == nil ? nil : observed)
         }
-        let decision = resolutionSettle.decide(read: read, target: target, call: call, now: uptime())
+        let decision = toggleConfirmation.decide(read: read, target: target, call: call)
         // A readable unmuted speaker at Stop wins: our restore landed or Ethan/H Chat
         // already unmuted it. A pre-muted Start stays unowned and untouched.
         if decision == .satisfied, !target, ownedCall == call { ownedCall = nil }
@@ -217,21 +200,20 @@ actor ChatGPTVoiceCaptureSpeaker {
     }
 
     func postResolution(muted target: Bool, call: ChatGPTVoiceCall, deadline: TimeInterval,
-                        permit: ChatGPTVoiceResolutionPermit,
-                        uptime: @Sendable () -> TimeInterval) async -> Date? {
-        guard automaticControlEnabled,
+                        permit: ChatGPTVoiceResolutionPermit) async -> Date? {
+        guard automaticControlEnabled, !toggleConfirmation.hasPendingToggle(for: call),
               let attemptedAt = await transport.postSpeakerToggle(
                   for: call, fromMuted: !target, beforeDeadline: deadline, permit: permit)
         else { return nil }
         // Retained even if cancellation arrived during the real dispatch, so the
         // queued Stop or a newer capture settles it instead of leaving a mute behind.
         ownedCall = call
-        resolutionSettle.recordPost(muted: target, call: call, now: uptime())
+        toggleConfirmation.recordPost(muted: target, call: call)
         logger.notice("Posted one Codex Voice speaker toggle targetMuted=\(target, privacy: .public)")
         return attemptedAt
     }
 
-    /// Deadline exhaustion or a proven call change ends ownership without a later replay.
+    /// Ending ownership does not clear an unconfirmed post on that same call.
     func relinquishResolution(for call: ChatGPTVoiceCall) {
         if ownedCall == call { ownedCall = nil }
     }
@@ -249,9 +231,18 @@ enum ChatGPTVoiceSessionBoundaryReader {
         uniqueActiveCall(since: launchDate, databaseURL: databaseURL)?.sessionID
     }
 
-    struct Identity {
+    struct Identity: Equatable, Sendable {
         let sessionID: UUID
         let threadID: String
+    }
+
+    // Ethan expects Voice to mute even if it was already running when recording began.
+    // An incomplete or ambiguous read is only grounds to recheck, never to toggle.
+    // — GPT-6.2 Sol
+    enum Lookup: Equatable, Sendable {
+        case active(Identity)
+        case none
+        case unknown
     }
 
     static func uniqueActiveCall(
@@ -259,12 +250,22 @@ enum ChatGPTVoiceSessionBoundaryReader {
         databaseURL: URL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".codex/sqlite/codex.db")
     ) -> Identity? {
+        guard case let .active(identity) = activeCall(since: launchDate, databaseURL: databaseURL)
+        else { return nil }
+        return identity
+    }
+
+    static func activeCall(
+        since launchDate: Date,
+        databaseURL: URL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".codex/sqlite/codex.db")
+    ) -> Lookup {
         var database: OpaquePointer?
         guard sqlite3_open_v2(databaseURL.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
               let database
         else {
             if let database { sqlite3_close(database) }
-            return nil
+            return .unknown
         }
         defer { sqlite3_close(database) }
 
@@ -281,38 +282,40 @@ enum ChatGPTVoiceSessionBoundaryReader {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK,
               let statement
-        else { return nil }
+        else { return .unknown }
         defer { sqlite3_finalize(statement) }
         guard sqlite3_bind_double(statement, 1, launchDate.timeIntervalSince1970 * 1000) == SQLITE_OK
-        else { return nil }
+        else { return .unknown }
 
         var active: [UUID: String] = [:]
         var count = 0
         while count < 2000 {
             switch sqlite3_step(statement) {
             case SQLITE_DONE:
-                return active.count == 1 ? active.first.map { Identity(sessionID: $0.key, threadID: $0.value) } : nil
+                if active.isEmpty { return .none }
+                guard active.count == 1, let match = active.first else { return .unknown }
+                return .active(Identity(sessionID: match.key, threadID: match.value))
             case SQLITE_ROW:
                 guard let rawID = sqlite3_column_text(statement, 0),
                       let id = UUID(uuidString: String(cString: rawID)),
                       let rawEvent = sqlite3_column_text(statement, 1),
                       let rawThreadID = sqlite3_column_text(statement, 2)
-                else { return nil }
+                else { return .unknown }
                 switch String(cString: rawEvent) {
                 case "session-started":
                     let threadID = String(cString: rawThreadID)
-                    guard active[id] == nil || active[id] == threadID else { return nil }
+                    guard active[id] == nil || active[id] == threadID else { return .unknown }
                     active[id] = threadID
                 case "session-ended":
-                    guard active[id] == nil || active[id] == String(cString: rawThreadID) else { return nil }
+                    guard active[id] == nil || active[id] == String(cString: rawThreadID) else { return .unknown }
                     active.removeValue(forKey: id)
-                default: return nil
+                default: return .unknown
                 }
                 count += 1
             default:
-                return nil
+                return .unknown
             }
         }
-        return nil
+        return .unknown
     }
 }

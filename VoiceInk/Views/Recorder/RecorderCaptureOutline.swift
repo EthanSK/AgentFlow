@@ -55,6 +55,8 @@ struct RecorderCaptureOutline<OutlineShape: Shape>: View, Animatable {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { reduceMotionForPreview ?? systemReduceMotion }
     @Environment(\.displayScale) private var displayScale
+    @AppStorage(RecorderOutlineCrazyModePreference.key)
+    private var crazyModeEnabled = RecorderOutlineCrazyModePreference.defaultValue
     @State private var trace = RecorderCaptureOutlineTrace()
     @State private var introductionStartedAt: Date? = nil
     /// Reduce Motion pauses the clock, so its still acknowledgement is held by one
@@ -107,7 +109,10 @@ struct RecorderCaptureOutline<OutlineShape: Shape>: View, Animatable {
             paused: reduceMotion
         )) { timeline in
             let frameDate = frameDateForPreview ?? timeline.date
-            let phase = reduceMotion ? 0 : RecorderCaptureOutlineStyle.flowPhase(at: frameDate, isProcessing: isProcessing, processingStartedAt: processingStartedAt, activity: activity)
+            let phase = reduceMotion ? 0 : RecorderCaptureOutlineStyle.flowPhase(
+                at: frameDate, isProcessing: isProcessing, processingStartedAt: processingStartedAt,
+                activity: activity, crazyModeEnabled: crazyModeEnabled
+            )
             // The acknowledgement reads the same wall-clock frame as the rainbow, so
             // mirrored panels match, and it never shifts the rainbow's phase. — Claude Opus 5.5
             let acknowledgement = reduceMotion
@@ -123,7 +128,9 @@ struct RecorderCaptureOutline<OutlineShape: Shape>: View, Animatable {
             // With no pulse, no second phase calculation is needed.
             // Found and fixed by GPT-6.1 Sol.
             let acknowledgementPhase = !reduceMotion && acknowledgement != nil
-                ? (isProcessing ? RecorderCaptureOutlineStyle.flowPhase(at: frameDate, activity: activity) : phase)
+                ? (isProcessing ? RecorderCaptureOutlineStyle.flowPhase(
+                    at: frameDate, activity: activity, crazyModeEnabled: crazyModeEnabled
+                ) : phase)
                 : 0
             GeometryReader { geometry in
                 let frame = geometry.frame(in: .global)
@@ -283,6 +290,12 @@ enum RecorderCaptureOutlinePreference {
     static let defaultValue = true
 }
 
+/// Ethan's Crazy Mode keeps the original, uncapped rainbow speed. — GPT-6.2 Sol
+enum RecorderOutlineCrazyModePreference {
+    static let key = "recorderOutlineCrazyModeEnabled"
+    static let defaultValue = true
+}
+
 /// Border thickness and timing in recorder points, before whole-panel HUD scaling.
 /// Ethan requested a thinner outline with no blur on 2026-11-24. — GPT-6.1 Sol
 enum RecorderCaptureOutlineStyle {
@@ -302,12 +315,11 @@ enum RecorderCaptureOutlineStyle {
         return fraction * fraction * (3 - 2 * fraction)
     }
 
-    /// Ethan explicitly rejected a top speed: both speed and its rate of change
-    /// keep growing. Cubic travel gives quadratic speed and increasing acceleration,
-    /// rather than small constant speed increments that become hard to notice.
-    /// Pure arithmetic on the existing30Hz leaf; it never requests more frames.
+    /// Crazy Mode retains Ethan's quadratic speed and increasing acceleration
+    /// on the outline's existing 30 Hz clock. — GPT-6.2 Sol
     static let initialProcessingSpeed = 2.0
     static let processingAccelerationGain = 1.5
+    static let maximumCappedSpeed = 6.0
 
     static func processingSpeed(elapsed: TimeInterval) -> Double {
         let seconds = max(0, elapsed)
@@ -320,30 +332,40 @@ enum RecorderCaptureOutlineStyle {
             + processingAccelerationGain / 3 * seconds * seconds * seconds) / lapDuration
     }
 
+    private static func cappedProcessingTravel(elapsed: TimeInterval, carriedSpeed: Double) -> Double {
+        // The limit applies to the sum of carried speed and loading acceleration.
+        // On crossing it, integrate the rest at a constant speed. — GPT-6.2 Sol
+        let crossing = sqrt(max(0, maximumCappedSpeed - carriedSpeed) / processingAccelerationGain)
+        let ramp = min(elapsed, crossing)
+        return processingTravel(elapsed: ramp)
+            + (carriedSpeed - initialProcessingSpeed) * ramp / lapDuration
+            + maximumCappedSpeed * (elapsed - ramp) / lapDuration
+    }
+
     /// Phase uses the session's one timestamp, never a per-window start/reset.
     /// Missing timing (legacy/preview providers) retains the existing2x fallback.
     /// Live text charge supplies the colour at the processing boundary, so reversing
     /// never jumps to a different rainbow. — GPT-6.1 Sol
     static func flowPhase(at date: Date, isProcessing: Bool = false, processingStartedAt: Date? = nil,
-                          activity: RecorderOutlineActivity? = nil) -> Double {
+                          activity: RecorderOutlineActivity? = nil, crazyModeEnabled: Bool = true) -> Double {
         guard isProcessing else {
-            return activity?.phase(at: date)
+            return activity?.phase(at: date, crazyModeEnabled: crazyModeEnabled)
                 ?? (date.timeIntervalSinceReferenceDate / lapDuration).truncatingRemainder(dividingBy: 1)
         }
         guard let processingStartedAt else {
             return (-2 * date.timeIntervalSinceReferenceDate / lapDuration).truncatingRemainder(dividingBy: 1)
         }
         // Start from the exact recording colour at the boundary, then reverse.
-        let origin = activity?.phase(at: processingStartedAt)
+        let origin = activity?.phase(at: processingStartedAt, crazyModeEnabled: crazyModeEnabled)
             ?? processingStartedAt.timeIntervalSinceReferenceDate / lapDuration
         // Keep accumulated input speed instead of suddenly dropping to2x at Stop.
-        // The original uncapped loading acceleration still adds to that baseline.
-        // Found and fixed by GPT-6.1 Sol.
+        // The loading acceleration still adds to that baseline. — GPT-6.1 Sol
         let carriedSpeed = max(initialProcessingSpeed, activity?.speed(at: processingStartedAt) ?? initialProcessingSpeed)
         let elapsed = max(0, date.timeIntervalSince(processingStartedAt))
-        return (origin - processingTravel(elapsed: elapsed)
-            - (carriedSpeed - initialProcessingSpeed) * elapsed / lapDuration)
-            .truncatingRemainder(dividingBy: 1)
+        let position = crazyModeEnabled
+            ? origin - processingTravel(elapsed: elapsed) - (carriedSpeed - initialProcessingSpeed) * elapsed / lapDuration
+            : origin - cappedProcessingTravel(elapsed: elapsed, carriedSpeed: carriedSpeed)
+        return position.truncatingRemainder(dividingBy: 1)
     }
 
 }

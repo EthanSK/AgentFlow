@@ -112,25 +112,40 @@ struct PreparedAudioInputFormat: Equatable {
 /// including digital silence, without imposing a timer on healthy recording starts. Reset only
 /// with the input gate closed; the audio callback signals once and never waits on the setup queue.
 final class AudioCaptureStartConfirmation: @unchecked Sendable {
-    private let receivedAudio = ManagedAtomic(false)
+    // Host time gives one first/last PCM receipt per segment without a log or
+    // wall-clock query in the render callback. — GPT-6.2 Sol
+    private let firstPCMHostTime = ManagedAtomic<UInt64>(0)
+    private let lastPCMHostTime = ManagedAtomic<UInt64>(0)
     private let signal = DispatchSemaphore(value: 0)
 
     func reset() {
-        receivedAudio.store(false, ordering: .releasing)
+        firstPCMHostTime.store(0, ordering: .releasing)
+        lastPCMHostTime.store(0, ordering: .relaxed)
         while signal.wait(timeout: .now()) == .success {}
     }
 
     func noteAudio(frameCount: UInt32) {
         guard frameCount > 0 else { return }
-        if !receivedAudio.exchange(true, ordering: .acquiringAndReleasing) {
+        let hostTime = AudioGetCurrentHostTime()
+        lastPCMHostTime.store(hostTime, ordering: .relaxed)
+        if firstPCMHostTime.load(ordering: .relaxed) == 0,
+           firstPCMHostTime.compareExchange(expected: 0, desired: hostTime,
+                                            ordering: .acquiringAndReleasing).exchanged {
             signal.signal()
         }
     }
 
     func waitForAudio(timeout: DispatchTime = .now() + 2) -> Bool {
-        if receivedAudio.load(ordering: .acquiring) { return true }
+        if firstPCMHostTime.load(ordering: .acquiring) != 0 { return true }
         _ = signal.wait(timeout: timeout)
-        return receivedAudio.load(ordering: .acquiring)
+        return firstPCMHostTime.load(ordering: .acquiring) != 0
+    }
+
+    var firstPCMUptime: TimeInterval { uptime(for: firstPCMHostTime.load(ordering: .acquiring)) }
+    var lastPCMUptime: TimeInterval { uptime(for: lastPCMHostTime.load(ordering: .relaxed)) }
+
+    private func uptime(for hostTime: UInt64) -> TimeInterval {
+        TimeInterval(AudioConvertHostTimeToNanos(hostTime)) / 1_000_000_000
     }
 }
 
@@ -320,7 +335,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
                 logger.error("Capture start received no PCM within 2 seconds; discarding unusable AUHAL")
                 throw CoreAudioRecorderError.noAudioReceived
             }
-            logger.notice("Capture start confirmed first PCM buffer file=\(url.lastPathComponent, privacy: .public)")
+            logger.notice("Capture start confirmed first PCM buffer file=\(url.lastPathComponent, privacy: .public) firstPCMUptime=\(self.captureStartConfirmation.firstPCMUptime, privacy: .public)")
         } catch {
             // Close the callback gate and stop AUHAL before closing the WAV. A late callback
             // after the confirmation deadline must never write into a disposed file.
@@ -346,7 +361,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
             acceptsInputBuffers.store(true, ordering: .releasing)
             throw CoreAudioRecorderError.failedToStop(status: status)
         }
-        logger.notice("Hardware capture paused file=\(self.recordingURL?.lastPathComponent ?? "unknown", privacy: .public)")
+        logger.notice("Hardware capture paused file=\(self.recordingURL?.lastPathComponent ?? "unknown", privacy: .public) firstPCMUptime=\(self.captureStartConfirmation.firstPCMUptime, privacy: .public) lastPCMUptime=\(self.captureStartConfirmation.lastPCMUptime, privacy: .public)")
         resetMeters()
     }
 
@@ -358,9 +373,9 @@ final class CoreAudioRecorder: @unchecked Sendable {
 
         // Open the callback gate before AUHAL starts so the first resumed frames are
         // retained. Restore the paused state if the hardware refuses to restart.
+        captureStartConfirmation.reset()
         isPaused = false
         acceptsInputBuffers.store(true, ordering: .releasing)
-        if needsFirstCaptureConfirmation { captureStartConfirmation.reset() }
         let status = AudioOutputUnitStart(unit)
         guard status == noErr else {
             isPaused = true
@@ -405,6 +420,9 @@ final class CoreAudioRecorder: @unchecked Sendable {
             }
         }
 
+        if wasRecording && !wasPaused {
+            logger.notice("Capture PCM ended file=\(self.recordingURL?.lastPathComponent ?? "unknown", privacy: .public) firstPCMUptime=\(self.captureStartConfirmation.firstPCMUptime, privacy: .public) lastPCMUptime=\(self.captureStartConfirmation.lastPCMUptime, privacy: .public)")
+        }
         closeOutputFile()
         recordingURL = nil
 

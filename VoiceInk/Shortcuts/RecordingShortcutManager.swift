@@ -482,7 +482,7 @@ class RecordingShortcutManager: ObservableObject {
             interruptibleRecordingActions.insert(.secondaryRecording)
         }
 
-        shortcutMonitor.start(
+        let monitorStarted = shortcutMonitor.start(
             shortcuts: shortcuts,
             interruptibleActions: interruptibleRecordingActions,
             // A clean three-key tap is voice; extending it to both Command and
@@ -658,6 +658,19 @@ class RecordingShortcutManager: ObservableObject {
                 }
             }
         )
+        // Report the monitor's actual registration, rather than inferring a live
+        // listener from preferences written by an installer. Ethan's letter-based
+        // recording chord and independent Secondary choice must survive restart
+        // together.
+        let primaryBinding = Self.recordingShortcutRegistrationDescription(primaryShortcut)
+        let secondaryBinding = Self.recordingShortcutRegistrationDescription(secondaryShortcut)
+        logger.notice("Recording shortcuts registered eventTapInstalled=\(monitorStarted, privacy: .public) primary=\(primaryBinding, privacy: .public) primaryMode=\(self.primaryRecordingShortcutMode.rawValue, privacy: .public) secondary=\(secondaryBinding, privacy: .public) secondarySelection=\(self.secondaryRecordingShortcut.rawValue, privacy: .public)")
+    }
+
+    /// Bounded binding metadata for verifying the loaded recording listener. — GPT-6.1 Sol
+    static func recordingShortcutRegistrationDescription(_ shortcut: Shortcut?) -> String {
+        guard let shortcut else { return "unbound" }
+        return "\(shortcut.kind.rawValue):\(shortcut.keyCode):\(shortcut.modifierFlags.rawValue)"
     }
 
     static func shouldConsumeNextTrackWithoutEligibleRoute(

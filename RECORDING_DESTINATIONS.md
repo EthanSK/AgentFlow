@@ -1,6 +1,15 @@
 # Recording destination controls (VoiceInk++)
 
-## Current timing — one Send after the existing paste allowance
+## Current timing — the original send, with two short Codex follow-ups
+
+On 2026-12-07 Ethan superseded the repeated-Enter experiment and requested the
+exact paste-and-Enter behavior from a few days earlier. Build 601 restores
+`CursorPaster.swift` and `TranscriptionDelivery.swift` byte-for-byte to the
+December 3 baseline `0dc6826c`: current-input paste, the existing 500 ms allowance,
+and one configured key. Primary does not find or focus a recipient input, read
+its draft, classify its app, or retry Enter. Separate Mode resolution, context
+capture, the opt-in Codex queue and saved Next routes retain their existing roles.
+The reported blue pane outline does not establish which component moved focus.
 
 On 2026-11-28 Ethan requested Enter another 100 ms later after occasional missed
 submissions. The normal Primary allowance is now 500 ms. Paste-only still skips

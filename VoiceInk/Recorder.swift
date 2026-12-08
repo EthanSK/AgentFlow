@@ -65,7 +65,17 @@ class Recorder: NSObject, ObservableObject {
     private var mediaPauseTask: Task<Void, Never>?
     private var audioRestorationTask: Task<Void, Never>?
     private var recordingMediaPauseLease: RecordingMediaPauseLease?
-    private var chatGPTVoiceMuteLease: ChatGPTVoiceCaptureMuteLease?
+    private final class VoiceMuteCapture {
+        let preparation: Task<ChatGPTVoiceCaptureMuteLease?, Never>
+        var restoration: Task<Void, Never>?
+
+        init(preparation: Task<ChatGPTVoiceCaptureMuteLease?, Never>) {
+            self.preparation = preparation
+        }
+    }
+
+    private var voiceMuteCapture: VoiceMuteCapture?
+    private var latestVoiceRestoration: Task<Void, Never>?
     let recordingActivity = RecordingActivityNotifier()
     private var videoPlaybackCaptureOwner: UUID?
     private var captureActivityStarted = false
@@ -255,6 +265,39 @@ class Recorder: NSObject, ObservableObject {
         }
     }
 
+    // Ethan's “first thing” at Start queues only Voice work. Journal, media,
+    // HUD and AUHAL remain independent of Voice discovery and readback.
+    // Found and fixed by GPT-6.2 Sol.
+    func beginVoiceMuteCapture() {
+        let previousRestoration = latestVoiceRestoration
+        let acceptedUptime = ProcessInfo.processInfo.systemUptime
+        let preparation = Task<ChatGPTVoiceCaptureMuteLease?, Never>.detached(priority: .userInitiated) { [logger] in
+            // Order lease reservations, never await the previous AX restore.
+            await previousRestoration?.value
+            guard !Task.isCancelled else { return nil }
+            let lease = await ChatGPTVoiceCaptureMuteCoordinator.shared.prepareForCapture()
+            logger.notice("Voice capture Start acceptedUptime=\(acceptedUptime, privacy: .public) lease=\(lease.id, privacy: .public)")
+            return lease
+        }
+        voiceMuteCapture = VoiceMuteCapture(preparation: preparation)
+    }
+
+    // Ethan wants to talk to Voice on Stop. The existing real microphone tail
+    // still writes PCM, while this exact capture relinquishes its Voice lease.
+    // Found and fixed by GPT-6.2 Sol.
+    func requestVoiceRestoration() {
+        guard let capture = voiceMuteCapture, capture.restoration == nil else { return }
+        let acceptedUptime = ProcessInfo.processInfo.systemUptime
+        capture.preparation.cancel()
+        let restoration = Task.detached(priority: .userInitiated) { [logger, preparation = capture.preparation] in
+            guard let lease = await preparation.value else { return }
+            await ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture(lease, keepPairedUntilHardwareStops: true)
+            logger.notice("Voice capture Stop acceptedUptime=\(acceptedUptime, privacy: .public) lease=\(lease.id, privacy: .public)")
+        }
+        capture.restoration = restoration
+        latestVoiceRestoration = restoration
+    }
+
     func startRecording(toOutputFile url: URL, initiallyPaused: Bool = false,
                         startRequestID: UUID
     ) async throws -> RecordingInputDeviceSnapshot? {
@@ -329,16 +372,7 @@ class Recorder: NSObject, ObservableObject {
         let startupMediaPauseTask = mediaPauseTask
 
         do {
-            // ChatGPT Voice's built-in mute command is posted directly to its verified PID. The
-            // best-effort coordinator never activates ChatGPT or touches the pointer, and an
-            // absent/inactive/unreadable Voice surface cannot fail recording. Since Ethan's
-            // 2026-11-28 bounded-retry request this call only queues the Start resolution and
-            // returns: its first check runs immediately in the background, concurrently with
-            // the media pause, start sound and hardware start, and its up-to-five-second
-            // recovery never delays capture, Stop, the HUD or delivery. The earlier guarantee
-            // that every mute attempt finished before the start sound is deliberately given up.
-            let muteLease = await ChatGPTVoiceCaptureMuteCoordinator.shared.prepareForCapture()
-            chatGPTVoiceMuteLease = muteLease
+            let voiceCapture = voiceMuteCapture
 
             // The media task began concurrently with the listener preflight, but
             // it must settle before AUHAL opens. In the common external-output
@@ -371,10 +405,15 @@ class Recorder: NSObject, ObservableObject {
                             }
                         }
                     } catch {
-                        await ChatGPTVoiceCaptureMuteCoordinator.shared.captureAborted(muteLease)
+                        if let muteLease = await voiceCapture?.preparation.value {
+                            await ChatGPTVoiceCaptureMuteCoordinator.shared.captureAborted(muteLease, endPairedCapture: true)
+                        }
                         throw error
                     }
-                    await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStarted(muteLease, at: startedAt)
+                    if let muteLease = await voiceCapture?.preparation.value {
+                        logger.notice("Voice capture PCM file=\(url.lastPathComponent, privacy: .public) lease=\(muteLease.id, privacy: .public)")
+                        await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStarted(muteLease, at: startedAt)
+                    }
                 }
             )
 
@@ -404,6 +443,7 @@ class Recorder: NSObject, ObservableObject {
     /// first capture owns a new media episode; ordinary resume remains untouched.
     func enableMicrophoneCapture() async throws {
         guard keyboardStartAwaitingCapture else { try await resumeRecording(); return }
+        beginVoiceMuteCapture()
         let videoPlaybackOwner = videoPlaybackCaptureOwner
         if let videoPlaybackOwner { recordingActivity.beginVideoPause(for: videoPlaybackOwner) }
         let lease = playbackController.beginRecordingPause()
@@ -442,6 +482,7 @@ class Recorder: NSObject, ObservableObject {
         pendingMediaPause?.cancel()
         stopAudioMeter()
 
+        let voiceCapture = voiceMuteCapture
         let stoppedAt: Date
         do {
             stoppedAt = try await withCheckedThrowingContinuation {
@@ -471,16 +512,20 @@ class Recorder: NSObject, ObservableObject {
             throw error
         }
 
-        // Hardware capture is already paused. Now join any media command that
-        // crossed its irreversible boundary so it cannot mutate playback later.
-        // Best-effort media must never delay closing the microphone.
+        // Pause can fail, so relinquish Voice at successful hardware pause.
+        if voiceMuteCapture === voiceCapture {
+            requestVoiceRestoration()
+            voiceMuteCapture = nil
+        }
+        if let muteLease = await voiceCapture?.preparation.value {
+            await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped(
+                muteLease, at: stoppedAt, reason: "paused", endPairedCapture: true
+            )
+        }
+
+        // Join any media command that crossed its irreversible boundary.
         await pendingMediaPause?.value
         resetAudioMeter()
-        if let muteLease = chatGPTVoiceMuteLease {
-            chatGPTVoiceMuteLease = nil
-            await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped(muteLease, at: stoppedAt, reason: "paused")
-            await ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture(muteLease)
-        }
         audioRestorationTask?.cancel()
         audioRestorationTask = Task {
             guard !Task.isCancelled else { return }
@@ -496,13 +541,13 @@ class Recorder: NSObject, ObservableObject {
         audioRestorationTask?.cancel()
         audioRestorationTask = nil
 
-        guard let currentRecorder = recorder else {
-            throw CoreAudioRecorderError.audioUnitNotInitialized
-        }
-        let muteLease = await ChatGPTVoiceCaptureMuteCoordinator.shared.prepareForCapture()
-        chatGPTVoiceMuteLease = muteLease
+        if voiceMuteCapture == nil, recorder != nil { beginVoiceMuteCapture() }
+        let voiceCapture = voiceMuteCapture
         let startedAt: Date
         do {
+            guard let currentRecorder = recorder else {
+                throw CoreAudioRecorderError.audioUnitNotInitialized
+            }
             startedAt = try await withCheckedThrowingContinuation {
                 (continuation: CheckedContinuation<Date, Error>) in
                 audioSetupQueue.async(qos: RecorderWorkPriority.captureInteraction, flags: RecorderWorkPriority.interactionFlags) {
@@ -515,15 +560,19 @@ class Recorder: NSObject, ObservableObject {
                 }
             }
         } catch {
-            if chatGPTVoiceMuteLease == muteLease {
-                chatGPTVoiceMuteLease = nil
+            if voiceMuteCapture === voiceCapture {
+                requestVoiceRestoration()
+                voiceMuteCapture = nil
             }
-            await ChatGPTVoiceCaptureMuteCoordinator.shared.captureAborted(muteLease)
-            await ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture(muteLease)
+            if let muteLease = await voiceCapture?.preparation.value {
+                await ChatGPTVoiceCaptureMuteCoordinator.shared.captureAborted(muteLease, endPairedCapture: true)
+            }
             throw error
         }
 
-        await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStarted(muteLease, at: startedAt)
+        if let muteLease = await voiceCapture?.preparation.value {
+            await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStarted(muteLease, at: startedAt)
+        }
         startAudioMeterTimer()
         muteSystemAudio()
         logger.info("Recording capture resumed into the existing WAV/realtime session; playback is unchanged")
@@ -532,6 +581,11 @@ class Recorder: NSObject, ObservableObject {
     func stopRecording(
         playbackDisposition: RecordingStopPlaybackDisposition = .restoreOwnedPlayback
     ) async {
+        // Normal Stop queued this at acceptance. Cancel, errors and teardown
+        // can still reach the hardware path without that boundary.
+        let voiceCapture = voiceMuteCapture
+        requestVoiceRestoration()
+        voiceMuteCapture = nil
         // An accepted Stop has already released the browser. Errors and other
         // teardown paths can still own the pause. Only finish this capture's ID
         // so an old hardware stop cannot resume a newer reservation's video.
@@ -546,10 +600,6 @@ class Recorder: NSObject, ObservableObject {
         mediaPauseTask = nil
         pendingMediaPause?.cancel()
         stopAudioMeter()
-        // Capture this generation before awaiting the serial hardware queue. A newer recording may
-        // start while this stop is suspended; its lease must not be cleared or restored by us.
-        let muteLease = chatGPTVoiceMuteLease
-        chatGPTVoiceMuteLease = nil
         let mediaPauseLease = recordingMediaPauseLease
         recordingMediaPauseLease = nil
         let shouldFinishCaptureActivity = captureActivityStarted
@@ -596,6 +646,14 @@ class Recorder: NSObject, ObservableObject {
             recorder?.onAudioChunk = onAudioChunk
         }
 
+        // The actual PCM end still belongs to the finished capture, even if Voice
+        // restoration already finished during its tail.
+        if let muteLease = await voiceCapture?.preparation.value {
+            await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped(
+                muteLease, at: stoppedAt, reason: "stopped", endPairedCapture: true
+            )
+        }
+
         // AUHAL is closed before this await. The controller checks cancellation
         // before an untouched media command, but completes bounded verification
         // after an irreversible command has begun. Joining here prevents a late
@@ -615,7 +673,7 @@ class Recorder: NSObject, ObservableObject {
         )
 
         audioRestorationTask?.cancel()
-        if shouldFinishCaptureActivity || mediaPauseLease != nil || muteLease != nil {
+        if shouldFinishCaptureActivity || mediaPauseLease != nil || voiceCapture != nil {
             audioRestorationTask = Task {
                 guard !Task.isCancelled else { return }
                 await mediaController.unmuteSystemAudio()
@@ -626,17 +684,7 @@ class Recorder: NSObject, ObservableObject {
             recordingActivity.captureStopped(disposition: playbackDisposition)
         }
 
-        // Voice restoration still follows the actual hardware stop timestamp.
-        // The browser's earlier playback edge is separate from this capture lease.
-        // Found and fixed by GPT-6.1 Sol.
-        if let muteLease {
-            await ChatGPTVoiceCaptureMuteCoordinator.shared.captureStopped(muteLease, at: stoppedAt, reason: "stopped")
-            await ChatGPTVoiceCaptureMuteCoordinator.shared.releaseCapture(muteLease)
-        }
-
-        // An older stop can still be awaiting Voice restoration after a new capture
-        // starts. Do not clear that successor's temporary microphone choice.
-        // Found and fixed by GPT-6.1 Sol.
+        // An older stop must leave a successor's temporary microphone choice alone.
         if inputDeviceState.captureID == nil { deviceManager.isRecordingActive = false }
         if captureRefreshTask != nil {
             scheduleCaptureRefresh(reason: "deferred-audio-route-change", invalidate: false)

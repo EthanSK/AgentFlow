@@ -117,20 +117,24 @@ enum VSCodeSelectionBridge {
               request.requestedAt <= now + 100,
               !response.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               response.text.utf16.count <= 8192 else { return nil }
+        // Better Git timestamps snapshots with Date.now(), which truncates to whole
+        // milliseconds. Ethan's preselection can be read in the same millisecond
+        // as this request. Compare the request at the resolution of that reply.
+        let firstObservation = request.requestedAt.rounded(.down)
         if request.captureKind == "startup" {
             // A preselected range need not have changed after recording began.
             // Require an explicit fresh snapshot from the proven focused pane;
             // an older companion's cached gesture response cannot satisfy it.
             guard let surface = request.surface, response.surface == surface,
                   response.captureKind == "startup", let observedAt = response.observedAt,
-                  observedAt.isFinite, observedAt >= request.requestedAt,
+                  observedAt.isFinite, observedAt >= firstObservation,
                   observedAt <= now else { return nil }
         } else if request.surface == "terminal" {
             // A terminal read is a fresh snapshot, not an editor change event.
             // Older companions ignore surface and may answer with editor text:
             // that must never satisfy a terminal request.
             guard response.surface == "terminal", let observedAt = response.observedAt,
-                  observedAt.isFinite, observedAt >= request.requestedAt,
+                  observedAt.isFinite, observedAt >= firstObservation,
                   observedAt <= now else { return nil }
         } else {
             guard response.surface == nil || response.surface == "editor",

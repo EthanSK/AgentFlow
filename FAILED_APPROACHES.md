@@ -1,5 +1,41 @@
 # VoiceInk++ failed approaches and regression ledger
 
+### Repeating a Codex Voice toggle after a timer and two contrary labels
+
+- Installed build 590 posted each channel three times in a single recording
+  Start. Ethan saw mute, unmute, then mute. The first repeats followed the
+  original posts by 1.03–1.05 seconds. A label can lag even when the toggle
+  already applied, and a second press can undo it.
+- Keep the existing bounded reads. Reconsider retries after a posted action
+  only if the desktop integration has an idempotent directional setter or
+  an acknowledgement that proves the prior action did not apply.
+
+
+## 2026-12-07 — Blind repeated Enter can queue the same Codex draft more than once
+
+Tested the installed Codex build 5307 submit and enqueue callbacks in isolation
+with synthetic input and a controlled 140 ms preparation delay. Three ordinary
+Enters 45 ms apart captured the same draft before it cleared and created three
+distinct queue IDs. With fast preparation and a deliberately dropped first key,
+the second key succeeded without a duplicate. The late-preparation case rejects
+a fixed burst as a general reliability fix. Build 597 retains one Enter and no
+Accessibility draft gate. Reconsider only with a reliable submission lock or
+idempotency guarantee from the recipient before the second submission.
+
+## 2026-12-07 — Make exact Codex draft readback a prerequisite for Primary Send
+
+The 911ac391 foreground Codex exception in build 596 replaced Primary Enter
+with an accessibility-verified Send or Queue action. On two real deliveries,
+paste succeeded but the verification gate rejected the draft before it looked
+up Send. The archived matcher also rejects correct pastes into existing
+non-owned drafts and matching content with differing line-break representation.
+
+Keep Primary on its established current-input delivery. Reconsider an
+app-specific submission gate only on an explicitly scoped route with an
+authoritative, stable composer identity and supported draft/submission signal
+that handles ordinary existing drafts and distinguishes insertion, dispatch,
+and acceptance. An uncertain readback is no basis for a second submission.
+
 ## 2026-12-02 — Comparing the whole Bridge snapshot with the private import list
 
 Hosted 581 run 46908005715 stopped at the portable companion test. The

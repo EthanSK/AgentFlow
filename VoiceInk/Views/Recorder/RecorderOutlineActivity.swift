@@ -8,6 +8,7 @@ import Foundation
 struct RecorderOutlineActivity: Equatable {
     private var anchor: Date
     private var anchorPhase: Double
+    private var cappedAnchorPhase: Double
     private var anchorSpeed: Double
     private var charge = 0.0
 
@@ -16,6 +17,7 @@ struct RecorderOutlineActivity: Equatable {
         anchorSpeed = Self.idleSpeed
         anchorPhase = (date.timeIntervalSinceReferenceDate * Self.idleSpeed
             / RecorderCaptureOutlineStyle.lapDuration).truncatingRemainder(dividingBy: 1)
+        cappedAnchorPhase = anchorPhase
     }
 
     mutating func addText(units: Int, at date: Date) {
@@ -23,6 +25,7 @@ struct RecorderOutlineActivity: Equatable {
         // Late timestamps never rewind the shared phase or resurrect older charge.
         let date = max(anchor, date)
         let current = motion(at: date)
+        cappedAnchorPhase = phase(at: date, crazyModeEnabled: false)
         anchorPhase = (anchorPhase + current.travel / RecorderCaptureOutlineStyle.lapDuration)
             .truncatingRemainder(dividingBy: 1)
         anchorSpeed = current.speed
@@ -34,8 +37,10 @@ struct RecorderOutlineActivity: Equatable {
         motion(at: date).speed
     }
 
-    func phase(at date: Date) -> Double {
-        (anchorPhase + motion(at: date).travel / RecorderCaptureOutlineStyle.lapDuration)
+    func phase(at date: Date, crazyModeEnabled: Bool = true) -> Double {
+        let phase = crazyModeEnabled ? anchorPhase : cappedAnchorPhase
+        let travel = motion(at: date, limitsSpeed: !crazyModeEnabled).travel
+        return (phase + travel / RecorderCaptureOutlineStyle.lapDuration)
             .truncatingRemainder(dividingBy: 1)
     }
 
@@ -44,7 +49,7 @@ struct RecorderOutlineActivity: Equatable {
     // the visible speed eases toward it and never jumps at an input event. This
     // exact integral keeps the existing clock, including between mirrored frames.
     // Found and fixed by GPT-6.1 Sol. — GPT-6.1 Sol
-    private func motion(at date: Date) -> (speed: Double, travel: Double) {
+    private func motion(at date: Date, limitsSpeed: Bool = false) -> (speed: Double, travel: Double) {
         let elapsed = max(0, date.timeIntervalSince(anchor))
         let held = min(elapsed, Self.brakingDelay)
         let linear = Self.linearGain * charge
@@ -53,7 +58,11 @@ struct RecorderOutlineActivity: Equatable {
         let difference = anchorSpeed - target
         let response = -expm1(-Self.responseRate * held)
         let speed = anchorSpeed - difference * response
-        let travel = target * held + difference * response / Self.responseRate
+        let heldTravel = target * held + difference * response / Self.responseRate
+        let travel = limitsSpeed
+            ? Self.cappedTravel(from: anchorSpeed, to: speed, toward: target,
+                                rate: Self.responseRate, duration: held, uncappedTravel: heldTravel)
+            : heldTravel
         guard elapsed > held else { return (speed, travel) }
 
         // Ethan wants a short typing debounce, then coasting rather than a stop.
@@ -63,11 +72,34 @@ struct RecorderOutlineActivity: Equatable {
         // This is visual motion only, not a keyboard/capture wait. — GPT-6.1 Sol
         let quiet = elapsed - held
         let momentum = speed - Self.idleSpeed
-        return (
-            Self.idleSpeed + momentum * exp(-Self.brakingRate * quiet),
-            travel + Self.idleSpeed * quiet
-                + momentum * Self.decayIntegral(Self.brakingRate, quiet)
-        )
+        let coastSpeed = Self.idleSpeed + momentum * exp(-Self.brakingRate * quiet)
+        let decayingTravel = momentum * Self.decayIntegral(Self.brakingRate, quiet)
+        if !limitsSpeed {
+            // Keep the original uncapped addition order. — GPT-6.2 Sol
+            return (coastSpeed, travel + Self.idleSpeed * quiet + decayingTravel)
+        }
+        return (coastSpeed, travel + Self.cappedTravel(
+            from: speed, to: coastSpeed, toward: Self.idleSpeed,
+            rate: Self.brakingRate, duration: quiet, uncappedTravel: Self.idleSpeed * quiet + decayingTravel
+        ))
+    }
+
+    /// Integrate the final speed ceiling across an exponential rise or coast.
+    /// Splitting at the crossing keeps colour moving continuously. — GPT-6.2 Sol
+    private static func cappedTravel(
+        from startSpeed: Double, to endSpeed: Double, toward targetSpeed: Double,
+        rate: Double, duration: TimeInterval, uncappedTravel: Double
+    ) -> Double {
+        let limit = RecorderCaptureOutlineStyle.maximumCappedSpeed
+        if max(startSpeed, endSpeed) <= limit { return uncappedTravel }
+        if min(startSpeed, endSpeed) >= limit { return limit * duration }
+        let crossing = min(duration, max(0, -log((limit - targetSpeed) / (startSpeed - targetSpeed)) / rate))
+        let travelBeforeCrossing = targetSpeed * crossing
+            + (startSpeed - targetSpeed) * decayIntegral(rate, crossing)
+        if startSpeed < limit {
+            return travelBeforeCrossing + limit * (duration - crossing)
+        }
+        return limit * crossing + uncappedTravel - travelBeforeCrossing
     }
 
     private static func decayIntegral(_ rate: Double, _ seconds: Double) -> Double {

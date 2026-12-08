@@ -8,6 +8,10 @@ only want the app should follow SETUP.md and use the notarized download, not bui
 
 These repository-specific rules are mandatory for every future agent working on recording destinations, mouse-button handling, focus restoration, recorder UI, paste delivery, or auto-send.
 
+## Codex desktop app name
+
+Codex is called ChatGPT on Ethan's Mac: his Codex workspace runs inside `/Applications/ChatGPT.app`, with native bundle identifier `com.openai.codex`. Do not require the filename `Codex.app` merely because Ethan says Codex. When a feature actually needs app identification, verify the relevant runtime identity rather than guessing from the product name. User-requested — 2026-12-07.
+
 ## Repository learnings contract
 
 - Use the public `.agents/skills/learnings` skill automatically before fixes, regressions, fragile workflow changes, destination/delivery work, or investigations that resemble an earlier failure. Search both `LEARNINGS.md` and `FAILED_APPROACHES.md` before proposing a mechanism.
@@ -63,6 +67,7 @@ The modifier-only Primary shortcut must not dismiss a context menu or disturb th
 
 The opt-in Codex queue is the explicit exception requested on 2026-11-19. When the recording starts in local Codex with auto-send configured, its frozen chat owns the programmatic send and recorder label. Always copy the finished Codex prompt to the clipboard, including on successful sends. When the original chat cannot be identified, keep the copy available for manual paste and preserve it in History. Clipboard-only, paste-only and explicit Next retarget choices retain their own behavior. The generic Primary keyboard-paste implementation still owns no AX target.
 
+- **2026-12-07, superseding the repeated-Enter request:** Ethan asked to return to the exact old paste-and-Enter behavior from a few days earlier. Preserve the December 3 current-input implementation: one ordinary paste, the existing 500 ms allowance, and one configured key. No app classifier, repeated Enter, recipient draft read, input detection or focus movement is added to Primary. See [recording destinations](RECORDING_DESTINATIONS.md).
 - **2026-11-09 timing restored, requested by Ethan:** remove the experimental 50 ms Send and conditional retry. Preserve the previous single 400 ms paste-to-Send allowance. Paste-only Modes do not wait for Send.
 - Primary/toggle behaves like base VoiceInk whether Exact Saved-Input Delivery is on or off: ordinary system-focused Command-V followed once by the current Mode's generic auto-send key after the approved allowance, with no app classifier, saved AX wrapper, internal focus, exact insertion, semantic Send, read-back, retry, or verification.
 - At Primary stop, create only `primaryCurrentInput` with `focusedInput=nil` and no destination-owned Mode. Never capture a stop-time input. A tentative recording-start capture may exist solely because a later **Next while recording** needs it; Primary stop must structurally discard it.
