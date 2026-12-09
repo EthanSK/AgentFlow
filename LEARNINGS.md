@@ -1,5 +1,16 @@
 # Learnings
 
+---
+**Date:** 2026-12-09T03:51:39Z
+**Trigger:** Already-authorized H Chat tab Zoom integration exposed the native rewind probe mismatch.
+**Symptom:** H Chat rewind availability probes were refused by standalone Bridge25 before the worker.
+**Root cause:** The public typed action contract omitted rewindStatus, seekStatus and fixed/custom rewind although the accepted personal worker supported them.
+**Fix:** Bridge26 restores only the typed rewind relay and actual moved-distance reply, preserving public rejection/expiry checks and the accepted personal media worker. The public package includes the rewind module.
+**Commit:** 53c2891c
+**Guard:** Actual menu-to-host framing-to-worker covers all14 actions and77 invalid/unavailable envelopes; the actual content listener covers fixed/custom distances, pause/play preservation, ranges and expiry. Full companion and83-file snapshot checks passed. Local install and live effects remain separate.
+---
+
+
 ## 2026-12-08 — Extend local Voice recovery without extending paired replies
 
 The five-second Start/Stop policy can finish while the same call's controls or
