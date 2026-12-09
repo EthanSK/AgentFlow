@@ -47,6 +47,21 @@ canonical_action() {
   # TestManager stalls remain failures with evidence, never zero-test passes.
   if (( result != 0 )); then
     echo "Xcode failed (exit $result): $log" >&2
+    # Preserve the failed action's named results through the existing allowlist.
+    local bundle json
+    if [[ "$log" == "$output/xcode-recorder-tests.log" ]]; then
+      bundle="$output/RecorderPanelTests.xcresult"; json="$output/native-test-results.json"
+    else
+      bundle="$output/RemainingTests.xcresult"; json="$output/remaining-test-results.json"
+    fi
+    if [[ -d "$bundle" ]]; then
+      if /usr/bin/python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:], timeout=60, check=True)' \
+          xcrun xcresulttool get test-results tests --path "$bundle" --compact >"$json.partial"; then
+        mv "$json.partial" "$json"
+      else
+        rm -f "$json.partial"
+      fi
+    fi
     grep -E '✘|Expectation failed|[Ii]ssue recorded|RecorderFadeDiagnostic|error:' "$log" >&2 || true
     tail -35 "$log" >&2
     exit 1

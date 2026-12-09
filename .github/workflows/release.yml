@@ -66,6 +66,9 @@ jobs:
           export TEST_RUNNER_AGENTFLOW_INPUT_MENU_ARTIFACTS="$AGENTFLOW_INPUT_MENU_ARTIFACTS"
           export VIPP_WAVEFORM_SNAPSHOT_DIR="$RUNNER_TEMP/AgentFlow.noindex/WaveformFrames.noindex"
           export TEST_RUNNER_VIPP_WAVEFORM_SNAPSHOT_DIR="$VIPP_WAVEFORM_SNAPSHOT_DIR"
+          # Keep only the six real-clock context-lap frames, after measurement.
+          export AGENTFLOW_CONTEXT_LAP_ARTIFACTS="$RUNNER_TEMP/AgentFlow.noindex/ContextLapFrames.noindex"
+          export TEST_RUNNER_AGENTFLOW_CONTEXT_LAP_ARTIFACTS="$AGENTFLOW_CONTEXT_LAP_ARTIFACTS"
           bash scripts/package-public-release.sh "$RUNNER_TEMP/AgentFlow.noindex" --complete
           # Publish with this workflow's scoped token. — GPT-6.1 Sol
           bash scripts/publish-public-release.sh "$RUNNER_TEMP/AgentFlow.noindex"
@@ -103,3 +106,4 @@ jobs:
             ${{ runner.temp }}/AgentFlow.noindex/RetiredFeedbackFrames.noindex/*.png
             ${{ runner.temp }}/AgentFlow.noindex/InputMenuFrames.noindex/*.png
             ${{ runner.temp }}/AgentFlow.noindex/WaveformFrames.noindex/*.png
+            ${{ runner.temp }}/AgentFlow.noindex/ContextLapFrames.noindex/*.png

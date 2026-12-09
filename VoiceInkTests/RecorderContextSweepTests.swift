@@ -568,7 +568,8 @@ struct RecorderContextSweepTests {
     @Test @MainActor func lapPaintsTheBorderThenHandsBackTheSameRainbow() async throws {
         let size = CGSize(width: 500, height: 80)
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        let directory = ProcessInfo.processInfo.environment["VIPP_OUTLINE_SNAPSHOT_DIR"]
+        let directory = ProcessInfo.processInfo.environment["AGENTFLOW_CONTEXT_LAP_ARTIFACTS"]
+            ?? ProcessInfo.processInfo.environment["VIPP_OUTLINE_SNAPSHOT_DIR"]
         for (kind, reduced) in [(RecorderContextAcceptancePulse.Kind.screenshot, false),
                                 (.screenshot, true), (.noPaste, true)] {
             let plain = OutlineLeafHost(shape: shape, size: size, origin: CGPoint(x: 0, y: 0), reduced: reduced)
@@ -599,27 +600,32 @@ struct RecorderContextSweepTests {
             // export in this 0.6s interval; never extend the real hold. — GPT-6.1 Sol
             try await Task.sleep(for: .milliseconds(reduced ? 100 : 500))
             let entranceFrame = try acknowledged.capture()
+            let entranceElapsed = Date().timeIntervalSince(pulse.startedAt)
             let during = try EdgeComparison(plain.capture(), entranceFrame)
             #expect(during.edgePixels > 100, "\(label)")
             #expect(during.differingFraction > (reduced ? 0.4 : 0.1), "\(label): \(during.differingFraction)")
             let holdFrame: NSBitmapImageRep
+            let holdCapturedAt: Date
             if reduced {
                 // Reuse the first real capture and compare after 120ms. Do not take
                 // redundant snapshots or write PNGs before the second sample. — GPT-6.1 Sol
                 try await Task.sleep(for: .milliseconds(120))
                 holdFrame = try acknowledged.capture()
+                holdCapturedAt = Date()
                 let held = try EdgeComparison(entranceFrame, holdFrame)
                 #expect(held.differingFraction < 0.01, "\(label): \(held.differingFraction)")
             } else {
                 // About 0.95s in: the whole stroke holds the screenshot colour.
                 try await Task.sleep(for: .milliseconds(600))
                 holdFrame = try acknowledged.capture()
+                holdCapturedAt = Date()
             }
             let holdElapsed = Date().timeIntervalSince(pulse.startedAt)
             let hold = try EdgeComparison(plain.capture(), holdFrame)
             #expect(hold.edgePixels > 100, "\(label)")
             #expect(hold.differingFraction > (reduced ? 0.4 : 0.5),
                     "\(label): hold at \(holdElapsed)s, fraction \(hold.differingFraction)")
+            print("ContextLapDiagnostic kind=\(kind) reduced=\(reduced) firstMs=\(entranceElapsed * 1_000) secondMs=\(holdCapturedAt.timeIntervalSince(pulse.startedAt) * 1_000) firstDifference=\(during.differingFraction) holdDifference=\(hold.differingFraction)")
             try save(entranceFrame, "during")
             try save(holdFrame, "hold")
 
@@ -1013,6 +1019,11 @@ struct RecorderContextSweepTests {
 
     func accept(_ pulse: RecorderContextAcceptancePulse) {
         state.pulse = pulse
+        // Present this synthetic change through native layout before its capture
+        // allowance. The first measured snapshot must not be its first layout.
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
     }
 
     /// Waits only for this fixture's baseline paint, before the pulse clock starts. — GPT-6.1 Sol
