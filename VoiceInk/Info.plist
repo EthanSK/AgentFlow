@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>HChatRecordingStartProtocol</key>
+	<integer>1</integer>
 	<!-- Public display name only: keep the executable, bundle ID and storage identity stable. -->
 	<key>CFBundleName</key>
 	<string>Agent Flow</string>

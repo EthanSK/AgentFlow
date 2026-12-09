@@ -236,4 +236,95 @@ struct NewChatRecordingTests {
         #expect(appDelegate.contains("newChatRecordingService?.isCreatingChat == true"))
         #expect(AppDelegate.shouldBlockTermination(hasInFlightSessions: false, hasPendingRecordingStart: true))
     }
+    @Test func hchatRecordingWireUsesOnlyExplicitDirectionalActions() {
+        for action in [NewChatRecordingRequest.Action.startRecording, .recordingStatus] {
+            let id = UUID()
+            var fields: [AnyHashable: Any] = ["version": 1, "action": action.rawValue, "sentAt": 100.0]
+            if action == .startRecording { fields["expiresAt"] = 101.0 }
+            let result = NewChatRecordingRequest.decode(object: id.uuidString, userInfo: fields)
+            #expect(result == .init(id: id, sentAt: 100, action: action, expiresAt: action == .startRecording ? 101 : nil))
+        }
+    }
+
+    @Test func hchatStatusDoesNotLaunchStartOrChangeCapture() {
+        let f = Fixture(); f.target = nil; f.allowed = false
+        let before = UUID(); f.state = .voice(before)
+        f.coordinator.receive(.init(id: UUID(), sentAt: f.time, action: .recordingStatus))
+        #expect(f.launched.isEmpty && f.starts == 0 && f.canceled.isEmpty)
+        #expect(f.state == .voice(before) && !f.coordinator.isCreatingChat)
+        #expect(f.statuses.last?.action == .recordingStatus && f.statuses.last?.phase == .ready)
+    }
+
+    @Test func hchatRecordingStartsOnceWithoutCreatingOrSelectingAChat() async {
+        let f = Fixture(); f.target = nil
+        let request = NewChatRecordingRequest(id: UUID(), sentAt: f.time, action: .startRecording, expiresAt: f.time + 5)
+        f.coordinator.receive(request); f.coordinator.receive(request)
+        await f.startEntered.wait()
+        for _ in 0..<20 where f.statuses.last?.phase != .ready { await Task.yield() }
+        f.coordinator.receive(request)
+        #expect(f.starts == 1 && f.launched.isEmpty && f.canceled.isEmpty)
+        #expect(f.statuses.last?.phase == .ready && f.statuses.last?.action == .startRecording)
+        #expect(f.statuses.last?.target == nil)
+        f.coordinator.cancel()
+    }
+
+    @Test func hchatRepeatedStartAdoptsExistingCaptureWithoutAToggle() {
+        let f = Fixture(); let before = UUID(); f.state = .voice(before)
+        for _ in 0..<3 {
+            f.coordinator.receive(.init(id: UUID(), sentAt: f.time, action: .startRecording, expiresAt: f.time + 5))
+            #expect(f.statuses.last?.phase == .ready)
+        }
+        #expect(f.starts == 0 && f.launched.isEmpty && f.canceled.isEmpty)
+        #expect(f.state == .voice(before))
+    }
+
+    @Test func hchatLateOrLockedStartDoesNotTouchCaptureOrLaunch() async {
+        for locked in [false, true] {
+            let f = Fixture(); f.allowed = !locked
+            f.coordinator.receive(.init(id: UUID(), sentAt: f.time, action: .startRecording, expiresAt: f.time + 0.05))
+            f.time += 1
+            for _ in 0..<20 { await Task.yield() }
+            #expect(f.state == .idle && f.launched.isEmpty && f.canceled.isEmpty)
+            #expect(f.statuses.last?.phase == .failed)
+            f.coordinator.cancel()
+        }
+    }
+
+    @Test func hchatStatusCannotStealAnExistingCreationOrRecordingReservation() {
+        let f = Fixture(); let first = f.request(); f.coordinator.receive(first)
+        f.coordinator.receive(.init(id: UUID(), sentAt: f.time, action: .recordingStatus))
+        #expect(f.coordinator.isCreatingChat && f.launched.count == 1 && f.starts == 0)
+        f.finish(first.id, success: false)
+        #expect(f.statuses.last?.id == first.id && f.statuses.last?.reason == .launcherFailed)
+        f.coordinator.cancel()
+    }
+
+    @Test func hchatOriginalExpiryIsRequiredAndCannotBeRemintedAtDispatch() {
+        let id = UUID()
+        let fields: [AnyHashable: Any] = ["version": 1, "action": "startRecording", "sentAt": 100.0, "expiresAt": 100.1]
+        let r = NewChatRecordingRequest.decode(object: id.uuidString, userInfo: fields)!
+        #expect(r.isFresh(at: 100.05)); #expect(!r.isFresh(at: 100.2))
+        for value in [true as Any, 100.0, 106.0, Double.infinity] {
+            var bad = fields; bad["expiresAt"] = value
+            #expect(NewChatRecordingRequest.decode(object: id.uuidString, userInfo: bad) == nil)
+        }
+        var missing = fields; missing["expiresAt"] = nil
+        #expect(NewChatRecordingRequest.decode(object: id.uuidString, userInfo: missing) == nil)
+    }
+
+    @Test func hchatStateReplyPreservesLegacySchemaAndNeverContradictsRecording() {
+        let old = NewChatRecordingStatus(id: UUID(), target: .codex, phase: .ready, reason: .none)
+        let fields = old.replyFields(providerPID: 42, recording: true, starting: true)
+        #expect(Set(fields.keys) == Set(["version", "phase", "reason", "target"]))
+        #expect(fields["target"] as? String == "codex")
+        var status = old
+        status.action = .recordingStatus
+        let state = status.replyFields(providerPID: 42, recording: true, starting: true)
+        #expect(state["recording"] as? Bool == true)
+        #expect(state["starting"] as? Bool == false)
+        #expect(state["recordingStartOnlyProtocol"] as? Int == 1)
+        #expect(state["action"] as? String == "recordingStatus")
+        #expect(state["providerPid"] as? Int == 42)
+    }
+
 }

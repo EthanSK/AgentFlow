@@ -113,10 +113,9 @@ final class NewChatRecordingService: ObservableObject {
         // A rejected concurrent request must not clear the real operation's quit
         // veto. This describes the coordinator, not the last emitted status.
         isCreatingChat = coordinator.isCreatingChat
-        var fields: [String: Any] = [
-            "version": 1, "phase": status.phase.rawValue, "reason": status.reason.rawValue
-        ]
-        if let target = status.target { fields["target"] = target.rawValue }
+        let fields = status.replyFields(providerPID: getpid(),
+            recording: engine?.recordingState == .recording,
+            starting: engine?.recordingState == .starting || engine?.hasPendingRecordingStart == true)
         center.postNotificationName(Self.resultName, object: status.id.uuidString, userInfo: fields, deliverImmediately: true)
     }
 }
