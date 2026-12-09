@@ -3083,3 +3083,12 @@ Source review found that an empty typing session could start its 450 ms growing-
 ## 2026-11-30 — Treating a dark-Mac native Menu frame as appearance-independent
 
 The recorder microphone Menu used a white foregroundStyle but inherited system appearance. Its mounted fixture still painted no readable pixels on the hosted runner. A controlled canonical Mini replay with explicit light/dark panel and SwiftUI appearances reproduced zero pixels for all three light cases and visible labels for their dark controls. Mounting and waiting alone were insufficient; the permanently black recorder needs the native control's own dark colour scheme. Keep both appearance arguments and the original visible-pixel requirement. Reconsider relying on foregroundStyle alone only after those exact light and dark native controls both prove readable without an explicit scheme; a dark-only frame or a longer sleep is not that evidence.
+
+
+## 2026-12-09 — Treating every held shortcut as a release after tap loss
+
+**Rejected mechanism:** Manufacture key-up for every held shortcut during recovery, or discard all queued recording edges by changing the callback generation whenever a tap is recovered.
+
+**Observed result:** The old all-action cleanup executed utility commands when the real release was lost. Dropping callbacks on recovery could discard a recording press already recognized before the interruption. A draft global autorepeat filter also bypassed the existing deferred Secondary cancellation reducer; a draft Next-latch reset leaked the orphan release of an intercepted media press. None of these intermediate repair approaches was installed.
+
+**Accepted boundary:** Reuse recording-only balancing, retain the same generation through recovery, invalidate callbacks on stop/reconfiguration, feed repeated keys through the existing reducers, and consume only the one owed Next release while asking the current owner for a fresh down. Canonical269-function focused qualification passed with unchanged Primary paste/Return contracts; the five disposable old-behavior diagnostics failed as expected. An earlier missing physical press remains unattributed without its matching producer/listener edge.
