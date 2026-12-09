@@ -767,7 +767,7 @@
       reason: changed ? (video.paused ? 'playback-paused' : 'playback-started') : 'toggle-unconfirmed' };
   };
 
-  const seekYouTubeFiveSeconds = (seekSeconds) => {
+  const seekYouTubeFiveSeconds = (seekSeconds, spokenRewind = false) => {
     const video = getActiveVideo();
     if (!video) {
       return { ok: false, sought: false, reason: 'no-video' };
@@ -775,12 +775,19 @@
 
     const previousTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
     const duration = Number.isFinite(video.duration) ? video.duration : Number.POSITIVE_INFINITY;
-    const targetTime = Math.min(duration, Math.max(0, previousTime + seekSeconds));
+    let start = 0;
+    if (spokenRewind && video.seekable?.length) {
+      const range = Array.from({ length: video.seekable.length }, (_, i) => i).find(i => video.seekable.start(i) <= previousTime && previousTime <= video.seekable.end(i));
+      if (range === undefined) return { ok: false, sought: false, reason: 'not-seekable' };
+      start = video.seekable.start(range);
+    }
+    const targetTime = Math.min(duration, Math.max(start, previousTime + seekSeconds));
+    if (spokenRewind && targetTime === previousTime) return { ok: true, sought: false, reason: 'at-start' };
     seekHistory?.remember();
     video.currentTime = targetTime;
     const sought = video.currentTime === targetTime;
     clog(`seek-youtube received: seconds=${seekSeconds} previous=${previousTime} current=${video.currentTime} sought=${sought}`);
-    return { ok: sought, sought, reason: sought ? undefined : 'seek-failed' };
+    return { ok: sought, sought, movedSeconds: Math.abs(previousTime - video.currentTime), reason: sought ? undefined : 'seek-failed' };
   };
 
   const adjustYouTubeVolumeFivePercent = (volumeDelta) => {
@@ -835,6 +842,12 @@
           );
         return true;
 
+      case 'explicit-rewind-five':
+      case 'explicit-rewind-ten':
+        sendResponse(globalThis.AgentFlowExplicitRewind?.(getActiveVideo(), typedMessage.type, message.expiresAt)
+          ?? { ok: false, reason: 'seek-unavailable' });
+        return false;
+
       case 'explicit-pause-video':
       case 'pause-youtube':
         // VoiceInk record-start: pause only if playing. Response carries `paused` so the
@@ -872,11 +885,11 @@
         return true;
 
       case 'seek-youtube':
-        if (typedMessage.seekSeconds !== -5 && typedMessage.seekSeconds !== 5) {
+        if (message.spokenRewind === true ? !(Number.isSafeInteger(message.seekSeconds) && message.seekSeconds >= -3600 && message.seekSeconds < 0 && Number.isFinite(message.expiresAt)) : typedMessage.seekSeconds !== -5 && typedMessage.seekSeconds !== 5) {
           sendResponse({ ok: false, sought: false, reason: 'invalid-seek-contract' });
           return false;
         }
-        sendResponse(seekYouTubeFiveSeconds(typedMessage.seekSeconds));
+        sendResponse(seekYouTubeFiveSeconds(typedMessage.seekSeconds, message.spokenRewind === true));
         return false;
 
       // A percentage command changes only the chosen player's volume. Unlike mouse

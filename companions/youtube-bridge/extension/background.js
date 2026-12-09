@@ -902,8 +902,9 @@ const rememberHelloChatVideoRequest = (requestId) => {
  * @param {string} reason
  * @param {number | null} tabId
  */
-const postHelloChatVideoResult = (requestId, videoAction, changed, reason, tabId = null, musicResumeContext = null) => {
+const postHelloChatVideoResult = (requestId, videoAction, changed, reason, tabId = null, movedSeconds = null, musicResumeContext = null) => {
   postNativeMessage({
+    ...(Number.isFinite(movedSeconds) ? { seekSeconds: -movedSeconds } : {}),
     type: 'hellochat-video-result',
     ...(videoMusicHistory ? { capabilities: [AgentFlowVideoMusicProtocol.capability] } : {}),
     ...(musicResumeContext ? { musicResumeContext } : {}),
@@ -956,8 +957,12 @@ const relinquishAutomaticPlaybackForExplicitCommand = (action) => {
  * @param {number} tabId
  * @param {'pause' | 'play'} action
  */
+const helloChatVideoCommands = new Map([
+  ['pause', 'explicit-pause-video'], ['play', 'explicit-play-video'],
+  ['rewindFive', 'seek-youtube'], ['rewindTen', 'seek-youtube'], ['rewind', 'seek-youtube'],
+]);
 const sendHelloChatVideoCommand = (tabId, action, expiresAt) => sendDirectionalWithReinject(
-  tabId, action === 'pause' ? 'explicit-pause-video' : 'explicit-play-video', false, expiresAt,
+  tabId, helloChatVideoCommands.get(action), false, expiresAt,
 );
 
 /**
@@ -968,7 +973,7 @@ const sendHelloChatVideoCommand = (tabId, action, expiresAt) => sendDirectionalW
  * @param {'pause' | 'play'} action
  * @param {number} issuedAt
  */
-const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEpoch = helloChatPlayAttentionEpoch, preserveMusicState = false) => {
+const controlVideoForHelloChat = async (requestId, action, issuedAt, customSeekSeconds, attentionEpoch = helloChatPlayAttentionEpoch, preserveMusicState = false) => {
   if (!isFreshHelloChatVideoRequest(issuedAt)) {
     clog('background', `hellochat-${action} dropped: request went stale while queued`);
     postHelloChatVideoResult(requestId, action, false, 'stale-request');
@@ -977,6 +982,8 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEp
   const expiresAt = issuedAt + HELLO_CHAT_VIDEO_MAX_AGE_MS;
   await hydrateFromStorage();
   const ranked = await orderedDictationCandidates(action === 'play');
+  const rewind = helloChatVideoCommands.get(action) === 'seek-youtube';
+  const seekSeconds = action === 'rewindFive' ? -5 : action === 'rewindTen' ? -10 : customSeekSeconds;
   const attention = ranked.filter(({ why }) => why === 'pip-playing' || why === 'last-focused-active-live-check');
   const remembered = helloChatPausedTarget ? [helloChatPausedTarget] : [];
   // Explicit Play uses the last video actually viewed when the selected tab has
@@ -986,7 +993,7 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEp
     ? ranked.filter(candidate => Number.isFinite(candidate.lastAccessed) && candidate.lastAccessed > 0)
       .sort((a, b) => b.lastAccessed - a.lastAccessed)
     : [];
-  const candidates = [...attention, ...remembered, ...recentlyViewed,
+  const candidates = rewind ? ranked : [...attention, ...remembered, ...recentlyViewed,
     ...ranked.filter(candidate => !attention.includes(candidate))];
 
   const tried = new Set();
@@ -1000,10 +1007,19 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEp
     const frozenMusic = action === 'play' && preserveMusicState ? videoMusicHistory?.freeze(candidate.tabId) : null;
     const musicCaptureToken = dictationSessionToken;
     const musicRecordingEpoch = videoMusicRecordingEpoch;
-    const result = await sendHelloChatVideoCommand(candidate.tabId, action, expiresAt);
+    const result = rewind
+      ? await sendAgenticMouseOneShotWithReinject(candidate.tabId, { type: 'seek-youtube', seekSeconds, expiresAt, spokenRewind: true })
+      : await sendHelloChatVideoCommand(candidate.tabId, action, expiresAt);
     const response = result.response ?? {};
     const reason = response.reason ?? result.reason ?? '';
     clog('background', `hellochat-${action} request=${requestId} ageMs=${Date.now() - issuedAt} try tab=${candidate.tabId} why=${candidate.why} delivered=${result.delivered} paused=${response.paused} resumed=${response.resumed} reason="${reason}"`);
+    if (rewind) {
+      // A seek is relative. Once a receiver may have acted, a second tab or retry could rewind twice.
+      if (reason === 'no-video' || reason === 'no-target') continue;
+      postHelloChatVideoResult(requestId, action, response.sought === true,
+        response.sought === true ? 'rewound' : reason || 'seek-unconfirmed', candidate.tabId, response.movedSeconds);
+      return;
+    }
     const changed = action === 'pause' ? response.paused === true : response.resumed === true;
     // Ethan's "currently playing video" can be in a background tab. A confirmed
     // paused active player is only a fallback, never proof that playback elsewhere
@@ -1026,7 +1042,7 @@ const controlVideoForHelloChat = async (requestId, action, issuedAt, attentionEp
             musicRecordingEpoch === videoMusicRecordingEpoch;
           const context = videoMusicHistory.finish(stillCurrent ? frozenMusic : null, response,
             stillCurrent ? preparation : null, issuedAt);
-          postHelloChatVideoResult(requestId, action, changed, outcome, candidate.tabId, context);
+          postHelloChatVideoResult(requestId, action, changed, outcome, candidate.tabId, null, context);
         });
       } else { postHelloChatVideoResult(requestId, action, changed, outcome, candidate.tabId); }
       if (action === 'play') {
@@ -1650,6 +1666,14 @@ const handleNativeMessage = (message) => {
         });
         return;
       }
+      if (videoAction === 'rewindStatus' || videoAction === 'seekStatus') {
+        postHelloChatVideoResult(requestId, videoAction, false, videoAction === 'seekStatus' ? 'custom-seek-supported' : 'rewind-supported');
+        return;
+      }
+      if (videoAction === 'rewind' && !(Number.isSafeInteger(message.seekSeconds) && message.seekSeconds >= -3600 && message.seekSeconds < 0)) {
+        postHelloChatVideoResult(requestId, videoAction, false, 'invalid-request');
+        return;
+      }
       if (videoAction === 'setVolume') {
         if (!Number.isSafeInteger(message.volumePercent) || message.volumePercent < 0 || message.volumePercent > 100 || !isFreshHelloChatVideoRequest(issuedAt)) {
           postHelloChatVideoResult(requestId, videoAction, false, 'invalid-or-stale-request'); return;
@@ -1665,7 +1689,7 @@ const handleNativeMessage = (message) => {
         void enqueueDictationOp('hellochat-video-adjustVolume', () => setYouTubeVolumeForHelloChat(requestId, issuedAt, undefined, message.volumeDeltaPercent));
         return;
       }
-      if (videoAction !== 'pause' && videoAction !== 'play') {
+      if (!helloChatVideoCommands.has(videoAction)) {
         clog('background', `hellochat-video-command rejected action=${String(videoAction)}`);
         return;
       }
@@ -1678,7 +1702,7 @@ const handleNativeMessage = (message) => {
         ? ++helloChatPlayAttentionEpoch : helloChatPlayAttentionEpoch;
       void enqueueDictationOp(`hellochat-video-${videoAction}`, async () => {
         try {
-          await controlVideoForHelloChat(requestId, videoAction, issuedAt, attentionEpoch, message.preserveMusicState === true);
+          await controlVideoForHelloChat(requestId, videoAction, issuedAt, message.seekSeconds, attentionEpoch, message.preserveMusicState === true);
         } catch (error) {
           clog('background', `hellochat-${videoAction} failed: ${String(error)}`);
           postHelloChatVideoResult(requestId, videoAction, false, 'playback-command-failed');
@@ -1958,11 +1982,13 @@ const sendYouTubeOneShotWithReinject = async (tabId, message) => {
     });
   };
 
-  let result = await send();
-  // A toggle may already have run when its response channel closes. Retry only a
-  // proven missing listener, never an uncertain irreversible playback change. — GPT-6.1 Sol
-  if (!result.delivered && (message.type !== 'youtube-mouse-click' ||
-      (/receiving end does not exist/i.test(result.reason) && Date.now() < message.expiresAt))) {
+  // This installed baseline predates bounded mouse sends. An unresponsive renderer
+  // must not hold the dictation queue after a spoken command has expired.
+  const sendOnce = () => message.spokenRewind ? browserCall(send, 'youtube-one-shot-message') : send();
+  let result = await sendOnce();
+  // An uncertain toggle must never be replayed. Found and fixed by GPT-6.1 Sol.
+  if (!result.delivered &&
+      (!(message.spokenRewind || message.type === 'youtube-mouse-click') || (/receiving end does not exist/i.test(result.reason) && Date.now() < message.expiresAt))) {
     // Only a proven missing receiver can be retried. Refresh the same target after
     // browser work; navigation must never turn this into a generic-video toggle.
     if (message.type === 'youtube-mouse-click') {
@@ -1974,7 +2000,7 @@ const sendYouTubeOneShotWithReinject = async (tabId, message) => {
       const tab = await browserCall(() => chrome.tabs.get(tabId), 'mouse-click-recovery-target');
       if (!isYouTubeUrl(tab?.url || '')) return { delivered: false, response: null, reason: 'mouse-click-target-changed' };
     }
-    result = await send();
+    result = await sendOnce();
   }
   return result;
 };
@@ -2872,7 +2898,7 @@ const injectContentScript = async (tabId) => {
     }
     await browserCall(() => chrome.scripting.executeScript({
       target: { tabId },
-      files: ['video-music-context.js', 'seek-history.js', 'content-script.js'],
+      files: ['video-music-context.js', 'seek-history.js', 'explicit-rewind.js', 'content-script.js'],
     }), 'youtube-content-injection');
   } catch (error) {
     console.debug('Could not inject YouTube media-key content script.', error);

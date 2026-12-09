@@ -475,6 +475,8 @@ enum HelloChatVideoNotification {
     case pause
     case play
     case setVolume, adjustVolume
+    // H Chat probes and rewinds use the same typed end-to-end contract. — GPT-6.1 Sol
+    case rewindStatus, seekStatus, rewindFive, rewindTen, rewind
   }
 
   // Ethan: "Should never drop my commands." A recognizable rejected request
@@ -513,6 +515,7 @@ enum HelloChatVideoNotification {
     let replyLeaseId: String?
     var volumeDeltaPercent: Int? = nil
     var preserveMusicState: Bool = false
+    var seekSeconds: Double? = nil
   }
 
   static func decodeRequest(_ notification: Notification) -> Request? {
@@ -523,6 +526,19 @@ enum HelloChatVideoNotification {
           let action = Action(rawValue: rawAction),
           let issuedAt = (notification.userInfo?[issuedAtKey] as? NSNumber)?.intValue
     else { return nil }
+    var seconds: Double?
+    if action == .rewind || action == .rewindFive || action == .rewindTen || action == .rewindStatus || action == .seekStatus {
+      guard let clock = notification.userInfo?[issuedAtKey] as? NSNumber,
+            CFGetTypeID(clock) != CFBooleanGetTypeID(), clock.doubleValue.isFinite,
+            clock.doubleValue.rounded() == clock.doubleValue, issuedAt >= 0 else { return nil }
+      if action == .rewind {
+        guard let number = notification.userInfo?["seekSeconds"] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite,
+              number.doubleValue.rounded() == number.doubleValue,
+              (-3600 ... -1).contains(number.doubleValue) else { return nil }
+        seconds = number.doubleValue
+      } else if notification.userInfo?["seekSeconds"] != nil { return nil }
+    }
     var replyLeaseId: String?
     if action.isReplyHold {
       guard let clock = notification.userInfo?[issuedAtKey] as? NSNumber,
@@ -561,7 +577,7 @@ enum HelloChatVideoNotification {
         VideoMusicWire.integer(notification.userInfo?[issuedAtKey]) == issuedAt else { return nil }
       preserveMusic = number.boolValue
     }
-    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil, replyLeaseId: replyLeaseId, volumeDeltaPercent: delta, preserveMusicState: preserveMusic)
+    return Request(requestId: requestId, action: action, issuedAt: issuedAt, volumePercent: action == .setVolume ? volume?.intValue : nil, replyLeaseId: replyLeaseId, volumeDeltaPercent: delta, preserveMusicState: preserveMusic, seekSeconds: seconds)
   }
 
   static func isFresh(issuedAt: Int, now: Int) -> Bool {
@@ -579,6 +595,7 @@ enum HelloChatVideoNotification {
     changed: Bool? = nil,
     reason: String? = nil,
     protocolVersion: Int? = nil,
+    movedSeconds: Double? = nil,
     capabilities: [String]? = nil,
     volumePercent: Int? = nil,
     playing: Bool? = nil, paused: Bool? = nil, muted: Bool? = nil, confirmed: Bool? = nil,
@@ -596,6 +613,7 @@ enum HelloChatVideoNotification {
     if let changed { userInfo[changedKey] = changed }
     if let reason { userInfo[reasonKey] = reason }
     if let protocolVersion { userInfo[protocolVersionKey] = protocolVersion }
+    if let movedSeconds { userInfo["movedSeconds"] = movedSeconds }
     if let capabilities { userInfo["capabilities"] = capabilities }
     if let volumePercent { userInfo["volumePercent"] = volumePercent }
     if let playing { userInfo["playing"] = playing }

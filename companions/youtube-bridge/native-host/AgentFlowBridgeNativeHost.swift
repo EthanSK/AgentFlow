@@ -383,6 +383,13 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
               reject("invalid-request"); return
             case .pause, .play:
               break
+            case .rewindStatus, .seekStatus, .rewindFive, .rewindTen:
+              guard message.seekSeconds == nil else { reject("invalid-request"); return }
+            case .rewind:
+              guard let seconds = message.seekSeconds, seconds.isFinite,
+                    seconds.rounded() == seconds, (-3600 ... -1).contains(seconds) else {
+                reject("invalid-request"); return
+              }
             case .setVolume:
               guard let volume = message.volumePercent, (0 ... 100).contains(volume) else {
                 reject("invalid-request"); return

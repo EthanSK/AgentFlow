@@ -569,6 +569,7 @@ private final class MenuBarMediaKeyController {
     message.requestId = request.requestId
     message.videoAction = request.action == .status ? nil : request.action.rawValue
     message.issuedAt = request.issuedAt
+    message.seekSeconds = request.seekSeconds
     message.volumePercent = request.volumePercent
     message.volumeDeltaPercent = request.volumeDeltaPercent
     message.replyLeaseId = request.replyLeaseId
@@ -641,6 +642,7 @@ private final class MenuBarMediaKeyController {
       changed: action.isReplyHold ? nil : message.changed == true,
       reason: message.reason,
       protocolVersion: message.protocolVersion,
+      movedSeconds: message.seekSeconds.map { abs($0) },
       capabilities: capabilities.isEmpty ? nil : capabilities,
       volumePercent: message.volumePercent,
       playing: message.playing, paused: message.paused, muted: message.muted, confirmed: message.confirmed,
