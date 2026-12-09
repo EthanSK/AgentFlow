@@ -1,5 +1,20 @@
 # Learnings
 
+## 2026-12-09 — Keep cross-process boundary cases on one fixture clock
+
+The extra downloaded Bridge26 worker check rejected its last disconnected-menu
+case as stale, although the same source passed on Mini and the hosted runner.
+That fixture issued all91 native cases against real elapsed time, so unrelated
+execution time could consume the production2500ms request budget. The exact
+original scheduling delay was not retained.
+
+Use one controlled clock at the copied native clock boundary and the isolated
+worker VM. Preserve the production freshness implementation, expired/future
+cases, exact original deadline and duplicate rejection. The corrected fixture
+passed all14 actions and77 invalid/unavailable envelopes against the actual
+downloaded worker, plus an expired direct-worker rewind with no seek. This is a
+test-only correction; installed and public26 runtime bytes are unchanged.
+
 ---
 **Date:** 2026-12-09T03:51:39Z
 **Trigger:** Already-authorized H Chat tab Zoom integration exposed the native rewind probe mismatch.

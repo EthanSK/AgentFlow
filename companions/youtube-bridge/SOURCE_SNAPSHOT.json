@@ -284,7 +284,7 @@
     "tests/test-manual-playback-takeover.mjs": "0a84babcaad7d62aa0fb2869e14b2536940e6e0848047bc9ca3192d356951728",
     "tests/test-music-recording-exemption.mjs": "d6c5a61627d24e5aa7f31b2660fe6580726c0d38cb1f4a43ff0ecd3b1867b4ac",
     "tests/test-native-host-memory.mjs": "466949a07f285449e1fb92013037c9d9998563f17f3043f8fc60aef4abeaa6f6",
-    "tests/test-native-video-command-boundary.mjs": "c010e69ca5e4c743fc7ec9ad1dea4b0ffa548e37b0a30299843a29b04fd9da47",
+    "tests/test-native-video-command-boundary.mjs": "47e537caeb3630073cff2af692d6f2ac0a54dc5611b50407dae117889ce54b92",
     "tests/test-rewind-page-contract.mjs": "fb1758e2974eba074582c91ec5d4b0802755cb63f77bf5219651bf3a46c2e40b",
     "tests/test-tab-zoom-background.mjs": "1eda76341c553375648fa3214e6bf1c5a097d71ac7bd4e4bb198c03e9760289f",
     "tests/test-tab-zoom.mjs": "4f4c759fad455e48d45d3a6cd1b87bb7403df09ed546dfd3a6eef44afebf07e9",

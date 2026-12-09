@@ -29,13 +29,20 @@ try {
   const handler = menu.slice(requestStart, builderEnd);
   const logPattern = /private let logURL = [^\n]*(?:\n\s+\.[^\n]*)*/g;
   assert.equal([...shared.matchAll(logPattern)].length, 1, 'one isolated log sink');
+  const clockBody = 'Int(Date().timeIntervalSince1970 * 1000)';
+  assert.equal(shared.split(clockBody).length, 2, 'bind the existing native clock boundary');
+  // One fixture clock spans native framing and worker execution.
+  // Wall-clock scheduling must not expire valid cases while testing the original
+  // production freshness checks; expired/future cases still use that same clock.
   const isolated = shared.replace(logPattern,
     'private let logURL = URL(fileURLWithPath: CommandLine.arguments[1])')
+    .replace(clockBody, 'fixtureNow')
     .replaceAll('DistributedNotificationCenter.default().postNotificationName(', 'fixturePostNotification(');
   assert.equal([...shared.matchAll(/DistributedNotificationCenter\.default\(\)\.postNotificationName\(/g)].length, 4,
     'bind video, bridge and the two additive zoom publishers before inert collection');
   fs.writeFileSync(path.join(work, 'Shared.swift'), isolated);
   fs.writeFileSync(path.join(work, 'Host.swift'), host.slice(0, host.indexOf(mainMarker)) + `
+let fixtureNow = Int(CommandLine.arguments[2])!
 private struct FixtureRelay {
   let instanceID = "00000000-0000-4000-8000-000000000001"
   let canAdvertise = false
@@ -83,9 +90,10 @@ ${handler}
     path.join(root, 'shared/GeneratedVideoMusicProtocol.swift'), path.join(work, 'Shared.swift'),
     path.join(work, 'Host.swift'), '-o', binary], { encoding: 'utf8', timeout: 120000 });
   assert.equal(built.status, 0, built.stderr);
+  const fixtureNow = Date.now();
   const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   const request = (n, action, extras = {}) => ({ request: {
-    requestId: uuid(n), action, issuedAt: Date.now(), ...extras,
+    requestId: uuid(n), action, issuedAt: fixtureNow, ...extras,
   } });
   const cases = [request(1, 'status'), request(2, 'pause'), request(3, 'play'),
     request(4, 'setVolume', { volumePercent: 30 }),
@@ -103,8 +111,8 @@ ${handler}
     { ...request(23, 'adjustVolume', { volumeDeltaPercent: 5 }), overrides: { volumePercent: 40 } },
     { ...request(24, 'setVolume', { volumePercent: 50 }), overrides: { volumePercent: -1 } },
     { ...request(25, 'replyHoldAcquire', { replyLeaseId: uuid(100) }), overrides: { replyLeaseId: 'invalid' } },
-    { ...request(26, 'replyHoldRenew', { replyLeaseId: uuid(100) }), overrides: { issuedAt: Date.now() - 3000 } },
-    { ...request(27, 'replyHoldRelease', { replyLeaseId: uuid(100) }), overrides: { issuedAt: Date.now() + 3000 } },
+    { ...request(26, 'replyHoldRenew', { replyLeaseId: uuid(100) }), overrides: { issuedAt: fixtureNow - 3000 } },
+    { ...request(27, 'replyHoldRelease', { replyLeaseId: uuid(100) }), overrides: { issuedAt: fixtureNow + 3000 } },
     { ...request(28, 'pause'), overrides: { bridgeId: uuid(999) } },
     { ...request(29, 'pause'), overrides: { requestId: 'invalid' } },
   ];
@@ -114,7 +122,7 @@ ${handler}
     : action.startsWith('replyHold') ? { replyLeaseId: uuid(100) } : {};
   let sequence = 300;
   const clocks = [...new Set(cases.map(c => c.request.action))].flatMap(action =>
-    [null, Date.now() - 3000, Date.now() + 3000].map(issuedAt => ({
+    [null, fixtureNow - 3000, fixtureNow + 3000].map(issuedAt => ({
       ...request(sequence++, action, argumentsFor(action)), overrides: { issuedAt },
     })));
   const badTypes = [
@@ -132,13 +140,13 @@ ${handler}
     request(sequence++, 'setVolume', { volumePercent: 101 }),
     request(sequence++, 'adjustVolume', { volumeDeltaPercent: true }),
     request(sequence++, 'replyHoldAcquire'),
-    request(sequence++, 'pause', { issuedAt: Date.now() - 3000 }),
+    request(sequence++, 'pause', { issuedAt: fixtureNow - 3000 }),
     ...[true, -0.5, 0, 1, -3601].map(seekSeconds => request(sequence++, 'rewind', { seekSeconds })),
     request(sequence++, 'rewind'),
     request(sequence++, 'rewindFive', { seekSeconds: -5 }),
     { ...request(sequence++, 'pause'), connected: false },
   ];
-  const result = spawnSync(binary, [path.join(work, 'host.log')], {
+  const result = spawnSync(binary, [path.join(work, 'host.log'), String(fixtureNow)], {
     input: JSON.stringify([...cases, ...invalid, ...clocks, ...badTypes, ...malformedMenu]), timeout: 10000,
   });
   assert.equal(result.status, 0, result.stderr.toString());
@@ -182,6 +190,7 @@ ${handler}
     .replaceAll('import.meta.url', JSON.stringify(new URL(`file://${fixtureFile}`).href));
   const { fixture, tab } = new Function('assert', 'fs', 'vm', `${factory}\nreturn {fixture,tab};`)(assert, fs, vm);
   const f = fixture([tab(7, { active: true, playing: true, paused: false, audible: true })]);
+  f.run(`Date.now = () => ${fixtureNow}`);
   const volumeSend = f.chrome.tabs.sendMessage;
   let playing = true;
   const playback = [];
@@ -213,7 +222,8 @@ ${handler}
   assert.equal(f.run('replyVideoHolds.size'), 0);
   assert.ok(playback.includes('pause-youtube') && playback.includes('resume-youtube'));
   assert.deepEqual(seeks.map(m => m.seekSeconds), [-5, -10, -37]);
-  assert.ok(seeks.every(m => m.spokenRewind === true && m.expiresAt > Date.now()), 'same original deadline reaches exact page handler');
+  assert.ok(seeks.every(m => m.spokenRewind === true && m.expiresAt === fixtureNow + 2500),
+    'same original 2500ms deadline reaches exact page handler');
   for (const [action, reason] of [['rewindStatus', 'rewind-supported'], ['seekStatus', 'custom-seek-supported']]) {
     const reply = replies.find(r => r.videoAction === action);
     assert.equal(reply.reason, reason); assert.equal(reply.changed, false);
@@ -227,6 +237,10 @@ ${handler}
     f.native(message); await f.run('dictationOpChain');
   }
   assert.equal(seeks.length, completedSeeks, 'duplicate relative requests are never replayed');
+  f.native({ ...messages.find(m => m.videoAction === 'rewind'), requestId: uuid(9999), issuedAt: fixtureNow - 3000 });
+  await f.run('dictationOpChain');
+  assert.equal(seeks.length, completedSeeks, 'expired direct worker request cannot seek');
+  assert.equal(f.nativeReplies.find(r => r.requestId === uuid(9999)).reason, 'stale-request');
   console.log(`Actual menu→native-handler/framing→worker: ${cases.length} supported actions, ${invalid.length + clocks.length + badTypes.length + malformedMenu.length} invalid/unavailable envelopes passed`);
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });
