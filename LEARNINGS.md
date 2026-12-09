@@ -1,5 +1,20 @@
 # Learnings
 
+## 2026-12-09 — Normalize UUID token spelling across Chrome and Swift
+
+The first controlled H Chat Zoom inspect succeeded, then its immediate set was
+refused before writing as binding-unavailable. Chrome creates lowercase UUIDs;
+Swift UUID.uuidString returns uppercase. The worker's literal Map key therefore
+lost the same token during that roundtrip. Digits-only fixture UUIDs concealed it.
+
+Normalize only the UUID binding key on insert, lookup and consumption. Keep the
+opaque token, original native proof, exact target/generation and2500ms expiry;
+never create a replacement observation or replay a write. Alphabetic UUIDs now
+cover the actual Swift spelling, successor use and case-varied replay refusal.
+The old source failed that exact case; the correction passed26 Zoom checks,
+the real worker port fixture and the complete companion Mini packet. Actual
+controlled browser effect is separate from isolated and Reload qualification.
+
 ## 2026-12-09 — Keep cross-process boundary cases on one fixture clock
 
 The extra downloaded Bridge26 worker check rejected its last disconnected-menu

@@ -11,7 +11,7 @@ const context = vm.createContext({ setTimeout, clearTimeout });
 vm.runInContext(source, context);
 const contract = context.ChromeTabZoom;
 let serial = 1;
-const uuid = () => `00000000-0000-4000-8000-${String(serial++).padStart(12, '0')}`;
+const uuid = () => `abcdefab-0000-4000-8000-${String(serial++).padStart(12, '0')}`;
 const connection = uuid();
 
 function fixture() {
@@ -71,6 +71,14 @@ await test('binding and request ID are one-use, including case-varied duplicate 
   const r = f.request(); await f.controller.handle(r, connection);
   assert.equal((await f.controller.handle({ ...r, requestId: r.requestId.toUpperCase() }, connection)).reason, 'duplicate-request');
   assert.equal(f.state.writes.length, 1);
+});
+await test('Swift UUID roundtrip preserves one-use binding and successor ownership', async () => {
+  const f = fixture(); const b = await f.inspect();
+  const result = await f.set({ ...b, providerBinding: b.providerBinding.toUpperCase() });
+  assert.equal(result.confirmed, true, 'Swift UUID.uuidString uppercases the original provider token');
+  assert.equal((await f.set(b)).reason, 'binding-unavailable', 'case variation cannot reuse a consumed token');
+  assert.equal((await f.set({ ...result, providerBinding: result.providerBinding.toUpperCase() }, { factor: 2 })).confirmed, true);
+  assert.deepEqual(f.state.writes, [[7, 1.5], [7, 2]]);
 });
 for (const mode of ['manual', 'disabled']) await test(`refuse ${mode} without zoomSettings mutation`, async () => {
   const f = fixture(); f.state.settings.mode = mode; assert.equal((await f.inspect()).reason, 'unsupported-zoom-mode'); assert.equal(f.state.writes.length, 0);
