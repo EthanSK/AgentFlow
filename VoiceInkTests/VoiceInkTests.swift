@@ -8867,3 +8867,225 @@ struct VoiceInkTests {
     }
 
 }
+
+@MainActor
+struct ShortcutTapRecoveryTests {
+    enum TapLoss: CaseIterable {
+        case invalidPort, timeout, userInput
+
+        func recover(_ monitor: ShortcutMonitor) throws {
+            switch self {
+            case .invalidPort:
+                // The monitor started in offline mode, so its port is genuinely nil.
+                monitor.ensureEventTapHealthy(reason: "offline fixture")
+            case .timeout, .userInput:
+                let event = try #require(CGEvent(source: nil))
+                let type: CGEventType = self == .timeout ? .tapDisabledByTimeout : .tapDisabledByUserInput
+                #expect(!monitor.handleCGEvent(type: type, event: event))
+            }
+        }
+    }
+
+    private let flags: NSEvent.ModifierFlags = [.control, .option, .shift]
+
+    private func route(_ monitor: ShortcutMonitor, _ type: CGEventType, key: Int,
+                       flags: NSEvent.ModifierFlags = [], repeatKey: Bool = false) throws -> Bool {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: type != .keyUp))
+        event.flags = CGEventFlags(rawValue: UInt64(flags.rawValue))
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatKey ? 1 : 0)
+        return monitor.handleCGEvent(type: type, event: event)
+    }
+
+    private func drainCallbacks() async {
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+    }
+
+    @Test(arguments: [false, true])
+    func replacingMonitorDiscardsRetiredQueuedEdges(oldDownDelivered: Bool) async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var retired: [Bool] = []
+        var current: [Bool] = []
+        let bindings: [ShortcutAction: Shortcut] = [
+            .primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: flags)
+        ]
+        #expect(monitor.start(shortcuts: bindings,
+                              onKeyDown: { _, _ in retired.append(true) },
+                              onKeyUp: { _, _ in retired.append(false) }, installSystemEventTap: false))
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_F, flags: flags))
+        if oldDownDelivered {
+            await drainCallbacks()
+            #expect(try route(monitor, .keyUp, key: kVK_ANSI_F))
+        }
+        monitor.stop()
+        #expect(monitor.start(shortcuts: bindings,
+                              onKeyDown: { _, _ in current.append(true) },
+                              onKeyUp: { _, _ in current.append(false) }, installSystemEventTap: false))
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_F, flags: flags))
+        await drainCallbacks()
+        #expect(retired == (oldDownDelivered ? [true] : []))
+        #expect(current == [true])
+        #expect(try route(monitor, .keyUp, key: kVK_ANSI_F))
+        await drainCallbacks()
+        #expect(current == [true, false])
+    }
+
+    @Test func repeatingUtilityLetterCancelsDeferredSecondaryWithoutRunningEitherAction() async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        let secondaryFlags: NSEvent.ModifierFlags = [.command, .option, .shift]
+        var actions: [ShortcutAction] = []
+        #expect(monitor.start(
+            shortcuts: [.secondaryRecording: .modifierOnly(keyCode: nil, modifierFlags: secondaryFlags),
+                        .openHistoryWindow: .key(keyCode: UInt16(kVK_ANSI_H), modifierFlags: secondaryFlags)],
+            deferredModifierToggleActions: [.secondaryRecording],
+            onKeyDown: { action, _ in actions.append(action) }, onKeyUp: { action, _ in actions.append(action) },
+            installSystemEventTap: false
+        ))
+        for (key, raw) in [(kVK_Command, UInt(0x100008)), (kVK_Option, UInt(0x180028))] {
+            _ = try route(monitor, .flagsChanged, key: key, flags: .init(rawValue: raw))
+        }
+        let fullChord = NSEvent.ModifierFlags(rawValue: 0x1a002a)
+        #expect(try route(monitor, .flagsChanged, key: kVK_Shift, flags: fullChord))
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_H, flags: fullChord, repeatKey: true))
+        for (key, raw) in [(kVK_Shift, UInt(0x180028)), (kVK_Option, UInt(0x100008)), (kVK_Command, UInt(0))] {
+            _ = try route(monitor, .flagsChanged, key: key, flags: .init(rawValue: raw))
+        }
+        #expect(!(try route(monitor, .keyUp, key: kVK_ANSI_H)))
+        await drainCallbacks()
+        #expect(actions.isEmpty)
+    }
+
+    @Test(arguments: TapLoss.allCases, [false, true])
+    func recoveryPreservesQueuedRecordingPressAndBalancesOnce(loss: TapLoss, realUpAlreadyQueued: Bool) async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var edges: [Bool] = []
+        #expect(monitor.start(
+            shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: flags)],
+            onKeyDown: { _, _ in edges.append(true) }, onKeyUp: { _, _ in edges.append(false) },
+            installSystemEventTap: false
+        ))
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_F, flags: flags))
+        if realUpAlreadyQueued {
+            #expect(try route(monitor, .keyUp, key: kVK_ANSI_F))
+        }
+        try loss.recover(monitor)
+        try loss.recover(monitor)
+        await drainCallbacks()
+        #expect(edges == [true, false])
+    }
+
+    @Test(arguments: TapLoss.allCases)
+    func heldRecordingChordRecoversOnce(loss: TapLoss) async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var edges: [Bool] = []
+        #expect(monitor.start(
+            shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: flags)],
+            onKeyDown: { _, _ in edges.append(true) }, onKeyUp: { _, _ in edges.append(false) },
+            installSystemEventTap: false
+        ))
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_F, flags: flags))
+        await drainCallbacks()
+        #expect(edges == [true])
+        try loss.recover(monitor)
+        try loss.recover(monitor)
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_F, flags: flags, repeatKey: true))
+        #expect(!(try route(monitor, .keyDown, key: kVK_ANSI_J, flags: flags)))
+        #expect(!(try route(monitor, .keyUp, key: kVK_ANSI_F)))
+        await drainCallbacks()
+        #expect(edges == [true, false])
+
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_F, flags: flags))
+        #expect(try route(monitor, .keyUp, key: kVK_ANSI_F))
+        await drainCallbacks()
+        #expect(edges == [true, false, true, false])
+    }
+
+    @Test(arguments: TapLoss.allCases)
+    func lostUtilityReleaseNeverRunsUtility(loss: TapLoss) async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var releases: [ShortcutAction] = []
+        #expect(monitor.start(
+            shortcuts: [.openHistoryWindow: .key(keyCode: UInt16(kVK_ANSI_H), modifierFlags: flags)],
+            onKeyDown: { _, _ in }, onKeyUp: { action, _ in releases.append(action) },
+            installSystemEventTap: false
+        ))
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_H, flags: flags))
+        try loss.recover(monitor)
+        #expect(!(try route(monitor, .keyUp, key: kVK_ANSI_H)))
+        await drainCallbacks()
+        #expect(releases.isEmpty)
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_H, flags: flags))
+        #expect(try route(monitor, .keyUp, key: kVK_ANSI_H))
+        await drainCallbacks()
+        #expect(releases == [.openHistoryWindow])
+    }
+
+    @Test(arguments: TapLoss.allCases, [false, true])
+    func physicalNextConsultsCurrentOwnerAfterLostRelease(loss: TapLoss, oldReleaseArrives: Bool) throws {
+        let mousePID: pid_t = 4201
+        let monitor = ShortcutMonitor(sourceApplicationBundleID: { $0 == mousePID ? "com.ethan.agentic-mouse" : nil })
+        defer { monitor.stop() }
+        var requests = 0
+        #expect(monitor.start(
+            shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: flags)],
+            onKeyDown: { _, _ in }, onKeyUp: { _, _ in },
+            onNextTrackKeyDown: { requests += 1; return requests == 1 }, installSystemEventTap: false
+        ))
+        func mediaEvent(_ state: Int, sourcePID: pid_t = 0) throws -> Bool {
+            let native = try #require(NSEvent.otherEvent(
+                with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, subtype: Int16(NX_SUBTYPE_AUX_CONTROL_BUTTONS),
+                data1: (Int(NX_KEYTYPE_NEXT) << 16) | (state << 8), data2: -1
+            ))
+            let event = try #require(native.cgEvent)
+            event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(sourcePID))
+            let type = try #require(CGEventType(rawValue: UInt32(NSEvent.EventType.systemDefined.rawValue)))
+            return monitor.handleCGEvent(type: type, event: event)
+        }
+        #expect(try mediaEvent(Int(NX_KEYDOWN)))
+        try loss.recover(monitor)
+        try loss.recover(monitor)
+        #expect(!(try mediaEvent(Int(NX_KEYDOWN), sourcePID: mousePID)))
+        #expect(!(try mediaEvent(Int(NX_KEYUP), sourcePID: mousePID)))
+        if oldReleaseArrives {
+            #expect(try mediaEvent(Int(NX_KEYUP)))
+            #expect(!(try mediaEvent(Int(NX_KEYUP))))
+        }
+        #expect(!(try mediaEvent(Int(NX_KEYDOWN))))
+        #expect(!(try mediaEvent(Int(NX_KEYUP))))
+        #expect(requests == 2)
+    }
+
+    @Test(arguments: TapLoss.allCases)
+    func interruptedDeferredSecondaryDoesNotStartRecording(loss: TapLoss) async throws {
+        let monitor = ShortcutMonitor()
+        defer { monitor.stop() }
+        var edges: [ShortcutAction] = []
+        #expect(monitor.start(
+            shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: flags),
+                        .secondaryRecording: .modifierOnly(keyCode: nil, modifierFlags: [.command, .option, .shift])],
+            deferredModifierToggleActions: [.secondaryRecording],
+            onKeyDown: { action, _ in edges.append(action) }, onKeyUp: { action, _ in edges.append(action) },
+            installSystemEventTap: false
+        ))
+        let down = [(kVK_Command, UInt(0x100008)), (kVK_Option, UInt(0x180028)), (kVK_Shift, UInt(0x1a002a))]
+        let up = [(kVK_Shift, UInt(0x180028)), (kVK_Option, UInt(0x100008)), (kVK_Command, UInt(0))]
+        func send(_ sequence: [(Int, UInt)]) throws {
+            for (key, rawFlags) in sequence {
+                _ = try route(monitor, .flagsChanged, key: key, flags: .init(rawValue: rawFlags))
+            }
+        }
+        try send(down)
+        try loss.recover(monitor)
+        try send(up)
+        await drainCallbacks()
+        #expect(edges.isEmpty)
+        try send(down + up)
+        await drainCallbacks()
+        #expect(edges == [.primaryRecording, .primaryRecording])
+    }
+}

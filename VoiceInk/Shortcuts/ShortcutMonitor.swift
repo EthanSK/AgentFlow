@@ -82,6 +82,11 @@ final class ShortcutMonitor {
     private var standaloneShiftCandidate = false
     private var shiftWasDown = false
     private var isConsumingNextTrackPress = false
+    private var owesInterruptedNextTrackRelease = false
+    // A replaced binding cannot deliver its old queued actions. Tap recovery is
+    // the same binding owner, so it preserves recognized recording presses.
+    private(set) var callbackGeneration: UInt64 = 0
+    private var installsSystemEventTap = true
     private var eventTap: CFMachPort?
     private var eventTapRunLoopSource: CFRunLoopSource?
     private let sourceApplicationBundleID: (pid_t) -> String?
@@ -124,6 +129,7 @@ final class ShortcutMonitor {
             return true
         }
 
+        self.installsSystemEventTap = installSystemEventTap
         self.interruptibleActions = interruptibleActions
         self.deferredModifierToggleActions = deferredModifierToggleActions
         self.onKeyDown = onKeyDown
@@ -179,13 +185,7 @@ final class ShortcutMonitor {
     /// Tear down and rebuild the event tap + run-loop source. Used by ensureEventTapHealthy
     /// when the Mach port has been invalidated (cannot just re-enable a dead port).
     private func reinstallEventTap() {
-        // A lost tap may have missed the candidate's release. Never replay that
-        // stale keyboard intent when a later, unrelated modifier event arrives.
-        for action in Array(shortcuts.keys) {
-            shortcuts[action]?.deferredModifierCandidate = false
-            shortcuts[action]?.deferredModifierBlocked = false
-            shortcuts[action]?.deferredModifierReleasing = false
-        }
+        resetPressedShortcutsAfterTapInterruption()
         if let eventTapRunLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), eventTapRunLoopSource, .commonModes)
             self.eventTapRunLoopSource = nil
@@ -194,10 +194,11 @@ final class ShortcutMonitor {
             CFMachPortInvalidate(eventTap)
             self.eventTap = nil
         }
-        _ = installEventTap()
+        if installsSystemEventTap { _ = installEventTap() }
     }
 
     func stop() {
+        callbackGeneration &+= 1
         if let eventTapRunLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), eventTapRunLoopSource, .commonModes)
             self.eventTapRunLoopSource = nil
@@ -223,6 +224,7 @@ final class ShortcutMonitor {
         standaloneShiftCandidate = false
         shiftWasDown = false
         isConsumingNextTrackPress = false
+        owesInterruptedNextTrackRelease = false
     }
 
     private func installEventTap() -> Bool {
@@ -232,14 +234,6 @@ final class ShortcutMonitor {
             }
 
             let monitor = Unmanaged<ShortcutMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                monitor.resetPressedShortcutsAfterTapInterruption()
-                if let eventTap = monitor.eventTap {
-                    CGEvent.tapEnable(tap: eventTap, enable: true)
-                }
-                return Unmanaged.passUnretained(event)
-            }
 
             let shouldSuppress = monitor.handleCGEvent(type: type, event: event)
             return shouldSuppress ? nil : Unmanaged.passUnretained(event)
@@ -271,6 +265,11 @@ final class ShortcutMonitor {
     }
 
     func handleCGEvent(type: CGEventType, event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            resetPressedShortcutsAfterTapInterruption()
+            if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
+            return false
+        }
         if type.rawValue == UInt32(NX_SYSDEFINED) {
             return handleSystemDefinedEvent(event)
         }
@@ -323,7 +322,7 @@ final class ShortcutMonitor {
                 // callback (when Ethan may already have released the modifiers).
                 let clipboardOnly = modifierFlags.contains(.shift)
                 logger.info("Typing shortcut accepted owner=recording chord=bothCommandAndOption clipboardOnly=\(clipboardOnly, privacy: .public)")
-                DispatchQueue.main.async { onTypingStart(clipboardOnly) }
+                enqueueCallback { onTypingStart(clipboardOnly) }
             }
             // The completing press is ours; every release still reaches the
             // foreground app. Never leave a logically held Command modifier.
@@ -332,6 +331,7 @@ final class ShortcutMonitor {
         let primaryWasDown = shortcuts[.primaryRecording]?.isDown == true
         let shouldSuppress = handleEvent(
             kind: eventKind,
+            isAutorepeat: type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
             keyCode: keyCode,
             modifierFlags: modifierFlags,
             eventTime: receivedAt
@@ -372,6 +372,9 @@ final class ShortcutMonitor {
         let keyState = Int((data & 0x0000_FF00) >> 8)
         switch keyState {
         case Int(NX_KEYDOWN):
+            // A new physical cycle supersedes any missing release from before
+            // tap loss. The current owner decides whether this new press is ours.
+            owesInterruptedNextTrackRelease = false
             if isConsumingNextTrackPress {
                 logger.info("Next Track repeat consumed because its initial key-down was consumed")
                 return true
@@ -381,7 +384,8 @@ final class ShortcutMonitor {
             logger.info("Next Track key-down detected consumed=\(self.isConsumingNextTrackPress, privacy: .public)")
             return isConsumingNextTrackPress
         case Int(NX_KEYUP):
-            guard isConsumingNextTrackPress else { return false }
+            guard isConsumingNextTrackPress || owesInterruptedNextTrackRelease else { return false }
+            owesInterruptedNextTrackRelease = false
             isConsumingNextTrackPress = false
             logger.info("Next Track key-up consumed to complete the intercepted press")
             return true
@@ -394,34 +398,23 @@ final class ShortcutMonitor {
         typingToggleKeysDown = false
         standaloneShiftCandidate = false
         shiftWasDown = false
-        for action in Array(shortcuts.keys) {
-            shortcuts[action]?.deferredModifierCandidate = false
-            shortcuts[action]?.deferredModifierBlocked = false
-            shortcuts[action]?.deferredModifierReleasing = false
-        }
+        if isConsumingNextTrackPress { owesInterruptedNextTrackRelease = true }
+        isConsumingNextTrackPress = false
+        // Bindings still belong to this monitor. Preserve every already queued
+        // press/release in order. Only a recording down with no observed release
+        // needs balancing; a manufactured utility release would execute a command.
         let eventTime = ProcessInfo.processInfo.systemUptime
-        let pressedActions = shortcuts.compactMap { action, state in
-            state.isDown ? action : nil
-        }
-
-        guard !pressedActions.isEmpty else {
-            return
-        }
-
-        for action in pressedActions {
-            if var state = shortcuts[action] {
-                state.isDown = false
-                state.pressedAt = nil
-                state.isInterrupted = false
-                state.typingFocusRequested = false
-                shortcuts[action] = state
+        for (action, state) in shortcuts {
+            if state.isDown && (action == .primaryRecording || action == .secondaryRecording) {
+                dispatchKeyUp(for: action, eventTime: eventTime)
             }
-            dispatchKeyUp(for: action, eventTime: eventTime)
+            shortcuts[action] = ShortcutState(shortcut: state.shortcut)
         }
     }
 
     private func handleEvent(
         kind: EventKind,
+        isAutorepeat: Bool,
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
         eventTime: TimeInterval
@@ -459,6 +452,7 @@ final class ShortcutMonitor {
             let transition = transitionForKeyShortcut(
                 state.shortcut,
                 isDown: state.isDown,
+                isAutorepeat: isAutorepeat,
                 kind: kind,
                 keyCode: keyCode,
                 modifierFlags: modifierFlags
@@ -559,6 +553,7 @@ final class ShortcutMonitor {
     private func transitionForKeyShortcut(
         _ shortcut: Shortcut,
         isDown: Bool,
+        isAutorepeat: Bool,
         kind: EventKind,
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags
@@ -569,7 +564,9 @@ final class ShortcutMonitor {
                 return .none
             }
 
-            return isDown ? .suppress : .keyDown
+            // A letter held across tap loss cannot start a fresh action. Other
+            // reducers still see the key-down and can cancel a modifier-only tap.
+            return isDown || isAutorepeat ? .suppress : .keyDown
         case .keyUp:
             return isDown && keyCode == shortcut.keyCode ? .keyUp : .none
         case .flagsChanged:
@@ -657,7 +654,7 @@ final class ShortcutMonitor {
            let startedAt = state.pressedAt {
             state.typingFocusRequested = true
             shortcuts[action] = state
-            DispatchQueue.main.async { [onPrimaryTypingFocus] in
+            enqueueCallback { [onPrimaryTypingFocus] in
                 onPrimaryTypingFocus?(startedAt)
             }
         }
@@ -752,8 +749,16 @@ final class ShortcutMonitor {
         }
     }
 
+    private func enqueueCallback(_ body: @escaping () -> Void) {
+        let generation = callbackGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard self?.callbackGeneration == generation else { return }
+            body()
+        }
+    }
+
     private func dispatchKeyDown(for action: ShortcutAction, eventTime: TimeInterval, typingFocus: Bool = false) {
-        DispatchQueue.main.async { [onKeyDown, onPrimaryTypingFocus] in
+        enqueueCallback { [onKeyDown, onPrimaryTypingFocus] in
             onKeyDown?(action, eventTime)
             // Set the owned intent in the same main-queue block, before the
             // key-down handler's async start can reach hardware/provider setup.
@@ -762,13 +767,13 @@ final class ShortcutMonitor {
     }
 
     private func dispatchKeyUp(for action: ShortcutAction, eventTime: TimeInterval) {
-        DispatchQueue.main.async { [onKeyUp] in
+        enqueueCallback { [onKeyUp] in
             onKeyUp?(action, eventTime)
         }
     }
 
     private func dispatchShortcutInterrupted(for action: ShortcutAction, eventTime: TimeInterval) {
-        DispatchQueue.main.async { [onShortcutInterrupted] in
+        enqueueCallback { [onShortcutInterrupted] in
             onShortcutInterrupted?(action, eventTime)
         }
     }
@@ -777,7 +782,7 @@ final class ShortcutMonitor {
         for action: ShortcutAction,
         eventTime: TimeInterval
     ) {
-        DispatchQueue.main.async { [onModifierOnlySequenceProgress] in
+        enqueueCallback { [onModifierOnlySequenceProgress] in
             onModifierOnlySequenceProgress?(action, eventTime)
         }
     }

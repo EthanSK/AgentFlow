@@ -508,8 +508,9 @@ class RecordingShortcutManager: ObservableObject {
                     self.keyboardTypingStart = intent
                     return intent
                 }
+                let generation = MainActor.assumeIsolated { self?.shortcutMonitor.callbackGeneration }
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.shortcutMonitor.callbackGeneration == generation else { return }
                     guard let mode = self.recordingMode(for: action) else { return }
                     // Separate event-to-MainActor backlog from the later passive AX
                     // capture/HUD/audio work. This observes the existing event clock;
@@ -534,8 +535,9 @@ class RecordingShortcutManager: ObservableObject {
                 }
             },
             onKeyUp: { [weak self] action, eventTime in
+                let generation = MainActor.assumeIsolated { self?.shortcutMonitor.callbackGeneration }
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.shortcutMonitor.callbackGeneration == generation else { return }
                     if let mode = self.recordingMode(for: action) {
                         await self.shortcutModeHandler.handleKeyUp(
                             action: action,
@@ -548,8 +550,9 @@ class RecordingShortcutManager: ObservableObject {
                 }
             },
             onShortcutInterrupted: { [weak self] action, _ in
+                let generation = MainActor.assumeIsolated { self?.shortcutMonitor.callbackGeneration }
                 Task { @MainActor in
-                    guard let self, self.recordingMode(for: action) != nil else { return }
+                    guard let self, self.shortcutMonitor.callbackGeneration == generation, self.recordingMode(for: action) != nil else { return }
                     await self.shortcutModeHandler.handleInterruption(action: action)
                 }
             },
@@ -645,8 +648,9 @@ class RecordingShortcutManager: ObservableObject {
                 }
             },
             onTypingStart: { [weak self] clipboardOnly in
+                let generation = MainActor.assumeIsolated { self?.shortcutMonitor.callbackGeneration }
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.shortcutMonitor.callbackGeneration == generation else { return }
                     await self.shortcutModeHandler.handleTypingToggle(clipboardOnly: clipboardOnly) { [weak self] requestID in
                         self?.engine.requestTypingFocus(forStart: requestID)
                     }
