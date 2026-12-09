@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Agent Flow Bridge",
-  "version": "0.2.26",
+  "version": "0.2.27",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -32,6 +32,7 @@
       "js": [
         "video-music-context.js",
         "seek-history.js",
+        "explicit-rewind.js",
         "content-script.js"
       ],
       "run_at": "document_idle"

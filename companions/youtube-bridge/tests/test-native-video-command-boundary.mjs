@@ -92,7 +92,10 @@ ${handler}
     request(5, 'adjustVolume', { volumeDeltaPercent: -5 }),
     request(6, 'adjustVolume', { volumeDeltaPercent: 5 }),
     ...['replyHoldAcquire', 'replyHoldRenew', 'replyHoldRelease'].map((action, i) =>
-      request(7 + i, action, { replyLeaseId: uuid(100) }))];
+      request(7 + i, action, { replyLeaseId: uuid(100) })),
+    request(201, 'rewindStatus'), request(202, 'seekStatus'),
+    request(203, 'rewindFive'), request(204, 'rewindTen'),
+    request(205, 'rewind', { seekSeconds: -37 })];
   const invalid = [
     { ...request(20, 'pause'), overrides: { videoAction: 'unknown-action' } },
     { ...request(21, 'pause'), overrides: { videoAction: 'status' } },
@@ -107,8 +110,9 @@ ${handler}
   ];
   const argumentsFor = action => action === 'setVolume' ? { volumePercent: 50 }
     : action === 'adjustVolume' ? { volumeDeltaPercent: 5 }
+    : action === 'rewind' ? { seekSeconds: -37 }
     : action.startsWith('replyHold') ? { replyLeaseId: uuid(100) } : {};
-  let sequence = 30;
+  let sequence = 300;
   const clocks = [...new Set(cases.map(c => c.request.action))].flatMap(action =>
     [null, Date.now() - 3000, Date.now() + 3000].map(issuedAt => ({
       ...request(sequence++, action, argumentsFor(action)), overrides: { issuedAt },
@@ -118,6 +122,10 @@ ${handler}
     { ...request(sequence++, 'adjustVolume', { volumeDeltaPercent: 5 }), overrides: { volumeDeltaPercent: true } },
     { ...request(sequence++, 'replyHoldRelease', { replyLeaseId: uuid(100) }), overrides: { replyLeaseId: 10 } },
     { ...request(sequence++, 'pause'), overrides: { issuedAt: 'now' } },
+    ...[null, true, 'seconds', -0.5, 0, 1, -3601].map(seekSeconds =>
+      ({ ...request(sequence++, 'rewind', { seekSeconds: -37 }), overrides: { seekSeconds } })),
+    ...['rewindStatus', 'seekStatus', 'rewindFive', 'rewindTen'].map(action =>
+      ({ ...request(sequence++, action), overrides: { seekSeconds: -5 } })),
   ];
   const malformedMenu = [
     request(sequence++, 'unknown-action'),
@@ -125,6 +133,9 @@ ${handler}
     request(sequence++, 'adjustVolume', { volumeDeltaPercent: true }),
     request(sequence++, 'replyHoldAcquire'),
     request(sequence++, 'pause', { issuedAt: Date.now() - 3000 }),
+    ...[true, -0.5, 0, 1, -3601].map(seekSeconds => request(sequence++, 'rewind', { seekSeconds })),
+    request(sequence++, 'rewind'),
+    request(sequence++, 'rewindFive', { seekSeconds: -5 }),
     { ...request(sequence++, 'pause'), connected: false },
   ];
   const result = spawnSync(binary, [path.join(work, 'host.log')], {
@@ -155,8 +166,9 @@ ${handler}
   assert.deepEqual(rejected.slice(8, 8 + clocks.length).map(r => r.reason),
     clocks.map(c => c.overrides.issuedAt === null ? 'invalid-request' : 'stale-request'));
   assert.ok(rejected.slice(8 + clocks.length, 8 + clocks.length + badTypes.length).every(r => r.reason === 'invalid-request'));
-  assert.deepEqual(rejected.slice(-6).map(r => r.reason),
-    ['unsupported-action', 'invalid-request', 'invalid-request', 'invalid-request', 'stale-request', 'chrome-bridge-disconnected']);
+  assert.deepEqual(rejected.slice(-malformedMenu.length).map(r => r.reason),
+    ['unsupported-action', 'invalid-request', 'invalid-request', 'invalid-request', 'stale-request',
+      ...Array(7).fill('invalid-request'), 'chrome-bridge-disconnected']);
   assert.equal(rejected.at(-1).state, 'unavailable');
 
   // Reuse the existing inert video/volume worker fixture before its scenario
@@ -173,6 +185,7 @@ ${handler}
   const volumeSend = f.chrome.tabs.sendMessage;
   let playing = true;
   const playback = [];
+  const seeks = [];
   f.chrome.tabs.sendMessage = (id, message, options, callback) => {
     if (typeof options === 'function') { callback = options; options = undefined; }
     if (message.type === 'state-request') { callback?.({ playing, musicPolicyVersion: 1 }); return; }
@@ -181,6 +194,10 @@ ${handler}
       const changed = isPause ? playing : !playing;
       playing = !isPause; playback.push(message.type);
       callback?.({ paused: isPause && changed, resumed: !isPause && changed, reason: 'fixture' }); return;
+    }
+    if (message.type === 'seek-youtube') {
+      seeks.push(message);
+      callback?.({ sought: true, movedSeconds: Math.abs(message.seekSeconds), reason: 'fixture' }); return;
     }
     return volumeSend(id, message, options, callback);
   };
@@ -195,6 +212,21 @@ ${handler}
   assert.equal(released.leaseReleased, true);
   assert.equal(f.run('replyVideoHolds.size'), 0);
   assert.ok(playback.includes('pause-youtube') && playback.includes('resume-youtube'));
+  assert.deepEqual(seeks.map(m => m.seekSeconds), [-5, -10, -37]);
+  assert.ok(seeks.every(m => m.spokenRewind === true && m.expiresAt > Date.now()), 'same original deadline reaches exact page handler');
+  for (const [action, reason] of [['rewindStatus', 'rewind-supported'], ['seekStatus', 'custom-seek-supported']]) {
+    const reply = replies.find(r => r.videoAction === action);
+    assert.equal(reply.reason, reason); assert.equal(reply.changed, false);
+  }
+  for (const [action, seconds] of [['rewindFive', -5], ['rewindTen', -10], ['rewind', -37]]) {
+    const reply = replies.find(r => r.videoAction === action);
+    assert.equal(reply.changed, true); assert.equal(reply.seekSeconds, seconds);
+  }
+  const completedSeeks = seeks.length;
+  for (const message of messages.filter(m => ['rewindFive', 'rewindTen', 'rewind'].includes(m.videoAction))) {
+    f.native(message); await f.run('dictationOpChain');
+  }
+  assert.equal(seeks.length, completedSeeks, 'duplicate relative requests are never replayed');
   console.log(`Actual menu→native-handler/framing→worker: ${cases.length} supported actions, ${invalid.length + clocks.length + badTypes.length + malformedMenu.length} invalid/unavailable envelopes passed`);
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });
