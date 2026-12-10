@@ -106,7 +106,7 @@ struct ModeConfigEditorView: View {
 
         if let selectedModelName = draft.selectedTranscriptionModelName,
            let model = snapshot.transcriptionModel(named: selectedModelName),
-           model.provider != .gemini {
+           TranscriptionLanguageSupport.supportsHints(for: model) {
             draft.useCompatibleLanguage(for: model)
         }
     }

@@ -15,7 +15,11 @@ struct GeminiTranscribeTests {
         for model in speech {
             #expect(model.supportedLanguages["en-GB"] == "English (UK)")
             #expect(model.supportedLanguages["auto"] != nil)
+            #expect(TranscriptionLanguageSupport.supportsHints(for: model))
+            #expect(TranscriptionLanguageSupport.validLanguageOrFallback("en", for: model) == "en-GB")
         }
+        let legacy = try #require(models.first { $0.name == "gemini-2.5-flash" })
+        #expect(!TranscriptionLanguageSupport.supportsHints(for: legacy))
         #expect(GeminiTranscribeConfiguration.style(for: "gemini-2.5-flash") == nil)
         #expect(GeminiTranscribeConfiguration.style(for: "gemini-transcribe-live-1-imaginary") == nil)
     }

@@ -36,10 +36,10 @@ struct LanguageSelectionView: View {
     }
 
     private func languageSelectionDisabled() -> Bool {
-        guard let provider = transcriptionModelManager.currentTranscriptionModel?.provider else {
+        guard let model = transcriptionModelManager.currentTranscriptionModel else {
             return false
         }
-        return provider == .gemini
+        return !TranscriptionLanguageSupport.supportsHints(for: model)
     }
 
     private func isNativeAppleModelSelected() -> Bool {

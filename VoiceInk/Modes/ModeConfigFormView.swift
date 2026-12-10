@@ -179,7 +179,7 @@ struct ModeConfigFormView: View {
                     if let modelName = newModelName,
                        let model = warmupSnapshot.transcriptionModel(named: modelName) {
                         draft.isRealtimeTranscriptionEnabled = TranscriptionRealtimeSupport.isAvailable(for: model)
-                        if model.provider == .gemini {
+                        if !TranscriptionLanguageSupport.supportsHints(for: model) {
                             draft.selectedLanguage = "auto"
                         } else {
                             draft.useCompatibleLanguage(for: model)
@@ -640,7 +640,7 @@ struct ModeConfigFormView: View {
         guard let selectedModelName = effectiveModelName,
               let model = warmupSnapshot.transcriptionModel(named: selectedModelName)
         else { return false }
-        return model.provider == .gemini
+        return !TranscriptionLanguageSupport.supportsHints(for: model)
     }
 
     private func availableLanguages(for model: any TranscriptionModel) -> [String: String] {
