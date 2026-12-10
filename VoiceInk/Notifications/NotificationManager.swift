@@ -327,7 +327,7 @@ final class NotificationCountdown: ObservableObject {
                 MainActor.assumeIsolated { self?.tick() }
             }
             self.timer = timer
-            RunLoop.main.add(timer, forMode: .common)
+            RunLoop.main.add(timer, forMode: .default)
         }
         tick()
     }
