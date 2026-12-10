@@ -1,5 +1,35 @@
 # Learnings
 
+## 2026-12-09 — Normalize UUID token spelling across Chrome and Swift
+
+The first controlled H Chat Zoom inspect succeeded, then its immediate set was
+refused before writing as binding-unavailable. Chrome creates lowercase UUIDs;
+Swift UUID.uuidString returns uppercase. The worker's literal Map key therefore
+lost the same token during that roundtrip. Digits-only fixture UUIDs concealed it.
+
+Normalize only the UUID binding key on insert, lookup and consumption. Keep the
+opaque token, original native proof, exact target/generation and2500ms expiry;
+never create a replacement observation or replay a write. Alphabetic UUIDs now
+cover the actual Swift spelling, successor use and case-varied replay refusal.
+The old source failed that exact case; the correction passed26 Zoom checks,
+the real worker port fixture and the complete companion Mini packet. Actual
+controlled browser effect is separate from isolated and Reload qualification.
+
+## 2026-12-09 — Keep cross-process boundary cases on one fixture clock
+
+The extra downloaded Bridge26 worker check rejected its last disconnected-menu
+case as stale, although the same source passed on Mini and the hosted runner.
+That fixture issued all91 native cases against real elapsed time, so unrelated
+execution time could consume the production2500ms request budget. The exact
+original scheduling delay was not retained.
+
+Use one controlled clock at the copied native clock boundary and the isolated
+worker VM. Preserve the production freshness implementation, expired/future
+cases, exact original deadline and duplicate rejection. The corrected fixture
+passed all14 actions and77 invalid/unavailable envelopes against the actual
+downloaded worker, plus an expired direct-worker rewind with no seek. This is a
+test-only correction; installed and public26 runtime bytes are unchanged.
+
 ---
 **Date:** 2026-12-09T03:51:39Z
 **Trigger:** Already-authorized H Chat tab Zoom integration exposed the native rewind probe mismatch.
@@ -8753,3 +8783,10 @@ Hosted604 attempt48216130954 passed the7 recorder functions but failed the no-pa
 The offscreen test host now explicitly lays out and displays its published pulse before the existing capture allowance, reusing the same native layout operation already used for snapshots. The600ms still duration,100/120ms samples and all pixel thresholds remain unchanged; production rendering is untouched. Three canonical focused runs passed all19 context functions and their parameters. Retain only the six real-clock lap PNGs through the existing failure artifact owner, emit sample times after measurement, and preserve any available failed-action result JSON with a60s extraction bound. Full exact-source and hosted qualification are still required.
 
 The M1 local604 update also exposed a staging-context limit: its GUI Python installer could not read an NSIRD directory created from SSH, despite matching user and private permissions. Moving this task's own archive to the existing same-volume private user-temp fallback allowed the normal guarded swap. Both Macs run the exact same signed604 executable; the M1 preserved169 existing preference values and its foreground. Do not disable permissions or infer that a readable SSH path is readable by the GUI installer.
+
+
+## 2026-12-09 — H Chat recording Start reuses the existing reserved owner
+
+- Extend the existing NewChatRecording coordinator/service with a recording-only request instead of wrapping the ordinary Toggle Recorder command. The reserved overload remains start-only across asynchronous reset and concurrent Primary input. Adopt an existing voice start; never stop it or select a new chat for a recording-only request.
+- Carry the caller’s original remaining deadline in the recording-only wire. A fresh IPC receipt time must not grant a new five-second action budget after recognition or verification. Legacy Double Top requests retain their existing schema and behavior; a read-only status request neither launches nor reserves.
+- Publish actual recording/starting flags separately from a ready orchestration receipt. Capability/status proof and a signed build are not physical recording acceptance. Retain native and caller no-action qualification separately. The same pure reply codec keeps legacy Double Top fields exact and makes recording/starting mutually exclusive. Canonical Xcode26 selected functions passed on Mini (22 coordinator/codec cases plus4 Primary/streaming guards); live recording remains untested.

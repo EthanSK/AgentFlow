@@ -119,7 +119,7 @@
       // token, preserving the original proof/document/expiry; never rebaseline user input. — GPT-6.1 Sol
       const continuation = (observation) => {
         const providerBinding = uuid();
-        bindings.set(providerBinding, { ...observation, deadline: originDeadline, proof, connectionID });
+        bindings.set(providerBinding.toLowerCase(), { ...observation, deadline: originDeadline, proof, connectionID });
         return { providerBinding, providerInstanceID: instanceID, bindingExpiresAt: originDeadline };
       };
       try {
@@ -136,8 +136,11 @@
         if (hasSetInFlight || hasWriteUnsettled) throw new ZoomFailure('zoom-write-in-progress');
         hasSetInFlight = true;
         ownsSet = true;
-        const binding = bindings.get(request.providerBinding);
-        bindings.delete(request.providerBinding); // One use, even when admission later refuses. — GPT-6.1 Sol
+        // Swift UUID.uuidString uppercases Chrome's lowercase UUID token. UUID
+        // spelling must not change its identity or permit a second use. — GPT-6.1 Sol
+        const bindingKey = request.providerBinding.toLowerCase();
+        const binding = bindings.get(bindingKey);
+        bindings.delete(bindingKey); // One use, even when admission later refuses. — GPT-6.1 Sol
         if (!binding || binding.connectionID !== connectionID || binding.proof !== proof ||
             !sameFactor(binding.factor, request.expectedFactor)) throw new ZoomFailure('binding-unavailable');
         deadline = Math.min(deadline, binding.deadline);

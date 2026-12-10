@@ -24,24 +24,42 @@ enum NewChatRecordingCapture: Equatable {
 struct NewChatRecordingRequest: Equatable {
     let id: UUID
     let sentAt: TimeInterval
+    // H Chat's recording command reuses this start reservation without creating a chat or
+    // changing the selected harness. Status is read-only; neither form is a toggle. — Codex
+    enum Action: String { case start, startRecording, recordingStatus }
+    var action: Action = .start
+    var expiresAt: TimeInterval? = nil
 
     static let maximumAge: TimeInterval = 5
 
     static func decode(object: Any?, userInfo: [AnyHashable: Any]?) -> Self? {
         guard let value = object as? String, value.utf8.count == 36,
               let id = UUID(uuidString: value), let fields = userInfo,
-              Set(fields.keys) == Set(["version", "action", "sentAt"].map(AnyHashable.init)),
               let version = fields["version"] as? NSNumber,
               CFGetTypeID(version) != CFBooleanGetTypeID(), version == 1,
-              fields["action"] as? String == "start",
+              let rawAction = fields["action"] as? String, let action = Action(rawValue: rawAction),
               let timestamp = fields["sentAt"] as? NSNumber,
               CFGetTypeID(timestamp) != CFBooleanGetTypeID(),
               timestamp.doubleValue.isFinite else { return nil }
-        return Self(id: id, sentAt: timestamp.doubleValue)
+        let keys = action == .startRecording ? ["version", "action", "sentAt", "expiresAt"] : ["version", "action", "sentAt"]
+        guard Set(fields.keys) == Set(keys.map(AnyHashable.init)) else { return nil }
+        var expiresAt: TimeInterval?
+        if action == .startRecording {
+            guard let n = fields["expiresAt"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                  n.doubleValue.isFinite, n.doubleValue > timestamp.doubleValue,
+                  n.doubleValue - timestamp.doubleValue <= Self.maximumAge else { return nil }
+            expiresAt = n.doubleValue
+        }
+        return Self(id: id, sentAt: timestamp.doubleValue, action: action, expiresAt: expiresAt)
     }
 
     func isFresh(at now: TimeInterval) -> Bool {
-        now.isFinite && sentAt.isFinite && now - sentAt >= -1 && now - sentAt <= Self.maximumAge
+        guard now.isFinite, sentAt.isFinite, now - sentAt >= -1, now - sentAt <= Self.maximumAge else { return false }
+        if action == .startRecording {
+            guard let expiresAt, expiresAt.isFinite, expiresAt > sentAt,
+                  expiresAt - sentAt <= Self.maximumAge, now < expiresAt else { return false }
+        }
+        return true
     }
 }
 
@@ -55,6 +73,22 @@ struct NewChatRecordingStatus: Equatable {
     let target: NewChatRecordingHarness?
     let phase: Phase
     let reason: Reason
+    var action: NewChatRecordingRequest.Action = .start
+
+    // Preserve the old Double Top response exactly. Only the explicitly typed recording-only
+    // wire advertises state/capability fields; an orchestration receipt isn't audio proof. — Codex
+    func replyFields(providerPID: Int32, recording: Bool, starting: Bool) -> [String: Any] {
+        var fields: [String: Any] = ["version": 1, "phase": phase.rawValue, "reason": reason.rawValue]
+        if let target { fields["target"] = target.rawValue }
+        if action != .start {
+            fields["action"] = action.rawValue
+            fields["recordingStartOnlyProtocol"] = 1
+            fields["providerPid"] = Int(providerPID)
+            fields["recording"] = recording
+            fields["starting"] = !recording && starting
+        }
+        return fields
+    }
 }
 
 /// "Double Top" is start-only orchestration, not another recording toggle or
@@ -75,7 +109,8 @@ final class NewChatRecordingCoordinator {
     }
     private struct Operation {
         let id: UUID
-        let target: NewChatRecordingHarness
+        let target: NewChatRecordingHarness?
+        let expiresAt: TimeInterval?
         var capture: NewChatRecordingCapture
         var startingCapture = false
     }
@@ -125,19 +160,24 @@ final class NewChatRecordingCoordinator {
         let time = now()
         entries = entries.filter { time - $0.value.acceptedAt <= Self.retention }
         if let existing = entries[request.id] { publish(existing.status); return }
-        guard request.isFresh(at: time) else { reject(request.id, .stale); return }
-        guard entries.count < Self.maximumEntries else { reject(request.id, .overloaded); return }
-        guard inputAllowed() else { rememberFailure(request.id, .locked, at: time); return }
-        guard operation == nil else { rememberFailure(request.id, .busy, at: time); return }
-        guard let target = selectedHarness() else {
-            rememberFailure(request.id, .invalidHarness, at: time); return
+        guard request.isFresh(at: time) else { reject(request.id, .stale, action: request.action); return }
+        if request.action == .recordingStatus {
+            publish(.init(id: request.id, target: nil, phase: .ready, reason: .none, action: request.action))
+            return // Capability/state read: no reservation, launcher, microphone or dedup eviction.
+        }
+        guard entries.count < Self.maximumEntries else { reject(request.id, .overloaded, action: request.action); return }
+        guard inputAllowed() else { rememberFailure(request.id, .locked, at: time, action: request.action); return }
+        guard operation == nil else { rememberFailure(request.id, .busy, at: time, action: request.action); return }
+        let target = request.action == .startRecording ? nil : selectedHarness()
+        guard request.action == .startRecording || target != nil else {
+            rememberFailure(request.id, .invalidHarness, at: time, action: request.action); return
         }
         let state = capture()
-        guard state != .unavailable else { rememberFailure(request.id, .busy, at: time); return }
+        guard state != .unavailable else { rememberFailure(request.id, .busy, at: time, action: request.action); return }
 
-        let status = NewChatRecordingStatus(id: request.id, target: target, phase: .creating, reason: .none)
+        let status = NewChatRecordingStatus(id: request.id, target: target, phase: .creating, reason: .none, action: request.action)
         entries[request.id] = Entry(status: status, acceptedAt: time)
-        operation = Operation(id: request.id, target: target, capture: state)
+        operation = Operation(id: request.id, target: target, expiresAt: request.expiresAt, capture: state)
         // Record ownership before either callback: injectable/native launchers may
         // complete synchronously. A second request cannot create a second chat.
         publish(status)
@@ -146,8 +186,12 @@ final class NewChatRecordingCoordinator {
             catch { return }
             self?.fail(request.id, reason: .timedOut)
         }
-        launch(request.id, target) { [weak self] success in
-            self?.launcherCompleted(request.id, success: success)
+        if let target {
+            launch(request.id, target) { [weak self] success in
+                self?.launcherCompleted(request.id, success: success)
+            }
+        } else {
+            launcherCompleted(request.id, success: true) // Recording only: no chat/focus action.
         }
     }
 
@@ -167,6 +211,7 @@ final class NewChatRecordingCoordinator {
         guard let current = operation, current.id == id else { return }
         guard !current.startingCapture else { return }
         guard success else { fail(id, reason: .launcherFailed); return }
+        guard current.expiresAt.map({ now() <= $0 }) ?? true else { fail(id, reason: .stale); return }
         guard inputAllowed(), capture() == current.capture else {
             fail(id, reason: .captureChanged); return
         }
@@ -181,6 +226,7 @@ final class NewChatRecordingCoordinator {
                 let started = await self.start({ [weak self] in
                     guard let self, let current = self.operation else { return false }
                     return current.id == id && self.inputAllowed() && self.capture() == current.capture
+                        && (current.expiresAt.map { self.now() <= $0 } ?? true)
                 }, { [weak self] startID in
                     guard self?.operation?.id == id else { return }
                     self?.operation?.capture = .voice(startID)
@@ -197,7 +243,7 @@ final class NewChatRecordingCoordinator {
 
     private func finish(_ id: UUID) {
         guard let current = operation, current.id == id else { return }
-        let status = NewChatRecordingStatus(id: id, target: current.target, phase: .ready, reason: .none)
+        let status = NewChatRecordingStatus(id: id, target: current.target, phase: .ready, reason: .none, action: entries[id]?.status.action ?? .start)
         entries[id]?.status = status
         operation = nil
         timeoutTask?.cancel(); timeoutTask = nil
@@ -207,22 +253,22 @@ final class NewChatRecordingCoordinator {
 
     private func fail(_ id: UUID, reason: NewChatRecordingStatus.Reason) {
         guard let current = operation, current.id == id else { return }
-        let status = NewChatRecordingStatus(id: id, target: current.target, phase: .failed, reason: reason)
+        let status = NewChatRecordingStatus(id: id, target: current.target, phase: .failed, reason: reason, action: entries[id]?.status.action ?? .start)
         entries[id]?.status = status
         operation = nil // A late ACK can never restart capture or re-focus a chat.
         timeoutTask?.cancel(); timeoutTask = nil
         startTask?.cancel(); startTask = nil
-        cancelLaunch(id)
+        if current.target != nil { cancelLaunch(id) }
         publish(status)
     }
 
-    private func rememberFailure(_ id: UUID, _ reason: NewChatRecordingStatus.Reason, at time: TimeInterval) {
-        let status = NewChatRecordingStatus(id: id, target: nil, phase: .failed, reason: reason)
+    private func rememberFailure(_ id: UUID, _ reason: NewChatRecordingStatus.Reason, at time: TimeInterval, action: NewChatRecordingRequest.Action = .start) {
+        let status = NewChatRecordingStatus(id: id, target: nil, phase: .failed, reason: reason, action: action)
         entries[id] = Entry(status: status, acceptedAt: time)
         publish(status)
     }
 
-    private func reject(_ id: UUID, _ reason: NewChatRecordingStatus.Reason) {
-        publish(NewChatRecordingStatus(id: id, target: nil, phase: .failed, reason: reason))
+    private func reject(_ id: UUID, _ reason: NewChatRecordingStatus.Reason, action: NewChatRecordingRequest.Action = .start) {
+        publish(NewChatRecordingStatus(id: id, target: nil, phase: .failed, reason: reason, action: action))
     }
 }
