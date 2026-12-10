@@ -1,0 +1,58 @@
+{
+  "observation": {
+    "provider": "Google Gemini",
+    "date": "2026-12-10",
+    "source": "Authorized synthetic speech probe; REST v1beta and raw Live WebSocket; no SDK",
+    "redactions": "Volatile creation/update times omitted. Synthetic public text retained. No key or user audio."
+  },
+  "fileResponse": {
+    "status": "completed",
+    "usage": {
+      "total_tokens": 108,
+      "total_input_tokens": 97,
+      "input_tokens_by_modality": [
+        {
+          "modality": "audio",
+          "tokens": 96
+        },
+        {
+          "modality": "text",
+          "tokens": 1
+        }
+      ],
+      "total_cached_tokens": 0,
+      "total_output_tokens": 11,
+      "total_tool_use_tokens": 0,
+      "total_thought_tokens": 0,
+      "initial_input_tokens": 97
+    },
+    "service_tier": "standard",
+    "steps": [
+      {
+        "content": [
+          {
+            "text": "The meeting is at 3:30 tomorrow.",
+            "type": "text"
+          }
+        ],
+        "type": "model_output"
+      }
+    ],
+    "object": "interaction",
+    "model": "gemini-transcribe-1"
+  },
+  "liveFrames": [
+    {
+      "serverContent": {
+        "inputTranscription": {
+          "text": "The meeting is at 3:30 tomorrow."
+        }
+      }
+    },
+    {
+      "serverContent": {
+        "generationComplete": true
+      }
+    }
+  ]
+}

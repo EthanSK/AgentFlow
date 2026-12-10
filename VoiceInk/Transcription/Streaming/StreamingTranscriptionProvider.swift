@@ -40,6 +40,9 @@ enum StreamingTranscriptionError: LocalizedError {
 
 /// Protocol for streaming transcription providers.
 protocol StreamingTranscriptionProvider: AnyObject {
+    /// Dedicated adapters may acknowledge a valid empty final (for example a Smart
+    /// deletion). A timeout or unacknowledged blank never qualifies. — GPT-6.1 Sol
+    var acceptsEmptyFinalTranscript: Bool { get }
     /// Connect to the streaming transcription endpoint
     func connect(model: any TranscriptionModel, language: String?) async throws
 
@@ -54,6 +57,10 @@ protocol StreamingTranscriptionProvider: AnyObject {
 
     /// Stream of transcription events from the provider
     var transcriptionEvents: AsyncStream<StreamingTranscriptionEvent> { get }
+}
+
+extension StreamingTranscriptionProvider {
+    var acceptsEmptyFinalTranscript: Bool { false }
 }
 
 /// Providers whose session request needs the immutable per-recording prompt as well as

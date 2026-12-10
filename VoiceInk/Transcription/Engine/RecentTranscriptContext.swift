@@ -70,6 +70,7 @@ final class TranscriptionRequestInputSnapshotCache {
     private let isRecentContextEnabled: Bool
     private let captureSnapshot: @MainActor (String?, ModelContext, Bool) -> TranscriptionRequestInputSnapshot
     private var frozen: TranscriptionRequestInputSnapshot?
+    private var frozenGeminiVocabulary: [String]?
 
     init(
         staticPrompt: String?,
@@ -101,6 +102,17 @@ final class TranscriptionRequestInputSnapshotCache {
         )
         frozen = captured
         return captured
+    }
+
+    /// Freeze the full Vocabulary for Gemini without OpenAI's shortlist or any
+    /// Codex chat read. Live and completed WAV must receive identical hints. — GPT-6.1 Sol
+    func geminiVocabulary() -> [String] {
+        if let frozenGeminiVocabulary { return frozenGeminiVocabulary }
+        let terms = GeminiTranscribeConfiguration.vocabulary(
+            TranscriptionRequestContextSnapshot.frozenVocabulary(from: modelContext)
+        )
+        frozenGeminiVocabulary = terms
+        return terms
     }
 }
 
@@ -191,7 +203,7 @@ enum TranscriptionRequestContextSnapshot {
     /// Same trim/dedupe/order contract the live cloud and streaming fetches already use,
     /// so freezing the list cannot change the request bytes; it only stops the realtime
     /// session and its completed-audio fallback from reading the store at two moments.
-    private static func frozenVocabulary(from modelContext: ModelContext) -> [String] {
+    static func frozenVocabulary(from modelContext: ModelContext) -> [String] {
         let descriptor = FetchDescriptor<VocabularyWord>(sortBy: [SortDescriptor(\VocabularyWord.word)])
         guard let words = try? modelContext.fetch(descriptor) else { return [] }
 

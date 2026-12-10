@@ -69,7 +69,9 @@ class CloudTranscriptionService: TranscriptionService {
                 // Only OpenAI's realtime/fallback pair owns a per-recording keyword
                 // snapshot. Every other provider keeps its existing live-fetch behavior;
                 // otherwise its streaming half and batch fallback could silently differ.
-                customVocabulary: model.provider == .openAI
+                customVocabulary: (model.provider == .gemini && GeminiTranscribeConfiguration.style(for: model.name) != nil)
+                    ? context.customVocabulary(orLiveFetch: getCustomDictionaryTerms)
+                    : model.provider == .openAI
                     ? context.customVocabulary(orLiveFetch: {
                         OpenAIKeywordSelection.selected(from: getCustomDictionaryTerms())
                     })
