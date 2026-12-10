@@ -12,8 +12,25 @@ struct AppNotificationView: View {
     var copyText: String? = nil
     var dismissesAutomatically = true
     
-    @State private var progress: Double = 1.0
-    @State private var timer: Timer?
+    @ObservedObject var countdown: NotificationCountdown
+
+    init(title: String, type: NotificationType, duration: TimeInterval,
+         onClose: @escaping () -> Void, onTap: (() -> Void)?,
+         actionButton: (label: String, action: () -> Void)? = nil,
+         secondaryActionButton: (label: String, action: () -> Void)? = nil,
+         copyText: String? = nil, dismissesAutomatically: Bool = true,
+         countdown: NotificationCountdown? = nil) {
+        self.title = title
+        self.type = type
+        self.duration = duration
+        self.onClose = onClose
+        self.onTap = onTap
+        self.actionButton = actionButton
+        self.secondaryActionButton = secondaryActionButton
+        self.copyText = copyText
+        self.dismissesAutomatically = dismissesAutomatically
+        self.countdown = countdown ?? NotificationCountdown(duration: duration)
+    }
 
     enum NotificationType {
         case error
@@ -49,12 +66,14 @@ struct AppNotificationView: View {
                     .foregroundColor(type.iconColor)
                     .frame(width: 20, height: 20)
 
-                // Single message text
+                // Floating errors must show the diagnostic on multiple lines rather
+                // than clip it while its countdown runs. Found and fixed by GPT-6.1 Sol.
                 Text(title)
                     .font(.system(size: 12))
                     .fontWeight(.medium)
                     .foregroundColor(.white)
-                    .lineLimit(2)
+                    .lineLimit(type == .error ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
                     // Delivery errors often contain the exact failed route. Keep the
                     // transient HUD useful as evidence: double-click/drag selection
@@ -145,39 +164,26 @@ struct AppNotificationView: View {
                     GeometryReader { geometry in
                         Rectangle()
                             .fill(type.iconColor.opacity(0.8))
-                            .frame(width: geometry.size.width * max(0, progress), height: 2)
-                            .animation(.linear(duration: 0.1), value: progress)
+                            .frame(width: geometry.size.width * max(0, countdown.state.progress), height: 2)
+                            .animation(countdown.state.isPaused ? nil : .linear(duration: 0.1),
+                                       value: countdown.state.progress)
                     }
                     .frame(height: 2)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous))
             }
         }
-        .onAppear {
-            if dismissesAutomatically { startProgressTimer() }
+        .onHover { hovered in
+            if type == .error { countdown.setHovered(hovered) }
         }
         .onDisappear {
-            timer?.invalidate()
+            countdown.invalidate()
         }
         // Do not install an inert parent tap recognizer for ordinary errors: it can
         // swallow the double-click/drag gestures used by SwiftUI text selection.
         .modifier(OptionalNotificationTapModifier(onTap: onTap, onClose: onClose))
     }
     
-    private func startProgressTimer() {
-        let updateInterval: TimeInterval = 0.1
-        let totalSteps = duration / updateInterval
-        let stepDecrement = 1.0 / totalSteps
-        
-        timer = Timer.scheduledTimer(withTimeInterval: updateInterval, repeats: true) { _ in
-            if progress > 0 {
-                progress = max(0, progress - stepDecrement)
-            } else {
-                timer?.invalidate()
-                timer = nil
-            }
-        }
-    }
 }
 
 private struct OptionalNotificationTapModifier: ViewModifier {

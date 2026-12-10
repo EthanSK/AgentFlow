@@ -28,7 +28,7 @@ class NotificationManager {
     static let shared = NotificationManager()
 
     private var notificationWindow: NSPanel?
-    private var dismissTimer: Timer?
+    private var countdown: NotificationCountdown?
     private var presentationIdentity = NotificationPresentationIdentity()
     private weak var recorderPlacementProvider: NotificationRecorderPlacementProviding?
 
@@ -68,8 +68,8 @@ class NotificationManager {
         copyText: String? = nil,
         dismissesAutomatically: Bool = true
     ) {
-        dismissTimer?.invalidate()
-        dismissTimer = nil
+        countdown?.invalidate()
+        countdown = nil
 
         if let existingWindow = notificationWindow {
             existingWindow.close()
@@ -87,6 +87,9 @@ class NotificationManager {
         // visible long enough to select and copy, and provide a one-click fallback for
         // nonactivating panels where the user's current app may still own Command-C.
         let effectiveDuration = type == .error ? max(duration, 12.0) : duration
+        let countdown = NotificationCountdown(duration: effectiveDuration) { [weak self] in
+            self?.dismissNotification(presentationID: presentationID)
+        }
         let copyAction = Self.makeCopyAction(title: title, copyText: copyText)
         let effectiveActionButton: (label: String, action: () -> Void)?
         if let actionButton {
@@ -125,7 +128,8 @@ class NotificationManager {
                 })
                 : nil,
             copyText: copyText,
-            dismissesAutomatically: dismissesAutomatically
+            dismissesAutomatically: dismissesAutomatically,
+            countdown: countdown
         )
         let hostingController = NSHostingController(rootView: notificationView)
         let size = hostingController.view.fittingSize
@@ -155,6 +159,7 @@ class NotificationManager {
         panel.orderFrontRegardless()
         
         self.notificationWindow = panel
+        self.countdown = countdown
         
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.3
@@ -165,12 +170,7 @@ class NotificationManager {
         // Deferred quit is user-driven: its button must survive a long session.
         // Ordinary notifications retain the existing bounded auto-dismiss timer.
         if dismissesAutomatically {
-            dismissTimer = Timer.scheduledTimer(
-                withTimeInterval: effectiveDuration,
-                repeats: false
-            ) { [weak self] _ in
-                self?.dismissNotification(presentationID: presentationID)
-            }
+            countdown.start()
         }
     }
 
@@ -243,8 +243,8 @@ class NotificationManager {
         
         notificationWindow = nil
         
-        dismissTimer?.invalidate()
-        dismissTimer = nil
+        countdown?.invalidate()
+        countdown = nil
         
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.2
@@ -255,5 +255,107 @@ class NotificationManager {
 
         })
         return true
+    }
+}
+
+/// One remaining-time budget drives both the floating error and its progress bar.
+/// Ethan's "countdown doesn't go down" means hover pauses time, then resumes the
+/// remainder; it must not restart a fresh twelve seconds. — GPT-6.1 Sol
+struct NotificationCountdownState {
+    let duration: TimeInterval
+    private(set) var remaining: TimeInterval
+    private(set) var isPaused = false
+    private(set) var hasExpired = false
+    private var lastUpdate: TimeInterval?
+
+    init(duration: TimeInterval) {
+        self.duration = max(0, duration)
+        remaining = max(0, duration)
+    }
+
+    var progress: Double { duration > 0 ? remaining / duration : 0 }
+
+    mutating func start(at now: TimeInterval) {
+        guard lastUpdate == nil, !hasExpired else { return }
+        lastUpdate = now
+    }
+
+    @discardableResult
+    mutating func advance(to now: TimeInterval) -> Bool {
+        guard let lastUpdate, !hasExpired else { return false }
+        if !isPaused { remaining = max(0, remaining - max(0, now - lastUpdate)) }
+        self.lastUpdate = max(now, lastUpdate)
+        hasExpired = remaining == 0
+        return hasExpired
+    }
+
+    mutating func setPaused(_ paused: Bool, at now: TimeInterval) {
+        _ = advance(to: now)
+        guard !hasExpired else { return }
+        isPaused = paused
+    }
+}
+
+/// Owns the sole timer for a presented notification. A replaced or closed card
+/// invalidates it, so an old hover callback cannot dismiss a successor.
+/// Found and fixed by GPT-6.1 Sol. — GPT-6.1 Sol
+@MainActor
+final class NotificationCountdown: ObservableObject {
+    @Published private(set) var state: NotificationCountdownState
+    private(set) var isRunning = false
+    private var hasEnded = false
+    private var timer: Timer?
+    private let now: () -> TimeInterval
+    private let schedulesTimer: Bool
+    private var onExpired: (() -> Void)?
+
+    init(duration: TimeInterval, now: @escaping () -> TimeInterval = {
+        ProcessInfo.processInfo.systemUptime
+    }, schedulesTimer: Bool = true, onExpired: (() -> Void)? = nil) {
+        state = NotificationCountdownState(duration: duration)
+        self.now = now
+        self.schedulesTimer = schedulesTimer
+        self.onExpired = onExpired
+    }
+
+    func start() {
+        guard !isRunning, !hasEnded, !state.hasExpired else { return }
+        isRunning = true
+        state.start(at: now())
+        if schedulesTimer {
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        tick()
+    }
+
+    func setHovered(_ hovered: Bool) {
+        guard isRunning else { return }
+        state.setPaused(hovered, at: now())
+        finishIfExpired()
+    }
+
+    func tick() {
+        guard isRunning else { return }
+        _ = state.advance(to: now())
+        finishIfExpired()
+    }
+
+    func invalidate() {
+        isRunning = false
+        hasEnded = true
+        timer?.invalidate()
+        timer = nil
+        onExpired = nil
+    }
+
+    private func finishIfExpired() {
+        guard state.hasExpired else { return }
+        let action = onExpired
+        invalidate()
+        action?()
     }
 }

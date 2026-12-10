@@ -679,12 +679,13 @@ struct RecordingStopSafetyTests {
         let view = AppNotificationView(title: "Test", type: .warning, duration: 0.01,
             onClose: {}, onTap: nil, dismissesAutomatically: false)
         #expect(!view.dismissesAutomatically)
+        #expect(!view.countdown.isRunning)
         let delegate = try source("VoiceInk/AppDelegate.swift")
         #expect(delegate.contains("dismissesAutomatically: false"))
         let manager = try source("VoiceInk/Notifications/NotificationManager.swift")
-        #expect(manager.contains("if dismissesAutomatically {\n            dismissTimer = Timer.scheduledTimer("))
+        #expect(manager.contains("if dismissesAutomatically {\n            countdown.start()"))
         let notification = try source("VoiceInk/Notifications/AppNotificationView.swift")
-        #expect(notification.contains("if dismissesAutomatically { startProgressTimer() }"))
+        #expect(!notification.contains("Timer.scheduledTimer"))
     }
 
     @Test @MainActor func finishedButtonRendersAndAcceptsAHostedClick() throws {
