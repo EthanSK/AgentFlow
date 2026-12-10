@@ -522,10 +522,11 @@ class ModeManager: ObservableObject {
         guard let model = modelManager.usableModels.first(where: { $0.name == name }) else { return false }
         guard let modeID else {
             guard currentEffectiveConfiguration == nil else { return false }
-            modelManager.setDefaultTranscriptionModel(model)
+            modelManager.setDefaultTranscriptionModel(model, preservesLoadedModel: true)
             return true
         }
         guard var config = getConfiguration(with: modeID), config.isEnabled else { return false }
+        guard config.selectedTranscriptionModelName != model.name else { return true }
         var draft = ModeConfigDraft(mode: .edit(config), modeManager: self)
         draft.selectTranscriptionModel(model)
         // Preserve shortcuts, output, auto-send, triggers and all other fields.

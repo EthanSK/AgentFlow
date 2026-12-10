@@ -43,6 +43,9 @@ import Testing
                 isStyledContextEnabled: true)
             let other = ModeConfig(name: "Later focus", isAIEnhancementEnabled: false)
             modes.configurations = [original, other]
+            modes.activeConfiguration = original
+            #expect(modes.selectTranscriptionModel(named: first.name, forModeID: original.id, modelManager: models))
+            #expect(modes.getConfiguration(with: original.id) == original)
             modes.activeConfiguration = other
             let session = RecordingSession(phase: .recording)
             session.transcriptionConfiguration = .init(mode: original, model: first, language: "fr",
@@ -90,6 +93,7 @@ import Testing
             session.transcriptionConfiguration = .init(mode: mode, model: openAI, language: "en",
                 isRealtimeEnabled: true, requestContext: .init(language: "en", prompt: nil))
             let recorder = Recorder(), assistant = AssistantSession()
+            session.showsRealtimeTranscriptHUD = true
             for state: RecordingState in [.starting, .recording, .paused, .transcribing] {
                 session.liveRecordingState = state
                 for notch in [false, true] {

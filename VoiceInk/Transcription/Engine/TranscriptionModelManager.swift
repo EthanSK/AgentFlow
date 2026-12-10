@@ -82,7 +82,7 @@ class TranscriptionModelManager: ObservableObject {
 
     // MARK: - Set default model
 
-    func setDefaultTranscriptionModel(_ model: any TranscriptionModel) {
+    func setDefaultTranscriptionModel(_ model: any TranscriptionModel, preservesLoadedModel: Bool = false) {
         guard isAvailableOnCurrentOS(model) else {
             NotificationManager.shared.showNotification(
                 title: String(format: String(localized: "%@ requires macOS 26 or later"), model.displayName),
@@ -95,7 +95,9 @@ class TranscriptionModelManager: ObservableObject {
         UserDefaults.standard.set(model.name, forKey: "CurrentTranscriptionModel")
         ensureSelectedLanguageIsSupported(by: model)
 
-        if model.provider != .whisper {
+        // The recorder chooser changes future captures, including while an older
+        // local session still uses the loaded model. — GPT-6.1 Sol
+        if !preservesLoadedModel && model.provider != .whisper {
             whisperModelManager?.loadedWhisperModel = nil
             whisperModelManager?.isModelLoaded = true
         }
