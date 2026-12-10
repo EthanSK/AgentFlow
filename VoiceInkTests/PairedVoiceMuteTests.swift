@@ -207,7 +207,7 @@ struct PairedVoiceMuteActivityTests {
         #expect(activity.hasWork)
         #expect(!activity.closeIfIdle())
         await transport.allowRestoration()
-        #expect(await release.value.detail == "restoredVerified")
+        #expect(await release.value.detail == "shortcutSent")
         #expect(!activity.hasWork)
         #expect(activity.closeIfIdle())
         let denied = await coordinator.handlePairedRequest(request(.acquire, sourceA, 3, session2))
