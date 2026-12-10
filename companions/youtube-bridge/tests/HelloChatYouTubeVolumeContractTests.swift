@@ -43,6 +43,28 @@ import Foundation
   let old=try JSONDecoder().decode(BridgeMessage.self,from:Data(#"{"type":"hellochat-video-result","videoAction":"setVolume","volumePercent":30}"#.utf8))
   check(old.previousVolumePercent==nil && old.volumeDeltaPercent==nil,"Old payloads decode unchanged")
   check(HelloChatVideoNotification.hostRelativeVolumeCapability != HelloChatVideoNotification.relayRelativeVolumeCapability,"Host and relay advertise separately")
+  // The Mouse namespace is separate; legacy nil senders and the exact two fixed deltas survive. — GPT-6.1 Sol
+  let up = AgenticMouseYouTubeNotification.volumeIncreaseFivePercent
+  let down = AgenticMouseYouTubeNotification.volumeDecreaseFivePercent
+  for (name, delta) in [(up, 0.05), (down, -0.05)] {
+    let legacy = AgenticMouseYouTubeVolume.decode(Notification(name: name), now: now)
+    check(legacy?.delta == delta && legacy?.wantsReceipt == false, "Legacy one-shot remains supported")
+    let info: [String: Any] = ["protocolVersion": 1, "requestId": id, "issuedAt": now]
+    let request = AgenticMouseYouTubeVolume.decode(Notification(name: name, userInfo: info), now: now)
+    check(request?.delta == delta && request?.wantsReceipt == true && request?.issuedAt == now, "Exact correlated envelope")
+    for extra: [String: Any] in [["protocolVersion": true], ["issuedAt": true], ["issuedAt": 1.5],
+      ["issuedAt": "123"], ["requestId": "bad"], ["unexpected": 5], ["protocolVersion": 2]] {
+      check(AgenticMouseYouTubeVolume.decode(Notification(name: name, userInfo: info.merging(extra) { $1 }), now: now) == nil,
+        "Malformed or extended Mouse envelope refused")
+    }
+  }
+  for spelling in [id.lowercased(), id.uppercased()] {
+    let value = AgenticMouseYouTubeVolume.decode(Notification(name: up,
+      userInfo: ["protocolVersion": 1, "requestId": spelling, "issuedAt": now]), now: now)
+    check(value?.requestId == spelling, "Reply correlation preserves the exact caller UUID spelling")
+  }
+  check(AgenticMouseYouTubeVolume.decode(Notification(name: HelloChatVideoNotification.request), now: now) == nil,
+    "Foreign owner is not a Mouse volume request")
   print("Actual shared YouTube absolute/relative volume contract: \(checks) checks passed")
  }
 }

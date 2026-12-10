@@ -1,6 +1,8 @@
+// Exercise the five-point page receiver with its actual YouTube player adapter, without live media. — GPT-6.1 Sol
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { installYouTubeVolumePlayer } from './fixtures/youtube-volume-player.mjs';
 
 const source = fs.readFileSync(
   new URL('../extension/content-script.js', import.meta.url),
@@ -24,6 +26,7 @@ const video = new FakeVideo();
 let runtimeListener;
 const context = vm.createContext({
   console,
+  crypto: { randomUUID: () => '00000000-0000-4000-8000-000000000001' },
   Date,
   URL,
   Promise,
@@ -58,6 +61,7 @@ const context = vm.createContext({
   },
 });
 
+installYouTubeVolumePlayer(context, FakeVideo);
 vm.runInContext(source, context, { filename: 'content-script.js' });
 assert.equal(typeof runtimeListener, 'function');
 
@@ -94,9 +98,9 @@ assert.equal(video.muted, false, 'volume up deliberately unmutes the playing vid
 
 video.paused = true;
 const pausedResponse = adjustVolume(0.05);
-assert.equal(pausedResponse.volumeAdjusted, false);
-assert.equal(pausedResponse.reason, 'no-playing-video');
-assert.equal(video.volume, 0.55, 'paused videos must not steal the volume command');
+assert.equal(pausedResponse.volumeAdjusted, true);
+assert.equal(video.volume, 0.6, 'the selected paused video accepts one fixed five-point step');
+assert.equal(video.paused, true, 'volume never starts playback');
 
 video.paused = false;
 for (const invalid of [-0.1, 0, 0.1, undefined]) {

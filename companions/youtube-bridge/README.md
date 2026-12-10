@@ -67,14 +67,11 @@ command: if the bridge is down it is dropped, never replayed later.
 
 ## Agentic Mouse YouTube volume
 
-Agentic Mouse can change only the currently playing YouTube video's volume without focusing Chrome by
-posting `com.ethansk.agenticmouse.youtube.volumeDecreaseFivePercent` or
-`com.ethansk.agenticmouse.youtube.volumeIncreaseFivePercent`. The menu-bar bridge converts those fixed
-notifications into the strict `adjust-youtube-volume` native message with `volumeDelta: -0.05|0.05`.
-The extension reuses its existing target ordering but accepts the command only in a content script whose
-video is genuinely playing, so a paused active browser tab cannot steal volume from the playing video.
-Each one-shot command clamps at 0–100%, volume-up unmutes, and neither direction changes playback state,
-focuses Chrome, or queues work while the bridge is unavailable.
+Agentic Mouse can change the intended YouTube player's volume while playing or paused, without focusing Chrome. Each Up/Down step remains exactly five percentage points, clamped to 0–100. Up retains its unmute behavior; Down preserves mute. Neither direction starts playback or changes Mac/Spotify volume.
+
+The adapter uses YouTube's own player setter/readback so its controls and next arrow-key step share one level. Ordered, expiring requests retain quick changes and reversals; a stale PiP cache does not override the current paused player. Numeric feedback stays inside the video and follows manual volume changes too, using one event listener and no polling.
+
+The existing two notifications retain nil-payload compatibility. Optional correlated requests distinguish native admission from a confirmed player effect; missing or uncertain replies never authorize another relative write. See [YouTube volume and Mouse receipts](YOUTUBE_VOLUME.md) for the exact contract, guards and verification limits.
 
 ## Agentic Mouse hold or lock at 2× speed
 

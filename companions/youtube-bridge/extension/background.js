@@ -649,6 +649,8 @@ const orderedDictationCandidates = async (includeViewed = false, { youtubeOnly =
     lastAccessed: entry.liveTab?.lastAccessed ?? 0,
     url: entry.liveTab?.url ?? entry.url,
     why,
+    windowId: entry.liveTab?.windowId,
+    lastFocusedActive: entry.liveTab?.active === true && entry.liveTab.windowId === lastFocusedWindowId,
   });
   const byRecency = (a, b) => b.lastPlayedAt - a.lastPlayedAt;
   const byLiveAttention = (a, b) =>
@@ -1512,7 +1514,7 @@ const handleNativeMessage = (message) => {
         postNativeMessage({ type: 'youtube-volume-result', volumeAdjusted: false, volumeDelta: typedMessage.volumeDelta, reason: 'invalid-volume-contract' });
         return;
       }
-      void adjustYouTubeVolumeFivePercent(typedMessage.volumeDelta);
+      enqueueYouTubeVolumeStep(typedMessage);
       return;
     }
 
@@ -1625,7 +1627,7 @@ const handleNativeMessage = (message) => {
         type: 'hellochat-video-status',
         requestId,
         protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
-        capabilities: [...(typeof createVideoPlaybackInspector === 'function' ? ['videoPlaybackStateV1'] : []), 'agenticMouseYouTubeToggleV1', 'youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume', ...(videoMusicHistory ? [AgentFlowVideoMusicProtocol.capability] : [])],
+        capabilities: [...(typeof createVideoPlaybackInspector === 'function' ? ['videoPlaybackStateV1'] : []), 'agenticMouseYouTubeToggleV1', 'youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume', 'youtubePlayerVolumeV1', ...(videoMusicHistory ? [AgentFlowVideoMusicProtocol.capability] : [])],
         extensionTimestamp: Date.now(),
       });
       return;
@@ -1884,7 +1886,8 @@ const inspectYouTubeVolumeTarget = async (candidate, requestId, expiresAt) => {
   }), 'youtube-volume-document');
   const roots = frames?.filter(frame => frame.frameId === 0 && typeof frame.documentId === 'string' && frame.documentId.length > 0 && frame.documentId.length <= 256);
   if (roots?.length !== 1 || !isYouTubeUrl(roots[0].result || '') || Date.now() >= expiresAt) throw new Error('document-unconfirmed');
-  const target = { ...candidate, documentId: roots[0].documentId, audible: tab.audible === true };
+  const target = { ...candidate, documentId: roots[0].documentId, audible: tab.audible === true,
+    lastFocusedActive: candidate.lastFocusedActive === true && tab.active === true && tab.windowId === candidate.windowId };
   const result = await sendYouTubeVolumeBound(target, { type: 'youtube-volume-discover', requestId, expiresAt });
   const response = result.response;
   if (result.delivered && response?.reason === 'no-video') return null;
@@ -1892,7 +1895,7 @@ const inspectYouTubeVolumeTarget = async (candidate, requestId, expiresAt) => {
       !/^[0-9a-f-]{36}$/i.test(response.playerToken) || typeof response.playing !== 'boolean' ||
       typeof response.paused !== 'boolean' || typeof response.isPiP !== 'boolean' || response.playing === response.paused || Date.now() >= expiresAt) throw new Error('player-unconfirmed');
   return { ...target, playerToken: response.playerToken, playing: response.playing, paused: response.paused, isPiP: response.isPiP,
-    relativeVolume: response.relativeVolume === true };
+    relativeVolume: response.relativeVolume === true, synchronizedVolume: response.synchronizedVolume === true };
 };
 
 // Keep only the current automatic pause owner; old recency alone cannot qualify a lease. — GPT-6.1 Sol
@@ -1953,12 +1956,22 @@ const setYouTubeVolumeForHelloChat = async (requestId, issuedAt, volumePercent, 
       const found = await inspectYouTubeVolumeTarget(candidate, requestId, expiresAt);
       if (found) targets.push(found);
     }
-    const target = chooseYouTubeVolumeTarget(targets, automaticTarget);
+    let target = chooseYouTubeVolumeTarget(targets, automaticTarget);
     if (!target) { reply({}, targets.length ? 'ambiguous-youtube-target' : 'no-youtube-target'); return; }
     if (Date.now() >= expiresAt) { reply({}, 'stale-request'); return; }
     if (target.tabId === automaticTarget && (currentYouTubeVolumeAutomaticTarget() !== automaticTarget || dictationSessionToken !== automaticToken)) { reply({}, 'pause-owner-changed'); return; }
     // The chosen player's page script predates relative volume: refuse rather than pick a runner-up.
     if (relative && target.relativeVolume !== true) { reply({}, 'volume-unsupported'); return; }
+    if (target.synchronizedVolume !== true) {
+      const documentId = target.documentId;
+      await injectContentScript(target.tabId, true, documentId);
+      target = await inspectYouTubeVolumeTarget(target, requestId, expiresAt);
+      if (!target || target.documentId !== documentId || target.synchronizedVolume !== true) {
+        reply({}, 'volume-unsupported'); return;
+      }
+      if (Date.now() >= expiresAt) { reply({}, 'stale-request'); return; }
+    }
+    if (target.tabId === automaticTarget && (currentYouTubeVolumeAutomaticTarget() !== automaticTarget || dictationSessionToken !== automaticToken)) { reply({}, 'pause-owner-changed'); return; }
     // Never inject, retry or select another player after this exact one-shot boundary.
     dispatched = true;
     const result = await sendYouTubeVolumeBound(target, { type: 'set-youtube-volume', requestId,
@@ -2103,37 +2116,70 @@ const seekYouTubeFiveSeconds = async (seekSeconds) => {
   postNativeMessage({ type: 'youtube-seek-result', sought: false, seekSeconds, reason: 'no-eligible-youtube-video' });
 };
 
-// Volume uses the same background-safe target ordering as scrub, but the content script accepts
-// only a genuinely playing video. A paused active YouTube tab therefore cannot steal the command
-// from the playing PiP/audible/recent target, and neither tab nor window is focused.
-const adjustYouTubeVolumeFivePercent = async (volumeDelta) => {
-  const candidates = await orderedDictationCandidates();
-  for (const candidate of candidates) {
-    const result = await sendAgenticMouseOneShotWithReinject(
-      candidate.tabId,
-      { type: 'adjust-youtube-volume', volumeDelta },
-    );
-    if (result.delivered && result.response?.volumeAdjusted === true) {
-      clog('background', `adjust-youtube-volume chose tab=${candidate.tabId} why=${candidate.why} volume=${String(result.response.volume)}`);
-      postNativeMessage({
-        type: 'youtube-volume-result',
-        tabId: candidate.tabId,
-        volumeAdjusted: true,
-        volumeDelta,
-        volume: result.response.volume,
-        muted: result.response.muted,
-        reason: candidate.why,
-      });
+// Each accepted wheel step retains arrival order and its original expiry. Never replay an uncertain
+// relative write or search another video after dispatch. Found and fixed by GPT-6.1 Sol.
+let mouseVolumeChain = Promise.resolve();
+const mouseVolumeRequests = new Map();
+const enqueueYouTubeVolumeStep = message => {
+  const issuedAt = message.issuedAt ?? message.nativeTimestamp ?? Date.now();
+  const requestId = message.requestId ?? globalThis.crypto?.randomUUID?.();
+  const fail = reason => postNativeMessage({ type: 'youtube-volume-result', requestId, issuedAt,
+    volumeDelta: message.volumeDelta, volumeAdjusted: false, confirmed: false, reason });
+  const age = Date.now() - issuedAt;
+  if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId) ||
+      !Number.isSafeInteger(issuedAt) || age < 0 || age >= 2000) { fail('invalid-or-stale-volume'); return; }
+  for (const [id, expiry] of mouseVolumeRequests) if (Date.now() >= expiry) mouseVolumeRequests.delete(id);
+  const key = requestId.toLowerCase();
+  if (mouseVolumeRequests.has(key)) return;
+  if (mouseVolumeRequests.size >= 128) { fail('volume-queue-full'); return; }
+  mouseVolumeRequests.set(key, issuedAt + 2000);
+  mouseVolumeChain = mouseVolumeChain.then(() => adjustYouTubeVolumeFivePercent(message.volumeDelta, requestId, issuedAt))
+    .catch(() => fail('volume-unconfirmed'));
+};
+
+const adjustYouTubeVolumeFivePercent = async (volumeDelta, requestId, issuedAt) => {
+  const expiresAt = issuedAt + 2000;
+  let dispatched = false;
+  const reply = (response = {}, reason = '', tabId) => postNativeMessage({
+    type: 'youtube-volume-result', requestId, issuedAt, tabId, volumeDelta,
+    volumeAdjusted: response.confirmed === true, confirmed: response.confirmed === true,
+    changed: response.changed === true, volume: Number.isFinite(response.volumePercent) ? response.volumePercent / 100 : undefined,
+    volumePercent: response.volumePercent, previousVolumePercent: response.previousVolumePercent,
+    paused: response.paused, muted: response.muted, capabilities: response.confirmed === true ? ['youtubePlayerVolumeV1'] : [],
+    reason: response.reason || reason || 'volume-unconfirmed',
+  });
+  try {
+    if (Date.now() >= expiresAt) { reply({}, 'stale-request'); return; }
+    const candidates = await orderedDictationCandidates(true, { youtubeOnly: true });
+    // A visible PiP remains the strongest target even when its cached playback flag is paused.
+    const ordered = [...candidates.filter(t => t.why.startsWith('pip-')), ...candidates.filter(t => !t.why.startsWith('pip-'))];
+    for (const candidate of ordered) {
+      if (Date.now() >= expiresAt) { reply({}, 'stale-request'); return; }
+      let target = await inspectYouTubeVolumeTarget(candidate, requestId, expiresAt);
+      if (!target) continue;
+      if (candidate.why.startsWith('pip-') && !target.isPiP && !target.lastFocusedActive) {
+        // Reclassify a departed PiP after current attention, instead of trusting its stale cache.
+        // Discovery is read-only; the deferred candidate is rebound before any write. — GPT-6.1 Sol
+        ordered.push({ ...candidate, why: 'stale-pip-fallback' });
+        continue;
+      }
+      if (target.synchronizedVolume !== true) {
+        // Read-only discovery proved no compatible write has happened. Upgrade this same tab once.
+        const documentId = target.documentId;
+        await injectContentScript(candidate.tabId, true, documentId);
+        target = await inspectYouTubeVolumeTarget(candidate, requestId, expiresAt);
+        if (target?.documentId !== documentId) { reply({}, 'volume-target-changed'); return; }
+      }
+      if (!target || target.synchronizedVolume !== true) { reply({}, 'volume-unsupported'); return; }
+      if (Date.now() >= expiresAt) { reply({}, 'stale-request'); return; }
+      dispatched = true;
+      const result = await sendYouTubeVolumeBound(target, { type: 'set-youtube-volume', requestId,
+        playerToken: target.playerToken, volumeDeltaPercent: Math.round(volumeDelta * 100), unmuteOnIncrease: true, expiresAt });
+      reply(result.response || {}, result.reason, target.tabId);
       return;
     }
-  }
-  clog('background', 'adjust-youtube-volume found no playing video');
-  postNativeMessage({
-    type: 'youtube-volume-result',
-    volumeAdjusted: false,
-    volumeDelta,
-    reason: 'no-playing-youtube-video',
-  });
+    reply({}, 'no-eligible-youtube-video');
+  } catch { reply({}, dispatched ? 'volume-unconfirmed' : 'discovery-unconfirmed'); }
 };
 
 const readAgenticMouseSpeedHold = async () => {
@@ -2907,14 +2953,17 @@ const postResumeResult = (tabId, resumed, reason) => {
  * @param {number} tabId
  * @returns {Promise<void>}
  */
-const injectContentScript = async (tabId) => {
+const injectContentScript = async (tabId, volumeAdapter = false, documentId) => {
   try {
     if (await usesGenericVideo(tabId)) {
       await genericVideoRouter.discover(tabId);
       return;
     }
+    if (volumeAdapter) await browserCall(() => chrome.scripting.executeScript({
+      target: { tabId, ...(documentId ? { documentIds: [documentId] } : {}) }, world: 'MAIN', files: ['youtube-volume-bridge.js'],
+    }), 'youtube-volume-injection');
     await browserCall(() => chrome.scripting.executeScript({
-      target: { tabId },
+      target: { tabId, ...(documentId ? { documentIds: [documentId] } : {}) },
       files: ['video-music-context.js', 'seek-history.js', 'explicit-rewind.js', 'content-script.js'],
     }), 'youtube-content-injection');
   } catch (error) {

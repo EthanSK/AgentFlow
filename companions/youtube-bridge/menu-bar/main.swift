@@ -754,24 +754,42 @@ private final class MenuBarMediaKeyController {
     sendStatus("agenticmouse-seek-youtube-requested")
   }
 
-  @objc private func handleAgenticMouseVolumeFivePercent(_ notification: Notification) {
-    guard let volumeDelta = AgenticMouseYouTubeNotification.volumeDelta(for: notification.name) else {
-      log("Ignoring unknown Agentic Mouse YouTube volume notification=\(notification.name.rawValue)")
-      return
-    }
-    guard isBridgeConnected else {
-      log("Received \(notification.name.rawValue) but bridge is down — dropping one-shot volume ratchet")
-      sendStatus("agenticmouse-volume-youtube-dropped-bridge-down")
-      return
-    }
+  private var mouseVolumeRequests: [String: AgenticMouseYouTubeVolume.Request] = [:]
+  private var mouseVolumeSeen: [String: Int] = [:]
 
+  @objc private func handleAgenticMouseVolumeFivePercent(_ notification: Notification) {
+    let now = BridgeNotification.now()
+    guard let request = AgenticMouseYouTubeVolume.decode(notification, now: now) else {
+      log("Agentic Mouse volume refused: invalid envelope")
+      return
+    }
+    guard request.issuedAt <= now, now - request.issuedAt < AgenticMouseYouTubeVolume.maximumAge else {
+      AgenticMouseYouTubeVolume.post(request, state: "rejected", reason: "stale-request")
+      return
+    }
+    mouseVolumeSeen = mouseVolumeSeen.filter { $0.value > now }
+    mouseVolumeRequests = mouseVolumeRequests.filter { now - $0.value.issuedAt < 10_000 }
+    let key = request.requestId.lowercased()
+    guard mouseVolumeSeen[key] == nil else { return }
+    guard mouseVolumeSeen.count < 128 else {
+      AgenticMouseYouTubeVolume.post(request, state: "rejected", reason: "volume-queue-full")
+      return
+    }
+    mouseVolumeSeen[key] = request.issuedAt + AgenticMouseYouTubeVolume.maximumAge
+    guard isBridgeConnected else {
+      AgenticMouseYouTubeVolume.post(request, state: "unavailable", reason: "bridge-disconnected")
+      log("Agentic Mouse volume dropped: bridge disconnected")
+      return
+    }
+    mouseVolumeRequests[key] = request
     var message = BridgeMessage(type: "adjust-youtube-volume")
     message.bridgeId = connectedBridgeId
-    message.volumeDelta = volumeDelta
-    message.reason = volumeDelta > 0
-      ? "agenticmouse-volume-increase-five-percent"
-      : "agenticmouse-volume-decrease-five-percent"
-    message.nativeTimestamp = BridgeNotification.now()
+    message.volumeDelta = request.delta
+    message.reason = request.delta > 0 ? "agenticmouse-volume-increase-five-percent" : "agenticmouse-volume-decrease-five-percent"
+    message.requestId = request.requestId
+    message.issuedAt = request.issuedAt
+    message.nativeTimestamp = now
+    AgenticMouseYouTubeVolume.post(request, state: "accepted", reason: "dispatched")
     postBridgeCommand(message)
     sendStatus("agenticmouse-volume-youtube-requested")
   }
@@ -1296,6 +1314,15 @@ private final class MenuBarMediaKeyController {
 
   private func handleYouTubeVolumeResult(_ message: BridgeMessage) {
     log("Chrome→app youtube-volume-result adjusted=\(message.volumeAdjusted.map { String($0) } ?? "nil") tab=\(message.tabId.map { String($0) } ?? "nil") delta=\(message.volumeDelta.map { String($0) } ?? "nil") volume=\(message.volume.map { String($0) } ?? "nil") muted=\(message.muted.map { String($0) } ?? "nil") reason=\(message.reason ?? "")")
+    if let id = message.requestId, let request = mouseVolumeRequests[id.lowercased()],
+       message.issuedAt == request.issuedAt, message.volumeDelta == request.delta {
+      mouseVolumeRequests.removeValue(forKey: id.lowercased())
+      let confirmed = message.confirmed == true && message.capabilities?.contains(AgenticMouseYouTubeVolume.playerCapability) == true
+      let reason = message.reason ?? "volume-unconfirmed"
+      let rejected = ["stale-request", "invalid-or-stale-volume", "no-eligible-youtube-video", "discovery-unconfirmed", "volume-unsupported", "volume-target-changed", "volume-queue-full"].contains(reason)
+      AgenticMouseYouTubeVolume.post(request, state: confirmed ? "confirmed" : (rejected ? "rejected" : "unconfirmed"),
+        reason: reason, result: message)
+    }
     sendStatus(message.volumeAdjusted == true
       ? "agenticmouse-volume-youtube-confirmed"
       : "agenticmouse-volume-youtube-noop")

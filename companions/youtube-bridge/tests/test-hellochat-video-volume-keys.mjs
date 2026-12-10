@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { installYouTubeVolumePlayer } from './fixtures/youtube-volume-player.mjs';
 
 const source = fs.readFileSync(
   new URL(`${process.env.TEST_EXTENSION_DIR || '../extension'}/content-script.js`, import.meta.url), 'utf8');
@@ -67,6 +68,7 @@ const context = vm.createContext({
   chrome: { runtime: { lastError: undefined, sendMessage: (_message, callback) => callback?.(),
     onMessage: { addListener: listener => { runtimeListener = listener; }, removeListener: () => {} } } },
 });
+installYouTubeVolumePlayer(context, FakeVideo);
 vm.runInContext(source, context, { filename: 'content-script.js' });
 assert.equal(typeof runtimeListener, 'function');
 
@@ -153,7 +155,7 @@ for (const mutate of [() => { video = new FakeVideo(); }, () => { video.currentS
 }
 
 // 6. The page answering the write by unmuting, pausing or ignoring it is never reported as confirmed.
-for (const [name, onWrite] of [['unmuted', () => { video.muted = false; }], ['paused', () => { video.paused = true; }],
+for (const [name, onWrite] of [['unmuted', () => { video.muted = false; }], ['paused', () => { video.paused = true; }], ['changed source', () => { video.currentSrc = 'replacement'; }],
                                ['ignored', function () { this._volume = 0.4; }], ['other level', function () { this._volume = 0.45; }]]) {
   video = new FakeVideo(); video._volume = 0.4; video.muted = true; video.onWrite = onWrite.bind(video);
   const result = adjust(10);

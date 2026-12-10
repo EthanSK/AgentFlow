@@ -38,8 +38,8 @@ try {
     'private let logURL = URL(fileURLWithPath: CommandLine.arguments[1])')
     .replace(clockBody, 'fixtureNow')
     .replaceAll('DistributedNotificationCenter.default().postNotificationName(', 'fixturePostNotification(');
-  assert.equal([...shared.matchAll(/DistributedNotificationCenter\.default\(\)\.postNotificationName\(/g)].length, 4,
-    'bind video, bridge and the two additive zoom publishers before inert collection');
+  assert.equal([...shared.matchAll(/DistributedNotificationCenter\.default\(\)\.postNotificationName\(/g)].length, 5,
+    'bind video, bridge, the two zoom publishers and Mouse volume receipts before inert collection');
   fs.writeFileSync(path.join(work, 'Shared.swift'), isolated);
   fs.writeFileSync(path.join(work, 'Host.swift'), host.slice(0, host.indexOf(mainMarker)) + `
 let fixtureNow = Int(CommandLine.arguments[2])!

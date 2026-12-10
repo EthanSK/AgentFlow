@@ -24,6 +24,11 @@ try {
   execFileSync(process.execPath, [path.join(root, 'tests/test-tab-zoom-background.mjs')], {
     env: { ...process.env, TEST_EXTENSION_DIR: packaged }, stdio: 'pipe', timeout: 10000,
   });
+  for (const file of ['test-youtube-player-volume-sync.mjs', 'test-hellochat-youtube-volume-background.mjs']) {
+    execFileSync(process.execPath, [path.join(root, 'tests', file)], {
+      env: { ...process.env, TEST_EXTENSION_DIR: packaged }, stdio: 'pipe', timeout: 10000,
+    });
+  }
   console.log(`PASS packaged worker dependency closure and native-port adapter: ${dependencies.length} imports`);
 } finally {
   fs.rmSync(scratch, { recursive: true, force: true });

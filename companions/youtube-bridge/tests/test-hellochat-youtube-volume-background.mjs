@@ -115,7 +115,7 @@ function fixture(tabs=[tab(7,{active:true})], options={}) {
   if(m.type==='youtube-volume-discover'){
    discovered++;if(options.afterDiscovery)options.afterDiscovery(t,f);
    cb(options.discoveryFailure || (t.noVideo?{eligible:false,reason:'no-video'}:{eligible:true,playerToken:uuid(id),playing:t.playing,paused:t.paused,isPiP:t.pip,
-    ...(t.oldPage?{}:{relativeVolume:true})}));return;
+    ...(t.oldPage?{}:{relativeVolume:true,synchronizedVolume:true})}));return;
   }
   mutations++;
   assert.equal(m.playerToken,uuid(id));
@@ -130,7 +130,7 @@ function fixture(tabs=[tab(7,{active:true})], options={}) {
 const writes=f=>f.commands.filter(c=>c.message.type==='set-youtube-volume');
 const f=fixture();
 f.native({type:'hellochat-video-status-request',requestId:uuid(0),issuedAt:Date.now()});
-assert.deepEqual(Array.from(f.nativeReplies.find(m=>m.requestId===uuid(0)).capabilities),['videoPlaybackStateV1','agenticMouseYouTubeToggleV1','youtubeAbsoluteVolume','replyVideoPauseLeaseV1','explicitPlayShowsTargetV1','youtubeRelativeVolume','videoMusicResumeContextV1']);
+assert.deepEqual(Array.from(f.nativeReplies.find(m=>m.requestId===uuid(0)).capabilities),['videoPlaybackStateV1','agenticMouseYouTubeToggleV1','youtubeAbsoluteVolume','replyVideoPauseLeaseV1','explicitPlayShowsTargetV1','youtubeRelativeVolume','youtubePlayerVolumeV1','videoMusicResumeContextV1']);
 request(f,1,30);request(f,1,30);await idle(f);
 assert.equal(writes(f).length,1);assert.equal(results(f).length,1);assert.equal(results(f)[0].confirmed,true);
 assert.equal(results(f)[0].volumePercent,30);assert.equal(results(f)[0].paused,true);assert.equal(results(f)[0].muted,true);
@@ -210,7 +210,7 @@ assert.equal(writes(rel).length,1,'no invalid or stale relative request writes')
 assert.equal(rel.injections.filter(v=>v.files).length,0,'relative discovery never injects');
 const oldPage=fixture([tab(7,{active:true,oldPage:true})]);adjust(oldPage,230,10);await idle(oldPage);
 assert.equal(writes(oldPage).length,0);assert.equal(results(oldPage).at(-1).reason,'volume-unsupported','an older page script never receives a delta');
-request(oldPage,231,30);await idle(oldPage);assert.equal(writes(oldPage).length,1,'the same older page still takes absolute');
+request(oldPage,231,30);await idle(oldPage);assert.equal(writes(oldPage).length,0,'an older raw-DOM absolute receiver cannot claim player synchronization');
 // The chosen player predates relative support: refuse rather than adjust a runner-up that does support it.
 const mixed=fixture([tab(7,{active:true}),tab(8,{playing:true,paused:false,audible:true,oldPage:true})]);adjust(mixed,232,10);await idle(mixed);
 assert.equal(writes(mixed).length,0);assert.equal(results(mixed).at(-1).reason,'volume-unsupported');
@@ -235,3 +235,47 @@ const absoluteReply=fixture();request(absoluteReply,260,30);await idle(absoluteR
 assert.equal('previousVolumePercent' in results(absoluteReply).at(-1),false,'absolute reply shape unchanged');assert.equal(results(absoluteReply).at(-1).videoAction,'setVolume');
 
 console.log('H Chat absolute YouTube volume production worker/document/selection cases: PASS');
+
+// Mouse steps use the same exact-document binding with independent ordered, two-second ownership.
+const mouseStep = (f, n, delta, issuedAt = Date.now()) => f.native({type:'adjust-youtube-volume',
+  requestId:uuid(n),issuedAt,volumeDelta:delta});
+const mouseIdle = async f => {
+  await f.run("typeof agenticMouseSpeedHoldOpChain === 'undefined' ? Promise.resolve() : agenticMouseSpeedHoldOpChain");
+  await f.run('mouseVolumeChain');
+};
+const mouseResults = f => f.nativeReplies.filter(m => m.type==='youtube-volume-result');
+const pausedMouse=fixture([tab(7,{active:true}),tab(8,{playing:true,paused:false,audible:true})]);
+mouseStep(pausedMouse,300,.05);await mouseIdle(pausedMouse);
+assert.equal(writes(pausedMouse).length,1);assert.equal(writes(pausedMouse)[0].id,7,'the intended paused active video stays eligible');
+assert.equal(writes(pausedMouse)[0].message.unmuteOnIncrease,true);
+assert.equal(mouseResults(pausedMouse).at(-1).requestId,uuid(300));
+assert.equal(mouseResults(pausedMouse).at(-1).confirmed,true);
+assert.deepEqual(Array.from(mouseResults(pausedMouse).at(-1).capabilities),['youtubePlayerVolumeV1']);
+const mousePip=fixture([tab(7,{active:true}),tab(8,{pip:true})]);
+mouseStep(mousePip,301,-.05);await mouseIdle(mousePip);assert.equal(writes(mousePip)[0].id,8);
+const steps=fixture();
+for(const [i,delta] of [.05,.05,-.05,-.05,.05].entries())mouseStep(steps,310+i,delta);
+mouseStep(steps,310,.05);await mouseIdle(steps);
+assert.deepEqual(writes(steps).map(c=>c.message.volumeDeltaPercent),[5,5,-5,-5,5],'arrival order and reversals survive discovery');
+assert.equal(mouseResults(steps).length,5,'duplicate ID has no second effect or contradictory result');
+const expiredMouse=fixture();mouseStep(expiredMouse,320,.05,Date.now()-2001);await mouseIdle(expiredMouse);
+assert.equal(writes(expiredMouse).length,0);assert.equal(mouseResults(expiredMouse).at(-1).confirmed,false);
+assert.ok(Number.isSafeInteger(mouseResults(expiredMouse).at(-1).issuedAt),'a definite stale refusal retains correlation through the native result hop');
+const lostMouse=fixture(undefined,{missingReceiver:true});mouseStep(lostMouse,321,-.05);await mouseIdle(lostMouse);
+assert.equal(writes(lostMouse).length,1);assert.equal(mouseResults(lostMouse).at(-1).confirmed,false);
+assert.equal(lostMouse.injections.filter(v=>v.files).length,0,'lost write receipt is never replayed');
+const wrongMouseDocument=fixture(undefined,{beforeMutation:t=>{t.doc='replacement-document';}});
+mouseStep(wrongMouseDocument,322,.05);await mouseIdle(wrongMouseDocument);
+assert.equal(wrongMouseDocument.mutations(),0);assert.equal(writes(wrongMouseDocument).length,1);
+console.log('Mouse volume production queue/document/paused-target/receipt/no-replay cases: PASS');
+// A departed PiP cache must not redirect a step away from the currently viewed paused video.
+const staleMousePip=fixture([tab(7,{active:true}),tab(8,{playing:true,paused:false,audible:true})]);
+staleMousePip.run("tabPlayState.set(8,{playing:true,isPiP:true,lastPlayedAt:Date.now(),url:'https://www.youtube.com/watch?v=test8'})");
+mouseStep(staleMousePip,330,.05);await mouseIdle(staleMousePip);
+assert.equal(writes(staleMousePip)[0].id,7,'live player PiP state overrides a stale cached PiP claim');
+
+const soleFormerPip=fixture([tab(8,{playing:true,paused:false,audible:true})]);
+soleFormerPip.run("tabPlayState.set(8,{playing:true,isPiP:true,lastPlayedAt:Date.now(),url:'https://www.youtube.com/watch?v=test8'})");
+mouseStep(soleFormerPip,331,-.05);await mouseIdle(soleFormerPip);
+assert.equal(writes(soleFormerPip).length,1);assert.equal(writes(soleFormerPip)[0].id,8,'the sole background player remains eligible after fresh rebinding');
+console.log('Mouse stale-PiP/current-paused-target and sole-player fallback: PASS');

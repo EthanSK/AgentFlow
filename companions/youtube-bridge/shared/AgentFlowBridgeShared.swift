@@ -399,6 +399,55 @@ enum AgenticMouseYouTubeNotification {
   static let holdLeaseMilliseconds = 2_500
 }
 
+// Optional receipts on the existing two five-point notifications. Nil-payload Mouse versions
+// retain their one-shot behavior; no status probe can accidentally become a volume step. — GPT-6.1 Sol
+enum AgenticMouseYouTubeVolume {
+  static let reply = Notification.Name("com.ethansk.agenticmouse.youtube.volumeResult")
+  static let receiptCapability = "youtubeVolumeReceiptsV1"
+  static let playerCapability = "youtubePlayerVolumeV1"
+  static let maximumAge = 2_000
+
+  struct Request {
+    let requestId: String
+    let issuedAt: Int
+    let delta: Double
+    let wantsReceipt: Bool
+  }
+
+  static func decode(_ notification: Notification, now: Int) -> Request? {
+    guard let delta = AgenticMouseYouTubeNotification.volumeDelta(for: notification.name) else { return nil }
+    guard let info = notification.userInfo, !info.isEmpty else {
+      return Request(requestId: UUID().uuidString, issuedAt: now, delta: delta, wantsReceipt: false)
+    }
+    guard Set(info.keys.compactMap { $0 as? String }) == Set(["protocolVersion", "requestId", "issuedAt"]),
+          info.count == 3,
+          let version = info["protocolVersion"] as? NSNumber,
+          CFGetTypeID(version) != CFBooleanGetTypeID(), version.doubleValue == 1,
+          let rawID = info["requestId"] as? String, UUID(uuidString: rawID) != nil,
+          let time = info["issuedAt"] as? NSNumber, CFGetTypeID(time) != CFBooleanGetTypeID(),
+          time.doubleValue.isFinite, time.doubleValue >= 0, time.doubleValue < Double(Int.max),
+          time.doubleValue.rounded() == time.doubleValue else { return nil }
+    return Request(requestId: rawID, issuedAt: time.intValue, delta: delta, wantsReceipt: true)
+  }
+
+  static func post(_ request: Request, state: String, reason: String, result: BridgeMessage? = nil) {
+    guard request.wantsReceipt else { return }
+    var info: [String: Any] = ["protocolVersion": 1, "requestId": request.requestId,
+      "issuedAt": request.issuedAt, "volumeDeltaPercent": Int((request.delta * 100).rounded()),
+      "state": state, "reason": reason, "capabilities": [receiptCapability]]
+    if let result {
+      info["volumePercent"] = result.volumePercent
+      info["muted"] = result.muted
+      info["paused"] = result.paused
+      if result.capabilities?.contains(playerCapability) == true {
+        info["capabilities"] = [receiptCapability, playerCapability]
+      }
+    }
+    DistributedNotificationCenter.default().postNotificationName(reply, object: nil,
+      userInfo: info, deliverImmediately: true)
+  }
+}
+
 enum AgenticMouseChromeTabHistoryNotification {
   static let back = Notification.Name(
     "com.ethansk.agenticmouse.chrome.tabHistoryBack"

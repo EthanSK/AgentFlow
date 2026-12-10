@@ -790,29 +790,32 @@
     return { ok: sought, sought, movedSeconds: Math.abs(previousTime - video.currentTime), reason: sought ? undefined : 'seek-failed' };
   };
 
-  const adjustYouTubeVolumeFivePercent = (volumeDelta) => {
-    const video = getActiveVideo();
-    if (!video || !isVideoPlaying(video)) {
-      return { ok: false, volumeAdjusted: false, reason: 'no-playing-video' };
+  // Apply to the exact page player, without moving focus or dispatching keyboard events.
+  // YouTube's own setter keeps its slider and subsequent arrow-key step in sync. — GPT-6.1 Sol
+  const applyYouTubePlayerVolume = (video, change, expiresAt = Date.now() + 2000, unmuteOnIncrease = false) => {
+    const id = globalThis.crypto?.randomUUID?.();
+    if (!id || !video || video.ended || Date.now() >= expiresAt) {
+      return { confirmed: false, changed: false, reason: 'stale-player-or-volume' };
     }
-
-    const previousVolume = Number.isFinite(video.volume) ? video.volume : 1;
-    const targetVolume = Math.min(1, Math.max(0, previousVolume + volumeDelta));
-    video.volume = targetVolume;
-    if (volumeDelta > 0 && video.muted) {
-      video.muted = false;
-    }
-    const volumeAdjusted = video.volume === targetVolume && (volumeDelta < 0 || !video.muted);
-    clog(`adjust-youtube-volume received: delta=${volumeDelta} previous=${previousVolume} current=${video.volume} muted=${video.muted} adjusted=${volumeAdjusted}`);
-    return {
-      ok: volumeAdjusted,
-      volumeAdjusted,
-      volume: video.volume,
-      muted: video.muted,
-      reason: volumeAdjusted ? undefined : 'volume-adjustment-failed',
+    let response;
+    const receive = event => {
+      try { const value = JSON.parse(event.detail); if (value.id === id) response = value; } catch { /* Not our receipt. */ }
     };
+    video.addEventListener('agent-flow-youtube-volume-response', receive);
+    try {
+      video.dispatchEvent(new CustomEvent('agent-flow-youtube-volume-request', { bubbles: true, composed: true,
+        detail: JSON.stringify({ id, expiresAt, ...change, unmuteOnIncrease }) }));
+    } finally { video.removeEventListener('agent-flow-youtube-volume-response', receive); }
+    return response || { confirmed: false, changed: false, reason: 'youtube-player-control-unavailable' };
   };
 
+  const adjustYouTubeVolumeFivePercent = (volumeDelta, expiresAt) => {
+    const video = getActiveVideo();
+    if (!video || video.ended) return { ok: false, volumeAdjusted: false, reason: 'no-video' };
+    const result = applyYouTubePlayerVolume(video, { volumeDeltaPercent: Math.round(volumeDelta * 100) }, expiresAt, true);
+    return { ...result, ok: result.confirmed, volumeAdjusted: result.confirmed,
+      volume: Number.isFinite(result.volumePercent) ? result.volumePercent / 100 : undefined };
+  };
 
   // Expiring per-command references bind absolute volume to this document and player. — GPT-6.1 Sol
   const youtubeVolumePlayers = new Map();
@@ -825,7 +828,7 @@
 
     const typedMessage = /** @type {{ type?: unknown, seekSeconds?: unknown, volumeDelta?: unknown, holdToken?: unknown, playbackRate?: unknown, restorePlaybackRate?: unknown, holdLeaseMilliseconds?: unknown }} */ (message);
     if (Number.isFinite(message.expiresAt) && Date.now() >= message.expiresAt) {
-      sendResponse({ ok: false, reason: 'playback-command-expired', ...(message.type === 'set-youtube-volume' ? { confirmed: false, changed: false } : {}) }); return false;
+      sendResponse({ ok: false, reason: 'playback-command-expired', ...(['set-youtube-volume', 'adjust-youtube-volume'].includes(message.type) ? { confirmed: false, changed: false, volumeAdjusted: false } : {}) }); return false;
     }
 
     switch (typedMessage.type) {
@@ -906,6 +909,7 @@
         }
         const video = getActiveVideo();
         if (!video || video.ended) { sendResponse({ eligible: false, reason: 'no-video' }); return false; }
+        const controller = applyYouTubePlayerVolume(video, { inspect: true }, message.expiresAt);
         const playerToken = globalThis.crypto?.randomUUID?.();
         if (!playerToken) { sendResponse({ eligible: false, reason: 'player-unconfirmed' }); return false; }
         youtubeVolumePlayers.set(playerToken, { video, source: video.currentSrc, videoId: currentVideoId(),
@@ -914,7 +918,7 @@
         // relativeVolume tells the worker this page script understands volumeDeltaPercent; an older
         // page script never receives a relative change. — Claude Opus 5.5
         sendResponse({ eligible: true, playerToken, playing: isVideoPlaying(video), paused: video.paused,
-          isPiP: getPictureInPictureVideo() === video, relativeVolume: true });
+          isPiP: getPictureInPictureVideo() === video, relativeVolume: true, synchronizedVolume: controller.confirmed === true && controller.capable === true });
         return false;
       }
 
@@ -934,27 +938,11 @@
             binding.source !== binding.video.currentSrc || binding.videoId !== currentVideoId() || binding.url !== location.href || binding.video.ended) {
           sendResponse({ confirmed: false, changed: false, reason: 'stale-player-or-volume' }); return false;
         }
-        const video = binding.video;
-        let before;
-        try { before = { playing: isVideoPlaying(video), paused: video.paused, muted: video.muted, volume: video.volume }; }
-        catch (_error) { sendResponse({ confirmed: false, changed: false, reason: 'volume-unreadable' }); return false; }
-        // An unreadable current level never becomes a guessed relative target.
-        if (relative && !(typeof before.volume === 'number' && Number.isFinite(before.volume) && before.volume >= 0 && before.volume <= 1)) {
-          sendResponse({ confirmed: false, changed: false, reason: 'volume-unreadable' }); return false;
-        }
-        const previousVolumePercent = relative ? Math.round(before.volume * 100) : undefined;
-        try {
-          const targetPercent = absolute ? message.volumePercent
-            : Math.min(100, Math.max(0, previousVolumePercent + message.volumeDeltaPercent));
-          const requested = targetPercent / 100;
-          if (Math.abs(video.volume - requested) > 1e-7) video.volume = requested;
-          const playing = isVideoPlaying(video), paused = video.paused, muted = video.muted;
-          const confirmed = video === getActiveVideo() && binding.source === video.currentSrc && Number.isFinite(video.volume) &&
-            Math.abs(video.volume - requested) <= 1e-7 && playing === before.playing && paused === before.paused && muted === before.muted;
-          sendResponse({ confirmed, changed: video.volume !== before.volume, volumePercent: Math.round(video.volume * 100),
-            ...(relative ? { previousVolumePercent } : {}),
-            playing, paused, muted, reason: confirmed ? (video.volume === before.volume ? 'already-volume' : 'volume-set') : 'volume-unconfirmed' });
-        } catch (_error) { sendResponse({ confirmed: false, changed: false, reason: 'volume-unconfirmed' }); }
+        const result = applyYouTubePlayerVolume(binding.video,
+          absolute ? { volumePercent: message.volumePercent } : { volumeDeltaPercent: message.volumeDeltaPercent },
+          Math.min(message.expiresAt, binding.expiresAt), message.unmuteOnIncrease === true);
+        const { previousVolumePercent, ...absoluteResult } = result;
+        sendResponse(relative ? result : absoluteResult);
         return false;
       }
 
@@ -963,7 +951,7 @@
           sendResponse({ ok: false, volumeAdjusted: false, reason: 'invalid-volume-contract' });
           return false;
         }
-        sendResponse(adjustYouTubeVolumeFivePercent(typedMessage.volumeDelta));
+        sendResponse(adjustYouTubeVolumeFivePercent(typedMessage.volumeDelta, message.expiresAt));
         return false;
 
       case 'begin-youtube-speed-hold':

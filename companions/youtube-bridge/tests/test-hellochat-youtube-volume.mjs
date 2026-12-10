@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { installYouTubeVolumePlayer } from './fixtures/youtube-volume-player.mjs';
 
 const source = fs.readFileSync(
   new URL(`${process.env.TEST_EXTENSION_DIR || '../extension'}/content-script.js`, import.meta.url),
@@ -61,6 +62,7 @@ const context = vm.createContext({
   },
 });
 
+installYouTubeVolumePlayer(context, FakeVideo);
 vm.runInContext(source, context, { filename: 'content-script.js' });
 assert.equal(typeof runtimeListener, 'function');
 

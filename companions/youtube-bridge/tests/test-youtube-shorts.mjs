@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { installYouTubeVolumePlayer } from './fixtures/youtube-volume-player.mjs';
 import test from 'node:test';
 
 const source = fs.readFileSync(new URL('../extension/content-script.js', import.meta.url), 'utf8');
@@ -56,6 +57,7 @@ function setup() {
     },
   };
   const context = vm.createContext({
+    crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000001" },
     URL, Date, Promise, EventTarget, HTMLVideoElement: Video, HTMLElement: Element,
     location, document, navigator: { userActivation: { isActive: false } },
     MutationObserver: class {
@@ -71,6 +73,7 @@ function setup() {
       onMessage: { addListener: callback => { listener = callback; }, removeListener() {} },
     } },
   });
+  installYouTubeVolumePlayer(context, Video);
   vm.runInContext(source, context);
   return {
     watch, short, state, location, document, messages, context,
