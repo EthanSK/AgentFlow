@@ -235,7 +235,7 @@ enum ModeRuntimeResolver {
         modeSnapshot(forPasteTargetBundleIdentifier: bundleIdentifier)?.autoSendKey ?? .none
     }
 
-    static func resolvedModel(
+    private static func resolvedModel(
         named modelName: String?,
         transcriptionModelManager: TranscriptionModelManager
     ) -> (any TranscriptionModel)? {

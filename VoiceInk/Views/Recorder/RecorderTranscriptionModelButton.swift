@@ -8,23 +8,17 @@ struct RecorderTranscriptionModelButton: View {
     let recordingModel: (any TranscriptionModel)?
     let buttonSize: CGFloat
     @ObservedObject private var modeManager = ModeManager.shared
-    @ObservedObject private var warmupStore = ModeFormWarmupStore.shared
+    @State private var models: [any TranscriptionModel] = []
     @State private var isPresented = false
     @State private var targetModeID: UUID?
     @State private var targetModeName = ""
     @State private var hasSelectionError = false
 
     private var displayedModel: (any TranscriptionModel)? {
-        recordingModel ?? ModeRuntimeResolver.resolvedModel(
-            named: modeManager.currentEffectiveConfiguration?.selectedTranscriptionModelName
-                ?? modelManager.currentTranscriptionModel?.name,
-            transcriptionModelManager: modelManager)
-    }
-
-    private var models: [any TranscriptionModel] {
-        // The existing warmup publisher refreshes provider-key/download changes;
-        // availability is revalidated by the owner at the click boundary too.
-        warmupStore.snapshot.usableTranscriptionModels
+        if let recordingModel { return recordingModel }
+        let name = modeManager.currentEffectiveConfiguration?.selectedTranscriptionModelName
+            ?? modelManager.currentTranscriptionModel?.name
+        return modelManager.allAvailableModels.first { $0.name == name }
     }
 
     private var modelHelp: String {
@@ -37,6 +31,10 @@ struct RecorderTranscriptionModelButton: View {
             let mode = modeManager.currentEffectiveConfiguration
             targetModeID = mode?.id
             targetModeName = mode?.name ?? ""
+            // Enumerate connected/downloaded models once per opening, not on
+            // microphone/UI refreshes. The settings owner revalidates each click.
+            // Unlike the Mode editor cache, this works before Settings is opened.
+            models = modelManager.usableModels
             hasSelectionError = false
             isPresented.toggle()
         } label: {
