@@ -40,16 +40,24 @@ struct PrioritizedDevice: Codable, Identifiable {
     var modelUID: String?
 }
 
-enum AudioInputMode: String, CaseIterable {
+enum AudioInputMode: String, CaseIterable, Sendable {
     case systemDefault = "System Default"
     case custom = "Custom Device"
     case prioritized = "Prioritized"
+}
+
+/// A source is an intent: System Default is resolved again when the route changes,
+/// rather than becoming the UID of whichever microphone happens to be default now.
+enum MicrophoneSourceSelection: Hashable, Sendable {
+    case systemDefault
+    case device(String)
 }
 
 class AudioDeviceManager: ObservableObject {
     typealias InputDevice = (id: AudioDeviceID, uid: String, name: String)
     private let preferences: UserDefaults
     private let notificationCenter: NotificationCenter
+    private let systemDefaultDevice: (() -> AudioDeviceID?)?
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AudioDeviceManager")
     @Published var availableDevices: [InputDevice] = []
     @Published var selectedDeviceID: AudioDeviceID?
@@ -58,10 +66,14 @@ class AudioDeviceManager: ObservableObject {
 
     var isRecordingActive: Bool = false {
         didSet {
-            if !isRecordingActive { recordingInputOverrideUID = nil }
+            if !isRecordingActive {
+                recordingInputOverride = nil
+                recordingDeviceID = nil
+            }
         }
     }
-    private var recordingInputOverrideUID: String?
+    @Published private(set) var recordingInputOverride: MicrophoneSourceSelection?
+    private var recordingDeviceID: AudioDeviceID?
     private var observesDeviceChanges = false
 
     static let shared = AudioDeviceManager()
@@ -69,9 +81,11 @@ class AudioDeviceManager: ObservableObject {
     /// The optional device list keeps isolated preference tests off the real audio
     /// registry; normal construction retains the existing hardware listeners. — GPT-6.1 Sol
     init(preferences: UserDefaults = .standard, inputDevices: [InputDevice]? = nil,
-         notificationCenter: NotificationCenter = .default) {
+         notificationCenter: NotificationCenter = .default,
+         systemDefaultDevice: (() -> AudioDeviceID?)? = nil) {
         self.preferences = preferences
         self.notificationCenter = notificationCenter
+        self.systemDefaultDevice = systemDefaultDevice
         loadPrioritizedDevices()
 
         if let savedMode = preferences.audioInputModeRawValue,
@@ -94,6 +108,7 @@ class AudioDeviceManager: ObservableObject {
     }
 
     func getSystemDefaultDevice() -> AudioDeviceID? {
+        if let systemDefaultDevice { return systemDefaultDevice() }
         var deviceID = AudioDeviceID(0)
         var propertySize = UInt32(MemoryLayout<AudioDeviceID>.size)
         var address = AudioObjectPropertyAddress(
@@ -120,7 +135,8 @@ class AudioDeviceManager: ObservableObject {
 
     func getSystemDefaultDeviceName() -> String? {
         guard let deviceID = getSystemDefaultDevice() else { return nil }
-        return getDeviceName(deviceID: deviceID)
+        return availableDevices.first(where: { $0.id == deviceID })?.name
+            ?? getDeviceName(deviceID: deviceID)
     }
     
     private func initializeSelectedDevice() {
@@ -225,9 +241,9 @@ class AudioDeviceManager: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.availableDevices = devices.map { ($0.id, $0.uid, $0.name) }
-            if let override = self.recordingInputOverrideUID,
+            if case .device(let override) = self.recordingInputOverride,
                !devices.contains(where: { $0.uid == override }) {
-                self.recordingInputOverrideUID = nil
+                self.recordingInputOverride = nil
             }
             if let currentID = self.selectedDeviceID, !devices.contains(where: { $0.id == currentID }) {
                 if !self.isRecordingActive {
@@ -322,18 +338,40 @@ class AudioDeviceManager: ObservableObject {
         }
     }
 
-    /// A confirmed HUD choice owns only this recording when priorities are enabled.
-    /// Otherwise it becomes the existing saved custom choice. Never rewrite the
-    /// priority list or the system-wide input device. — GPT-6.1 Sol
-    func rememberRecordingInputDevice(id: AudioDeviceID) {
-        guard isRecordingActive,
-              let device = availableDevices.first(where: { $0.id == id }) else { return }
-        recordingInputOverrideUID = device.uid
-        selectedDeviceID = id
-        if inputMode != .prioritized {
-            inputMode = .custom
-            preferences.audioInputModeRawValue = AudioInputMode.custom.rawValue
-            updateCustomDeviceHints(deviceID: id, uid: device.uid)
+    /// Ethan10Dec: the floating choice is temporary in EVERY saved input mode.
+    /// Only confirmed hardware updates this scope; saved preferences and macOS's
+    /// default are never changed by the recording menu.
+    func confirmRecordingInputSelection(_ source: MicrophoneSourceSelection, deviceID: AudioDeviceID) {
+        guard isRecordingActive, deviceID != 0 else { return }
+        if case .device(let uid) = source {
+            guard availableDevices.contains(where: { $0.id == deviceID && $0.uid == uid }) else { return }
+        }
+        recordingInputOverride = source
+        recordingDeviceID = deviceID
+    }
+
+    func confirmRecordingDevice(id: AudioDeviceID) {
+        guard isRecordingActive else { return }
+        recordingDeviceID = id
+    }
+
+    var recordingInputSource: MicrophoneSourceSelection? {
+        if let recordingInputOverride { return recordingInputOverride }
+        if inputMode == .systemDefault { return .systemDefault }
+        guard let id = recordingDeviceID ?? selectedDeviceID,
+              let device = availableDevices.first(where: { $0.id == id }) else { return nil }
+        return .device(device.uid)
+    }
+
+    func resolveRecordingInput(_ source: MicrophoneSourceSelection) -> InputDevice? {
+        switch source {
+        case .device(let uid):
+            return availableDevices.first { $0.uid == uid }
+        case .systemDefault:
+            guard let id = getSystemDefaultDevice() else { return nil }
+            if let device = availableDevices.first(where: { $0.id == id }) { return device }
+            guard let name = getDeviceName(deviceID: id), let uid = getDeviceUID(deviceID: id) else { return nil }
+            return (id, uid, name)
         }
     }
 
@@ -341,15 +379,16 @@ class AudioDeviceManager: ObservableObject {
     /// Begin a new input choice scope without inheriting the older override. — GPT-6.1 Sol
     @discardableResult
     func beginRecordingInputSelection() -> AudioDeviceID {
-        recordingInputOverrideUID = nil
+        recordingInputOverride = nil
         isRecordingActive = true
         let device = getCurrentDevice()
+        recordingDeviceID = device
         selectedDeviceID = device
         return device
     }
 
     func selectInputMode(_ mode: AudioInputMode) {
-        recordingInputOverrideUID = nil
+        recordingInputOverride = nil
         inputMode = mode
         preferences.audioInputModeRawValue = mode.rawValue
 
@@ -372,14 +411,20 @@ class AudioDeviceManager: ObservableObject {
     }
     
     func getCurrentDevice() -> AudioDeviceID {
-        if isRecordingActive, let recordingInputOverrideUID,
-           let device = availableDevices.first(where: { $0.uid == recordingInputOverrideUID }) {
+        if isRecordingActive, let recordingInputOverride,
+           let device = resolveRecordingInput(recordingInputOverride) {
             return device.id
         }
         switch inputMode {
         case .systemDefault:
             return getSystemDefaultDevice() ?? findBestAvailableDevice() ?? 0
         case .custom:
+            // A temporary recording choice must not become the next default,
+            // including when Core Audio re-enumerates the saved device's ID.
+            if let uid = preferences.selectedAudioDeviceUID,
+               let saved = findAvailableDevice(uid: uid, modelUID: preferences.selectedAudioDeviceModelUID) {
+                return saved.id
+            }
             if let id = selectedDeviceID, isDeviceAvailable(id) {
                 return id
             }
@@ -513,35 +558,19 @@ class AudioDeviceManager: ObservableObject {
         loadAvailableDevices { [weak self] in
             guard let self = self else { return }
 
-            if self.inputMode == .systemDefault {
+            if self.inputMode == .systemDefault, !self.isRecordingActive {
                 self.notifyDeviceChange()
                 return
             }
 
             if self.isRecordingActive {
-                guard let currentID = self.selectedDeviceID else { return }
+                guard let currentID = self.recordingDeviceID else { return }
 
                 if !self.isDeviceAvailable(currentID) {
                     self.logger.warning("🎙️ Recording device \(currentID, privacy: .public) no longer available - requesting switch")
 
-                    let newDeviceID: AudioDeviceID?
-                    if self.inputMode == .prioritized {
-                        let sortedDevices = self.prioritizedDevices.sorted { $0.priority < $1.priority }
-                        let priorityDeviceID = sortedDevices.compactMap { device in
-                            self.availableDevices.first(where: { $0.uid == device.id })?.id
-                        }.first
-
-                        if let deviceID = priorityDeviceID {
-                            newDeviceID = deviceID
-                        } else {
-                            newDeviceID = self.findBestAvailableDevice()
-                        }
-                    } else {
-                        newDeviceID = self.findBestAvailableDevice()
-                    }
-
-                    if let deviceID = newDeviceID {
-                        self.selectedDeviceID = deviceID
+                    let deviceID = self.getCurrentDevice()
+                    if deviceID != 0 {
                         self.notificationCenter.post(
                             name: .audioDeviceSwitchRequired,
                             object: nil,

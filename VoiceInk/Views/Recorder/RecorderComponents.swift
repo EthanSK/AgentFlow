@@ -662,15 +662,17 @@ struct RecorderMicrophoneControls<S: RecorderStateProvider & ObservableObject>: 
                 devices: devices.availableDevices.compactMap {
                     RecordingInputDeviceSnapshot(name: $0.name, uid: $0.uid)
                 },
+                selectedSource: devices.recordingInputSource,
+                systemDefaultDeviceName: devices.getSystemDefaultDeviceName(),
                 labelWidth: inputNameWidth,
                 disabled: input.isSwitching || stateProvider.microphoneTransitionPending
                     || stateProvider.recordingState == .starting
-            ) { uid in
+            ) { source in
                 Task { @MainActor in
                     guard stateProvider.recordingState.isRecordingOrPaused,
                           !stateProvider.captureFinishRequested,
                           !stateProvider.microphoneTransitionPending else { return }
-                    await recorder.selectInputDevice(uid: uid, for: selectionCaptureID)
+                    await recorder.selectInputDevice(source, for: selectionCaptureID)
                 }
             }
         }
@@ -683,25 +685,16 @@ struct RecorderMicrophoneControls<S: RecorderStateProvider & ObservableObject>: 
 struct RecorderMicrophoneInputMenu: View {
     let selectedDevice: RecordingInputDeviceSnapshot?
     let devices: [RecordingInputDeviceSnapshot]
+    var selectedSource: MicrophoneSourceSelection? = nil
+    var systemDefaultDeviceName: String? = nil
     var labelWidth: CGFloat = 144
     var disabled = false
-    let onSelect: (String) -> Void
+    let onSelect: (MicrophoneSourceSelection) -> Void
 
     var body: some View {
-        Menu {
-            ForEach(devices, id: \.uid) { device in
-                Button { onSelect(device.uid) } label: {
-                    if device.uid == selectedDevice?.uid {
-                        Label(device.name, systemImage: "checkmark")
-                    } else {
-                        Text(device.name)
-                    }
-                }
-            }
-        } label: {
-            Text(selectedDevice?.name ?? String(localized: "Microphone"))
-                .lineLimit(1).truncationMode(.middle)
-        }
+        MicrophoneSourceMenu(selection: selectedSource ?? selectedDevice.map { .device($0.uid) },
+            devices: devices, systemDefaultDeviceName: systemDefaultDeviceName,
+            label: selectedDevice?.name ?? String(localized: "Microphone"), onSelect: onSelect)
         .menuStyle(.borderlessButton)
         // The recorder is black in either system appearance. Native Menu labels
         // inherited Aqua's dark ink despite foregroundStyle, hiding the input
@@ -712,7 +705,7 @@ struct RecorderMicrophoneInputMenu: View {
         .foregroundStyle(.white.opacity(0.8))
         .frame(width: labelWidth, height: 24, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
-        .disabled(disabled || devices.isEmpty)
+        .disabled(disabled)
         .accessibilityIdentifier("recorder-microphone-input")
     }
 }

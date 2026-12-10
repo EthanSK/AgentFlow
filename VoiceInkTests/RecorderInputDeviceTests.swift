@@ -1,6 +1,7 @@
 // Isolated input-label ownership and native-menu rendering; never opens a microphone. — GPT-6.1 Sol
 import AppKit
 import SwiftUI
+import CoreAudio
 import Testing
 @testable import VoiceInkPlusPlus
 
@@ -76,38 +77,112 @@ struct RecorderInputDeviceTests {
         #expect(manager.getCurrentDevice() == 1)
         let priorities = preferences.prioritizedDevicesData
         manager.isRecordingActive = true
-        manager.rememberRecordingInputDevice(id: 2)
+        manager.confirmRecordingInputSelection(.device("scarlett"), deviceID: 2)
         #expect(manager.getCurrentDevice() == 2)
         #expect(manager.inputMode == .prioritized)
         #expect(preferences.selectedAudioDeviceUID == "saved-custom")
         #expect(preferences.prioritizedDevicesData == priorities)
         manager.beginRecordingInputSelection()
         #expect(manager.getCurrentDevice() == 1)
-        manager.rememberRecordingInputDevice(id: 2)
+        manager.confirmRecordingInputSelection(.device("scarlett"), deviceID: 2)
         manager.isRecordingActive = false
         #expect(manager.getCurrentDevice() == 1)
         #expect(preferences.prioritizedDevicesData == priorities)
     }
 
-    @Test @MainActor func nonPriorityChoiceIsSavedAndUnknownOrIdleChoicesDoNotWrite() throws {
+    @Test(arguments: [AudioInputMode.systemDefault, .custom, .prioritized]) @MainActor
+    func recordingChoiceIsTemporaryInEverySavedMode(mode: AudioInputMode) throws {
         let suite = "RecorderInputDeviceTests-" + UUID().uuidString
         let preferences = try #require(UserDefaults(suiteName: suite))
         defer { preferences.removePersistentDomain(forName: suite) }
-        preferences.audioInputModeRawValue = AudioInputMode.systemDefault.rawValue
-        preferences.selectedAudioDeviceUID = "old"
+        preferences.audioInputModeRawValue = mode.rawValue
+        preferences.selectedAudioDeviceUID = "saved"
+        preferences.selectedAudioDeviceModelUID = "saved-model"
+        preferences.prioritizedDevicesData = try JSONEncoder().encode([
+            PrioritizedDevice(id: "saved", name: "Saved", priority: 0)
+        ])
         let manager = AudioDeviceManager(preferences: preferences,
-            inputDevices: [(1, "jlab", "JLab")], notificationCenter: NotificationCenter())
-        manager.rememberRecordingInputDevice(id: 1)
-        #expect(preferences.selectedAudioDeviceUID == "old")
-        manager.isRecordingActive = true
-        manager.rememberRecordingInputDevice(id: 999999)
-        #expect(preferences.selectedAudioDeviceUID == "old")
-        manager.rememberRecordingInputDevice(id: 1)
-        #expect(manager.inputMode == .custom)
-        #expect(preferences.audioInputModeRawValue == AudioInputMode.custom.rawValue)
-        #expect(preferences.selectedAudioDeviceUID == "jlab")
+            inputDevices: [(1, "saved", "Saved"), (2, "temporary", "Temporary")],
+            notificationCenter: NotificationCenter(), systemDefaultDevice: { 1 })
+        manager.selectedDeviceID = 1
+        let before = preferences.persistentDomain(forName: suite) as NSDictionary?
+        manager.confirmRecordingInputSelection(.device("temporary"), deviceID: 2)
+        #expect(manager.recordingInputOverride == nil)
+        #expect(manager.beginRecordingInputSelection() == 1)
+        manager.confirmRecordingInputSelection(.device("unknown"), deviceID: 999999)
+        #expect(manager.recordingInputOverride == nil)
+        manager.confirmRecordingInputSelection(.device("temporary"), deviceID: 2)
+        #expect(manager.getCurrentDevice() == 2)
+        #expect(manager.selectedDeviceID == 1)
+        #expect(manager.inputMode == mode)
+        #expect(preferences.persistentDomain(forName: suite) as NSDictionary? == before)
         manager.isRecordingActive = false
         #expect(manager.getCurrentDevice() == 1)
+        #expect(manager.beginRecordingInputSelection() == 1)
+        #expect(preferences.persistentDomain(forName: suite) as NSDictionary? == before)
+    }
+
+    @Test @MainActor func temporarySystemDefaultFollowsChangesAndThenRestoresTheSavedDevice() throws {
+        let suite = "RecorderInputDeviceTests-" + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        preferences.audioInputModeRawValue = AudioInputMode.custom.rawValue
+        preferences.selectedAudioDeviceUID = "saved"
+        var defaultID: AudioDeviceID? = 2
+        let manager = AudioDeviceManager(preferences: preferences,
+            inputDevices: [(1, "saved", "Saved"), (2, "first", "First default"), (3, "next", "Next default")],
+            notificationCenter: NotificationCenter(), systemDefaultDevice: { defaultID })
+        manager.selectedDeviceID = 1
+        let before = preferences.persistentDomain(forName: suite) as NSDictionary?
+        #expect(manager.beginRecordingInputSelection() == 1)
+        manager.confirmRecordingInputSelection(.systemDefault, deviceID: 2)
+        #expect(manager.recordingInputSource == .systemDefault)
+        #expect(manager.getCurrentDevice() == 2)
+        defaultID = 3
+        #expect(manager.getCurrentDevice() == 3)
+        #expect(manager.resolveRecordingInput(.systemDefault)?.uid == "next")
+        #expect(manager.recordingInputOverride == .systemDefault)
+        #expect(manager.inputMode == .custom && manager.selectedDeviceID == 1)
+        #expect(preferences.persistentDomain(forName: suite) as NSDictionary? == before)
+        manager.isRecordingActive = false
+        #expect(manager.getCurrentDevice() == 1)
+        #expect(manager.beginRecordingInputSelection() == 1)
+    }
+
+    @Test func settingsAndRecorderShareSystemDefaultFirstAndTheSameDeviceChoices() throws {
+        let devices = [try #require(RecordingInputDeviceSnapshot(name: "Headset", uid: "headset"))]
+        let choices = MicrophoneSourceOption.options(devices: devices, systemDefaultDeviceName: "Built-in")
+        #expect(choices.map(\.id) == [.systemDefault, .device("headset")])
+        #expect(choices[0].title == "System Default (Built-in)")
+        #expect(MicrophoneSourceOption.options(devices: [], systemDefaultDeviceName: nil).map(\.id) == [.systemDefault])
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for path in ["Views/Settings/AudioSetupView.swift", "Views/Recorder/RecorderComponents.swift"] {
+            let source = try String(contentsOf: root.appendingPathComponent("VoiceInk/" + path), encoding: .utf8)
+            #expect(source.contains("MicrophoneSourceMenu("))
+        }
+        let recorder = try String(contentsOf: root.appendingPathComponent("VoiceInk/Recorder.swift"), encoding: .utf8)
+        #expect(recorder.contains("await self.followSystemDefaultRecordingInput()"))
+        #expect(recorder.contains("deviceManager.confirmRecordingInputSelection(source, deviceID: device.id)"))
+        #expect(!recorder.contains("rememberRecordingInputDevice"))
+    }
+
+    @Test @MainActor func nextRecordingResolvesTheSavedUIDAfterDeviceIDsChange() throws {
+        let suite = "RecorderInputDeviceTests-" + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        preferences.audioInputModeRawValue = AudioInputMode.custom.rawValue
+        preferences.selectedAudioDeviceUID = "saved"
+        let manager = AudioDeviceManager(preferences: preferences,
+            inputDevices: [(1, "saved", "Saved"), (2, "temporary", "Temporary")],
+            notificationCenter: NotificationCenter(), systemDefaultDevice: { 2 })
+        manager.selectedDeviceID = 1
+        #expect(manager.beginRecordingInputSelection() == 1)
+        manager.confirmRecordingInputSelection(.device("temporary"), deviceID: 2)
+        manager.availableDevices = [(2, "temporary", "Temporary"), (3, "saved", "Saved")]
+        #expect(manager.getCurrentDevice() == 2)
+        manager.isRecordingActive = false
+        #expect(manager.beginRecordingInputSelection() == 3)
+        #expect(preferences.selectedAudioDeviceUID == "saved")
     }
 
     @Test @MainActor func bothRecorderLayoutsUseTheSameInputControlWithoutReplacingMicOff() throws {

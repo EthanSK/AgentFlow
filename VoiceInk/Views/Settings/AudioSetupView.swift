@@ -101,14 +101,16 @@ struct AudioSetupView: View {
         .pickerStyle(.menu)
 
         if !usesPriorityOrder {
-            Picker("Microphone", selection: microphoneSourceSelection) {
-                Text(systemDefaultSourceTitle).tag(MicrophoneSourceSelection.systemDefault)
-
-                ForEach(audioDeviceManager.availableDevices, id: \.uid) { device in
-                    Text(device.name).tag(MicrophoneSourceSelection.device(device.uid))
-                }
+            LabeledContent("Microphone") {
+                MicrophoneSourceMenu(
+                    selection: currentMicrophoneSource,
+                    devices: microphoneDevices,
+                    systemDefaultDeviceName: audioDeviceManager.getSystemDefaultDeviceName(),
+                    label: MicrophoneSourceOption.options(devices: microphoneDevices,
+                        systemDefaultDeviceName: audioDeviceManager.getSystemDefaultDeviceName())
+                        .first(where: { $0.id == currentMicrophoneSource })?.title ?? systemDefaultSourceTitle
+                ) { microphoneSourceSelection.wrappedValue = $0 }
             }
-            .pickerStyle(.menu)
         }
 
         Button {
@@ -296,6 +298,12 @@ struct AudioSetupView: View {
         return String(format: String(localized: "System Default (%@)"), name)
     }
 
+    private var microphoneDevices: [RecordingInputDeviceSnapshot] {
+        audioDeviceManager.availableDevices.compactMap {
+            RecordingInputDeviceSnapshot(name: $0.name, uid: $0.uid)
+        }
+    }
+
     private func refreshMicrophones() {
         withAnimation(.easeInOut(duration: 0.35)) {
             refreshIconRotation += 360
@@ -369,9 +377,45 @@ struct AudioSetupView: View {
     }
 }
 
-private enum MicrophoneSourceSelection: Hashable {
-    case systemDefault
-    case device(String)
+struct MicrophoneSourceOption: Identifiable, Equatable {
+    let id: MicrophoneSourceSelection
+    let title: String
+
+    static func options(devices: [RecordingInputDeviceSnapshot],
+                        systemDefaultDeviceName: String?) -> [Self] {
+        let title = systemDefaultDeviceName.map {
+            String(format: String(localized: "System Default (%@)"), $0)
+        } ?? String(localized: "System Default")
+        return [Self(id: .systemDefault, title: title)]
+            + devices.map { Self(id: .device($0.uid), title: $0.name) }
+    }
+}
+
+/// One native dropdown supplies Settings and the recording HUD. Its caller owns
+/// permanence: Settings saves, while the HUD confirms only a capture-local choice.
+struct MicrophoneSourceMenu: View {
+    let selection: MicrophoneSourceSelection?
+    let devices: [RecordingInputDeviceSnapshot]
+    let systemDefaultDeviceName: String?
+    let label: String
+    let onSelect: (MicrophoneSourceSelection) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(MicrophoneSourceOption.options(devices: devices,
+                    systemDefaultDeviceName: systemDefaultDeviceName)) { option in
+                Button { onSelect(option.id) } label: {
+                    if option.id == selection {
+                        Label(option.title, systemImage: "checkmark")
+                    } else {
+                        Text(option.title)
+                    }
+                }
+            }
+        } label: {
+            Text(label).lineLimit(1).truncationMode(.middle)
+        }
+    }
 }
 
 private enum InputRoute: Hashable {

@@ -107,7 +107,13 @@ class Recorder: NSObject, ObservableObject {
         setupAudioDeviceChangedObserver()
         audioHardwareRouteObserver = AudioHardwareRouteObserver { [weak self] in
             Task { @MainActor [weak self] in
-                self?.scheduleCaptureRefresh(reason: "system-audio-route-changed")
+                guard let self else { return }
+                self.scheduleCaptureRefresh(reason: "system-audio-route-changed")
+                // Only a source explicitly following System Default may switch
+                // a healthy open capture after a default-input route change.
+                // Output-only changes still leave the chosen microphone alone.
+                self.deviceManager.objectWillChange.send()
+                await self.followSystemDefaultRecordingInput()
             }
         }
         setupWakeObserver()
@@ -145,7 +151,10 @@ class Recorder: NSObject, ObservableObject {
             queue: .main
         ) { [weak self] notification in
             Task {
-                await self?.handleDeviceSwitchRequired(notification)
+                guard let self else { return }
+                if await self.handleDeviceSwitchRequired(notification) {
+                    await self.followSystemDefaultRecordingInput()
+                }
             }
         }
     }
@@ -180,18 +189,38 @@ class Recorder: NSObject, ObservableObject {
     }
 
     /// The HUD's input selector uses the existing serial, file-preserving hardware
-    /// switch. Save the choice only after that exact capture confirms it; an old
-    /// switch completion cannot change a newer recording's preferences. — GPT-6.1 Sol
-    func selectInputDevice(uid: String, for captureID: UUID?) async {
+    /// switch. The confirmed choice is temporary for this capture; an old switch
+    /// completion cannot select a microphone for a newer recording.
+    func selectInputDevice(_ source: MicrophoneSourceSelection, for captureID: UUID?) async {
         guard let captureID, inputDeviceState.captureID == captureID,
               inputDeviceState.isReady, !isReconfiguring,
-              let device = deviceManager.availableDevices.first(where: { $0.uid == uid }) else { return }
-        let switched = await handleDeviceSwitchRequired(Notification(
-            name: .audioDeviceSwitchRequired, object: nil,
-            userInfo: ["newDeviceID": device.id, "expectedDeviceUID": uid]
-        ))
+              let device = deviceManager.resolveRecordingInput(source) else { return }
+        // Choosing System Default can change the intent without changing hardware.
+        // Keep the current WAV/stream intact when that microphone is already open.
+        let switched: Bool
+        if inputDeviceState.device?.uid == device.uid {
+            switched = true
+        } else {
+            switched = await handleDeviceSwitchRequired(Notification(
+                name: .audioDeviceSwitchRequired, object: nil,
+                userInfo: ["newDeviceID": device.id, "expectedDeviceUID": device.uid]
+            ))
+        }
         guard switched, inputDeviceState.captureID == captureID else { return }
-        deviceManager.rememberRecordingInputDevice(id: device.id)
+        deviceManager.confirmRecordingInputSelection(source, deviceID: device.id)
+        logger.notice("Recording input choice confirmed scope=current-capture followsSystemDefault=\(source == .systemDefault, privacy: .public) deviceID=\(device.id, privacy: .public)")
+        // A new default may arrive during the serial hardware switch. Reconcile
+        // that actual route change after confirmation, without a timer or polling.
+        await followSystemDefaultRecordingInput()
+    }
+
+    private func followSystemDefaultRecordingInput() async {
+        guard deviceManager.isRecordingActive, !isReconfiguring,
+              deviceManager.recordingInputSource == .systemDefault,
+              let captureID = inputDeviceState.captureID, inputDeviceState.isReady,
+              let target = deviceManager.resolveRecordingInput(.systemDefault),
+              inputDeviceState.device?.uid != target.uid else { return }
+        await selectInputDevice(.systemDefault, for: captureID)
     }
 
     @discardableResult
@@ -231,6 +260,7 @@ class Recorder: NSObject, ObservableObject {
             guard inputDeviceState.confirmDevice(
                 deviceManager.recordingInputDeviceSnapshot(for: newDeviceID), for: captureID
             ) else { return false }
+            deviceManager.confirmRecordingDevice(id: newDeviceID)
 
             // Notify user about the switch
             if let deviceName = deviceManager.availableDevices.first(where: { $0.id == newDeviceID })?.name {
