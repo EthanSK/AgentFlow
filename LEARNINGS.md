@@ -1,5 +1,43 @@
 # Learnings
 
+## 2026-12-10 — Beach and surf website theme
+
+Ethan asked for the website to be beach and surf themed, "with fable". Claude Fable 5.2
+authored this redesign at that explicit request; the standing Opus-only website authorship
+rule in `AGENTS.md` is otherwise unchanged. All copy, sections, the demo's words and timing,
+the recorder pictures and the promo video are as before. The promo video was not re-rendered,
+so its frames keep the earlier wallpaper.
+
+The scenery is one `aria-hidden` element, `.sea`, inside the demo figure: sky, sun, three
+swell strips, open water, the icon's surfer and the shoreline. Three layout facts were each
+observed breaking before they were fixed:
+
+- `.sea` is a grid item of `.demo` at `z-index: -1`, so it paints behind the header and
+  headline too. No element between it and the page root may create a stacking context.
+- Because `.sea` occupies the demo's cells, every demo part needs an explicit `grid-column`
+  and `grid-row`. Left to automatic placement, the panes moved to a second column on phones
+  and the caption collapsed to zero width. The single column must be `minmax(0, 1fr)`, or
+  the 100vw-wide sea stretches the track and the page scrolls sideways.
+- The wide layout centres the demo's parts vertically, so `.sea` needs `align-self: stretch`
+  to fill its row.
+
+The surfer stays on the wave because its ride and the front swell share one speed (480px per
+8s) and the ride's start and length are whole waves. A probe measured the board 120px ahead
+of a crest (a quarter wave) at every sample, at 1440px and 390px widths, while moving, after
+Pause, after Play and after reload. Waves move only under `.waves-on`, which `script.js` adds
+only without Reduce Motion; the Pause waves button and its remembered choice, keyboard use,
+resting while off screen, the still Reduce Motion picture and the no-JavaScript picture were
+each checked. Keep both button labels in `index.html`.
+
+The share card's backdrop and header colours follow the theme. Render
+`docs/assets/social-card.svg` to the 1200×630 PNG with headless Chromium, view it, and set
+both `social-card.png?v=` values in `index.html` to the first 12 characters of the PNG's
+SHA-256.
+
+Verification was headless Chromium screenshots at 1440, 1024, 768, 390 and 320px wide, with
+no console errors and no sideways scrolling, plus the 404 page. Safari and Firefox were not
+run. Website-only pushes under `docs/` do not start the app release workflow.
+
 ## 2026-12-09 — Normalize UUID token spelling across Chrome and Swift
 
 The first controlled H Chat Zoom inspect succeeded, then its immediate set was

@@ -4,25 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#e5eae8">
+  <meta name="theme-color" content="#ffdcd3">
   <meta name="description" content="Speech to text for Mac that pastes your words with the text you highlight and the paths of screenshots you take.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Agent Flow">
   <meta property="og:description" content="Speech to text for Mac that pastes your words with the text you highlight and the paths of screenshots you take.">
   <meta property="og:url" content="https://ethansk.github.io/AgentFlow/">
-  <meta property="og:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=cb61fce6f268">
+  <meta property="og:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=0f5b553db40b">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Agent Flow recorder with a rainbow outline, spoken words, a cyan text selection, a purple screenshot reference, a typed line, Stop and Pause buttons, and a white waveform">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=cb61fce6f268">
+  <meta name="twitter:image" content="https://ethansk.github.io/AgentFlow/assets/social-card.png?v=0f5b553db40b">
   <meta name="twitter:image:alt" content="Agent Flow recorder with a rainbow outline, spoken words, a cyan text selection, a purple screenshot reference, a typed line, Stop and Pause buttons, and a white waveform">
   <link rel="canonical" href="https://ethansk.github.io/AgentFlow/">
   <link rel="icon" href="assets/agentflow-icon.png">
   <link rel="apple-touch-icon" href="assets/agentflow-icon-512.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=rainbow-recorder">
+  <link rel="stylesheet" href="styles.css?v=beach-surf">
   <script>
     // Pre-hide the demo before first paint so autoplay never flashes the finished
     // example. If script.js hasn't taken over within 2.5 s, show everything.
@@ -70,8 +70,16 @@
       answering." footer with "full prompt" linked to the same local viewer. Every Codex
       message gets that footer, however short. No timeline, colour or math markup is added
       to the message; the timeline, with its <app_selection> and <local_screenshot> tags, is
-      only in the viewer and the saved prompt file. The link words use this page's mint, as
-      the ↗ does.
+      only in the viewer and the saved prompt file. The link words use this page's lagoon
+      link colour, as the ↗ does.
+
+      Beach and surf theme (Claude Fable 5.2, 2026-12-10, Ethan's request). The page's
+      scenery is one decorative element, .sea, inside the demo figure: sunset sky, sun,
+      three lines of swell, open water behind the demo, the app icon's own surfer, and
+      the shoreline. It is aria-hidden, holds no text and no controls, and styles.css
+      explains how it is placed and animated. The demo's words, order and timing are
+      unchanged. Its motion runs only when script.js allows it (never with Reduce
+      Motion), and the Pause waves button in the caption stops it.
     -->
     <section class="hero" aria-labelledby="hero-title" data-demo-root data-stop-at="3050">
       <div class="wrap">
@@ -103,7 +111,59 @@
         </div>
 
         <figure class="demo" data-demo>
-          <div class="pane">
+          <!--
+            The sea: scenery only. Layers paint in this order, back to front: sun, far
+            swell, middle swell, front swell, open water, the sun's glint, the
+            shoreline, then the surfer. The surfer is the rider, board and tail spray
+            from design/agentflow-surfer.svg (the app icon's source), cropped to the
+            rider; keep it in step with that file if the icon changes.
+            — Claude Fable 5.2
+          -->
+          <div class="sea" aria-hidden="true" data-sea>
+            <div class="sun"></div>
+            <div class="swell swell-back"></div>
+            <div class="swell swell-mid"></div>
+            <div class="swell swell-front"></div>
+            <div class="sea-water"></div>
+            <div class="sea-glint"></div>
+            <div class="sea-shore"></div>
+            <div class="surfer" data-surfer>
+              <svg viewBox="100 190 790 640" focusable="false">
+                <defs>
+                  <linearGradient id="surf-board" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#FFE872"/>
+                    <stop offset="0.5" stop-color="#FFC93F"/>
+                    <stop offset="1" stop-color="#FF9B2F"/>
+                  </linearGradient>
+                </defs>
+                <g transform="translate(-12 -32)">
+                  <path d="M262 700C206 690 156 650 128 586C170 626 210 648 250 652C218 622 196 586 190 536C222 580 262 628 300 676Z" fill="#F6FFFD"/>
+                  <g transform="translate(512 748) rotate(10)">
+                    <path d="M-340 6C-345 -24 -320 -38 -262 -38L150 -38C262 -38 336 -20 362 -2C336 18 262 38 150 38L-262 38C-318 38 -338 30 -340 6Z" transform="translate(4 16)" fill="#062A55" fill-opacity="0.35"/>
+                    <path d="M-340 6C-345 -24 -320 -38 -262 -38L150 -38C262 -38 336 -20 362 -2C336 18 262 38 150 38L-262 38C-318 38 -338 30 -340 6Z" fill="url(#surf-board)"/>
+                    <path d="M-290 -30L230 -30" fill="none" stroke="#FFF6C8" stroke-width="6" stroke-linecap="round" stroke-opacity="0.7"/>
+                    <path d="M-300 -2L318 -2" fill="none" stroke="#FF4F6E" stroke-width="14" stroke-linecap="round"/>
+                    <rect x="-178" y="-66" width="78" height="34" rx="17" fill="#151A40"/>
+                    <rect x="80" y="-66" width="84" height="34" rx="17" fill="#151A40"/>
+                  </g>
+                  <g fill="none" stroke="#151A40" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M494 518L452 600L384 667" stroke-width="74"/>
+                    <path d="M508 512L614 580L640 712" stroke-width="82"/>
+                    <path d="M528 372L432 340L352 272" stroke-width="60"/>
+                    <path d="M598 386L700 420L794 470" stroke-width="60"/>
+                    <path d="M588 343L604 308" stroke-width="50"/>
+                  </g>
+                  <g fill="#151A40">
+                    <path d="M460 545C454 487 470 420 502 372C524 337 569 324 604 343C633 359 633 401 614 433L560 522C544 551 476 564 460 545Z"/>
+                    <circle cx="612" cy="292" r="56"/>
+                    <path d="M572 254C540 242 508 252 484 276C516 270 546 278 568 292Z"/>
+                  </g>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="pane pane-mac">
             <!--
               Abstract Mac screen, so the recorder reads as a floating macOS panel rather
               than a web chat box. Everything except the HUD is decorative and hidden from
@@ -192,7 +252,7 @@
             <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 12h15m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
 
-          <div class="pane">
+          <div class="pane pane-codex">
             <p class="pane-label">Pasted into Codex</p>
             <div class="composer">
               <p class="msg msg-open step" data-at="3300"><span class="prompt-link" aria-hidden="true">↗</span><span class="sr-only">Full prompt link.</span> Rename this function <code class="marker">&lt;selection&gt;</code> and make the empty state look like this. <code class="marker">&lt;screenshot&gt;</code> Call it fetchRows.</p>
@@ -201,7 +261,21 @@
           </div>
 
           <figcaption class="demo-caption">
-            <button class="replay" type="button" data-demo-replay hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Replay</button>
+            <!--
+              Replay restarts the demo. Pause waves stops the sea's motion, and Play
+              waves starts it again (WCAG 2.2.2: the waves run longer than five
+              seconds, so a visitor must be able to stop them). script.js shows this
+              second button only when the waves can move, swaps which of its two
+              labels is visible, and remembers the choice on this device. Both labels
+              live here, not in script.js. — Claude Fable 5.2
+            -->
+            <div class="demo-controls">
+              <button class="replay" type="button" data-demo-replay hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Replay</button>
+              <button class="replay" type="button" data-waves-toggle hidden>
+                <span class="replay-face" data-waves-label="pause"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Pause waves</span>
+                <span class="replay-face" data-waves-label="play" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Play waves</span>
+              </button>
+            </div>
             <ul class="facts">
               <li>Live words stay in the recorder until you stop, then paste once.</li>
               <li>In Codex, your words arrive as plain, editable text, with &lt;selection&gt; and &lt;screenshot&gt; markers where you made them. The opening is never colour-styled.</li>
@@ -505,6 +579,6 @@ cd AgentFlow
     </div>
   </footer>
 
-  <script src="script.js?v=rainbow-recorder"></script>
+  <script src="script.js?v=beach-surf"></script>
 </body>
 </html>

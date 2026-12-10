@@ -104,6 +104,90 @@
     }
   }
 
+  // The sea (beach and surf theme, Claude Fable 5.2, 2026-12-10). index.html holds
+  // the scenery and styles.css draws and animates it; this only decides whether it
+  // may move. The waves never move with Reduce Motion or without JavaScript.
+  //   - .waves-on on <html> starts every wave animation in the same frame, which is
+  //     what keeps the surfer on its wave.
+  //   - The Pause waves button toggles .waves-paused and swaps its two labels, both
+  //     of which live in index.html. The choice is remembered on this device; a
+  //     blocked or full localStorage just means it isn't remembered.
+  //   - The motion also rests while the sea is scrolled out of view, so it costs
+  //     nothing while someone reads the rest of the page.
+  //   - --ride-a and --ride-n (whole waves, 480px each) size the surfer's ride to the
+  //     window: start just off the left edge, end just off the right. Both stay
+  //     whole numbers, so resizing can never move the surfer off its wave.
+  var sea = document.querySelector("[data-sea]");
+  var wavesToggle = document.querySelector("[data-waves-toggle]");
+  if (sea && !(reduceMotion && reduceMotion.matches)) {
+    var docRoot = document.documentElement;
+    var surfer = sea.querySelector("[data-surfer]");
+    var waveLength = 480;
+    var wavesKey = "agentflow-waves";
+
+    var sizeRide = function () {
+      if (!surfer) return;
+      // offsetLeft/offsetWidth are layout positions, so the running ride (a
+      // transform) doesn't affect them.
+      var before = Math.ceil((surfer.offsetLeft + surfer.offsetWidth) / waveLength);
+      var after = Math.ceil((sea.clientWidth - surfer.offsetLeft) / waveLength);
+      sea.style.setProperty("--ride-a", String(Math.max(1, before)));
+      sea.style.setProperty("--ride-n", String(Math.max(1, before) + Math.max(1, after)));
+    };
+
+    var readPaused = function () {
+      try {
+        return window.localStorage.getItem(wavesKey) === "paused";
+      } catch (error) {
+        return false;
+      }
+    };
+
+    var showPaused = function (paused) {
+      docRoot.classList.toggle("waves-paused", paused);
+      if (!wavesToggle) return;
+      Array.prototype.forEach.call(wavesToggle.querySelectorAll("[data-waves-label]"), function (face) {
+        // While paused the button offers Play waves; while moving, Pause waves.
+        face.hidden = (face.getAttribute("data-waves-label") === "play") !== paused;
+      });
+    };
+
+    sizeRide();
+    showPaused(readPaused());
+    docRoot.classList.add("waves-on");
+
+    var resizeTimer = null;
+    window.addEventListener("resize", function () {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(sizeRide, 150);
+    });
+
+    if (wavesToggle) {
+      wavesToggle.hidden = false;
+      wavesToggle.addEventListener("click", function () {
+        var paused = !docRoot.classList.contains("waves-paused");
+        showPaused(paused);
+        try {
+          if (paused) {
+            window.localStorage.setItem(wavesKey, "paused");
+          } else {
+            window.localStorage.removeItem(wavesKey);
+          }
+        } catch (error) {
+          // Not remembered; the button still works for this visit.
+        }
+      });
+    }
+
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          sea.classList.toggle("is-resting", !entry.isIntersecting);
+        });
+      }).observe(sea);
+    }
+  }
+
   // Download button. The official latest published release (GitHub excludes drafts
   // and prereleases from /releases/latest) is the single source of truth. The ZIP URL
   // is taken from that release's own asset list, never built from the tag, so a
