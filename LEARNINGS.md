@@ -1,5 +1,16 @@
 # Learnings
 
+---
+**Date:** 2026-12-10T20:20:47Z
+**Trigger:** Ethan requested multiline floating errors and a paused dismissal countdown while hovering.
+**Symptom:** Floating errors clipped long messages and their dismissal timer continued while the pointer was over them.
+**Root cause:** The error view capped text at two lines and owned a progress timer independent of the manager dismissal timer. Pausing only the view would leave expiry running.
+**Fix:** Use one monotonic remaining-time budget for both the existing panel dismissal and progress bar. Error text grows vertically. Hover pauses errors and leaving resumes the remainder; retain an initial hover received before timer start and invalidate replaced presentations.
+**Commit:** f2c4bbe1
+**Guard:** NotificationCountdownTests covers long/repeated/initial hover, expiry exactly once, replaced and persistent presentations, plus an actual 380pt native multiline renderer. Keep notification replacement/retry/copy, persistent quit, recorder placement and mandatory Primary/Next/HUD-only guards. Native fixture and budget tests do not establish physical pointer acceptance.
+---
+
+
 ## 2026-12-10 — Local preflight must address a recurring hosted mechanism
 
 The same real-clock outline function failed native release runs48151498940,
