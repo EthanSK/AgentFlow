@@ -11,6 +11,54 @@
 ---
 
 
+
+## 2026-12-10 — A short Gemini smoke test did not qualify sustained dictation
+
+Build608 connected and completed short synthetic tests and an initial natural
+recording, but later real recordings lost the live connection and received
+HTTP503 from completed-audio recovery. Preserve the WAV and local draft; these
+failures do not justify returning a truncated live result or discarding audio.
+A bounded43.5625s failed WAV replay through the restored GPT Live model returned
+two completed sections covering the whole recording. The provider errors are
+confirmed; a Google-wide outage or a client-free root cause is not established.
+
+Ethan requested GPT Live immediately and Gemini only after confidence is earned.
+He explicitly approved a closed-app settings restore because the desktop mouse
+tool was unavailable and the hover-only Mode edit controls could not be used
+without his cursor. Only the seven Mode model/language/realtime fields changed;
+History, audio, keys, other Mode fields and the cleared shortcut were preserved.
+The exact approval is in chat01a26121-2797-7441-8faa-0ff9c5f5cf0c. This is scoped
+rollback approval, not standing permission for direct preference writes.
+The floating-error fix proceeds separately from the stable main revision.
+
+
+## 2026-12-10 — Gemini Smart finals can replace or deliberately remove speech
+
+The dedicated `gemini-transcribe-live-1` protocol uses cumulative Smart output,
+literal interim previews, and `generationComplete` as well as `turnComplete`.
+An acknowledged final with no `inputTranscription.text` is valid empty output;
+completed-audio silence can return `status: completed`, no `steps`, and zero
+output tokens. Preserve those observed shapes in the sanitized fixture. Do not
+retry an acknowledged Smart deletion or recreate its superseded HUD/recovery
+draft. Missing acknowledgement, dropped audio and provider failure still recover
+from the complete WAV through the matching completed-audio style.
+
+Keep language support specific to the dedicated speech choices: general Gemini
+models retain their existing policy, while `en` becomes the explicit `en-GB`
+hint for dedicated speech. Freeze the full Vocabulary per recording separately
+from OpenAI's keyword shortlist. Each live recording starts with no source text;
+spoken edits cannot reach earlier recordings, selected text, typing or files.
+[The integration contract](GEMINI_TRANSCRIBE.md) owns the detailed behavior.
+
+Source `f082776e` passed 66 named focused tests through Xcode's canonical action
+on the Mini, including the mandatory Primary/Next delivery guards. Its separate
+Release build was Developer ID signed and installed as build608. Native Mode
+pickers saved Smart/en-GB, and a natural installed recording connected in400ms
+and returned its final504ms after Stop with no dropped chunks. These are one-run
+observations, not an accuracy or physical acceptance guarantee. Public release
+remains separate: the Mini had Xcode26.4.1 while the hosted workflow pins26.3,
+so the required matching-toolchain full preflight was not claimed or bypassed.
+
 ## 2026-12-10 — Local preflight must address a recurring hosted mechanism
 
 The same real-clock outline function failed native release runs48151498940,
@@ -8961,6 +9009,12 @@ The recorder's provider logo shows `RecordingSession.transcriptionConfiguration.
 
 Enumerate `TranscriptionModelManager.usableModels` once when opening the menu, then revalidate availability and Mode identity at selection. That enumeration checks Keychain availability and must not run on every waveform/UI refresh. The Mode editor warmup store is configured by the Mode views, so it cannot independently supply a recorder menu before Settings has opened. Reuse `ProviderBrandIcon` and `ProviderDescriptor` assets instead of another logo catalogue. Mini and notch obtain the same manager from their stack, with each mirrored panel observing the session.
 
-The experimental Gemini Transcribe transport remains separate from the stable app; exposing existing provider choices does not qualify or enable that prototype. Agent Flow has no native model-settings MCP adapter at this boundary: its distributed update-readiness control is not a settings transport. The UI action uses the native Mode owner, which a future adapter should expose rather than adding a second settings store.
+At build610 the experimental Gemini Transcribe transport remained separate from the stable app; exposing existing provider choices did not qualify or enable that prototype. Build611 integrates that adapter into the picker for explicit selection. Agent Flow has no native model-settings MCP adapter at this boundary: its distributed update-readiness control is not a settings transport. The UI action uses the native Mode owner, which a future adapter should expose rather than adding a second settings store.
 
 The quick chooser must present one immutable item containing Mode identity and the available models. A Boolean popover plus several separately written State values rendered an empty/default first opening in the native fixture even though the settings owner tests passed. The retained native test opens the real popover, selects its second row after another Mode becomes active, and verifies the original Mode changes while the global model stays intact. Native mini/notch render fixtures also need explicit bounds for GeometryReader-based notch content; a nonzero 1x1 snapshot is not visual coverage.
+
+### 2026-12-10 — Distinguish Gemini service recovery from app qualification
+
+Google documents HTTP503 as transient service overload/unavailability; a generic Gemini outage dashboard cannot establish that a specific Transcribe endpoint was healthy earlier. Retain raw per-attempt outcomes without automatic retries, check the first fresh connection separately, and replay the same failed WAV through live and completed-audio paths. Verify native URLSession/header behavior as well as a direct service client; a protocol-level success does not qualify the complete capture/delivery pipeline or sustained daily use. A short retest of this adapter's setup/accumulator passed eight live and four completed-audio requests, including four successful replays of the failed43.6-second clip, while the normal GPT selection stayed untouched.
+
+Do not infer Live model availability solely from the REST model catalogue: the observed catalogue omitted `gemini-transcribe-live-1`, while both direct and native Live connections to it succeeded. Google release notes confirm these dedicated models launched10December2026; that timing alone does not prove launch load caused an incident.

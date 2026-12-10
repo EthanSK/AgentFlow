@@ -255,7 +255,8 @@ class TranscriptionPipeline {
         var skipPostProcessingNow = skipPostProcessing()
         var completionDispositionNow = RecordingCompletionDisposition.normalDelivery
         var autoSendDispositionNow = RecordingAutoSendDisposition.configured
-        let recoverablePartialTranscriptNow = recoverablePartialTranscript()
+        var recoverablePartialTranscriptNow = recoverablePartialTranscript()
+        var hasAuthoritativeEmptyGeminiResult = false
         // Numeric stage timings only (milliseconds). They separate the local
         // finish costs that earlier elapsed-interval traces could not assign.
         var stageTimings = PipelineStageTimings()
@@ -420,7 +421,8 @@ class TranscriptionPipeline {
                 referencesForEditedSpeech().filter(\.isTypedText), with: ""
             )
             let recovery = TranscriptionCancellationRecovery.resolve(
-                completedCandidates + [recoverablePartialTranscriptNow, typedOnlyRecovery]
+                hasAuthoritativeEmptyGeminiResult ? [typedOnlyRecovery]
+                    : completedCandidates + [recoverablePartialTranscriptNow, typedOnlyRecovery]
             )
             let retainedText: String?
             switch recovery {
@@ -516,8 +518,18 @@ class TranscriptionPipeline {
             // Classify BEFORE output filtering so discarded provider boilerplate
             // cannot masquerade as a successful empty recognition. Other providers
             // retain their stricter empty-result contract.
-            let completedWithoutRecognizedSpeech = model.provider == .openAI
+            let isGeminiTranscribe = model.provider == .gemini
+                && GeminiTranscribeConfiguration.style(for: model.name) != nil
+            let completedWithoutRecognizedSpeech = (model.provider == .openAI || isGeminiTranscribe)
                 && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if isGeminiTranscribe && completedWithoutRecognizedSpeech {
+                // Smart may deliberately delete every word. Its acknowledged final
+                // outranks literal HUD commands, including in History and late Cancel.
+                // Independently authored typing/screenshots still follow the normal route.
+                hasAuthoritativeEmptyGeminiResult = true
+                recoverablePartialTranscriptNow = ""
+                transcription.snapshotRealtimeDraft(nil)
+            }
             text = TranscriptionOutputFilter.filter(text)
             if hasCapturedAudio && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && !completedWithoutRecognizedSpeech {
@@ -531,7 +543,7 @@ class TranscriptionPipeline {
                 // Context uses the ordinary final-message route below; no context and
                 // no words remains a no-op before paste/Return.
                 transcription.preservesOriginalAudioForRecovery = true
-                vippLog.info("pipeline: OpenAI completed with no recognized speech; retaining captured context and audio")
+                vippLog.info("pipeline: provider completed with no recognized speech; retaining captured context and audio")
             }
             let transcriptionDuration = Date().timeIntervalSince(transcriptionStart)
             vippLog.info("pipeline: transcribe SUCCESS chars=\(text.count, privacy: .public) digest=\(TranscriptionLineageDigest.make(text), privacy: .public) elapsed=\(transcriptionDuration, format: .fixed(precision: 3), privacy: .public)s \(jobIdentity.logDescription, privacy: .public)")

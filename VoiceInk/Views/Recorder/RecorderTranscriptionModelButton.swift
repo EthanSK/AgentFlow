@@ -40,7 +40,7 @@ struct RecorderTranscriptionModelButton: View {
             // Item presentation delivers one coherent payload on the first click;
             // separate State writes can leave SwiftUI's first popover stale.
             selection = Selection(modeID: mode?.id, modeName: mode?.name ?? "",
-                                  models: modelManager.usableModels)
+                                  models: TranscriptionModelRegistry.modelsForSelection(modelManager.usableModels))
         } label: {
             modelIcon(displayedModel, size: buttonSize)
                 .contentShape(Rectangle())

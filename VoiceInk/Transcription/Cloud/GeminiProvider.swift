@@ -6,9 +6,27 @@ struct GeminiProvider: CloudProvider {
     let modelProvider: ModelProvider = .gemini
     let providerKey: String = "Gemini"
     let languageCodes: [String]? = nil
-    let includesAutoDetect: Bool = false
+    let includesAutoDetect: Bool = true
 
-    var models: [CloudModel] {[
+    var models: [CloudModel] {
+        let speechModels = [true, false].flatMap { live in
+            GeminiTranscribeConfiguration.Style.allCases.map { style in
+                let title = style == .smart ? "Smart" : "Verbatim"
+                return CloudModel(
+                    name: (live ? GeminiTranscribeConfiguration.liveModel : GeminiTranscribeConfiguration.fileModel) + "-" + style.rawValue.lowercased(),
+                    displayName: "Gemini Transcribe \(live ? "Live " : "")1 (\(title))",
+                    description: style == .smart
+                        ? "Removes fillers, formats text and applies spoken edits to this recording. Commands intended for an agent may also be applied."
+                        : "Transcribes spoken words without Smart voice edits. Includes language and Vocabulary hints.",
+                    provider: .gemini, speed: live ? 0.95 : 0.8, accuracy: 0.98,
+                    isMultilingual: true, supportsStreaming: live,
+                    supportedLanguages: GeminiTranscribeConfiguration.languages
+                )
+            }
+        }
+        // Scores are picker metadata, not measured error rates. Preserve Google's
+        // general audio-understanding models as separate existing choices.
+        return speechModels + [
         CloudModel(
             name: "gemini-2.5-pro",
             displayName: "Gemini 2.5 Pro",
@@ -49,9 +67,16 @@ struct GeminiProvider: CloudProvider {
             isMultilingual: true,
             supportedLanguages: LanguageDictionary.forProvider(isMultilingual: true, provider: .gemini)
         )
-    ]}
+        ]
+    }
 
     func transcribe(audioData: Data, fileName: String, apiKey: String, model: String, language: String?, prompt: String?, customVocabulary: [String]) async throws -> String {
+        if let style = GeminiTranscribeConfiguration.style(for: model) {
+            return try await GeminiCompletedAudioTranscriber.transcribe(
+                audio: audioData, apiKey: apiKey, style: style,
+                language: language, vocabulary: customVocabulary
+            )
+        }
         return try await GeminiTranscriptionClient.transcribe(
             audioData: audioData,
             apiKey: apiKey,
@@ -59,7 +84,9 @@ struct GeminiProvider: CloudProvider {
         )
     }
 
-    func makeStreamingProvider(modelContext: ModelContext) -> (any StreamingTranscriptionProvider)? { nil }
+    func makeStreamingProvider(modelContext: ModelContext) -> (any StreamingTranscriptionProvider)? {
+        GeminiStreamingProvider(modelContext: modelContext)
+    }
 
     func verifyAPIKey(_ key: String) async -> (isValid: Bool, errorMessage: String?) {
         return await GeminiTranscriptionClient.verifyAPIKey(key)

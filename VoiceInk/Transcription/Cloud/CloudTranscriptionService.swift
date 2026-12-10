@@ -66,13 +66,15 @@ class CloudTranscriptionService: TranscriptionService {
                 model: model.name,
                 language: language,
                 prompt: transcriptionPrompt(from: context, provider: model.provider),
-                // Only OpenAI's realtime/fallback pair owns a per-recording keyword
-                // snapshot. Every other provider keeps its existing live-fetch behavior;
-                // otherwise its streaming half and batch fallback could silently differ.
+                // Dedicated Gemini speech and OpenAI each own matching live/fallback
+                // snapshots. All other providers retain their existing live fetch.
+                // Gemini does not inherit OpenAI's shortlist or chat-context prompt.
                 customVocabulary: model.provider == .openAI
                     ? context.customVocabulary(orLiveFetch: {
                         OpenAIKeywordSelection.selected(from: getCustomDictionaryTerms())
                     })
+                    : (model.provider == .gemini && GeminiTranscribeConfiguration.style(for: model.name) != nil)
+                    ? context.customVocabulary(orLiveFetch: getCustomDictionaryTerms)
                     : getCustomDictionaryTerms()
             )
         } catch let error as CloudTranscriptionError {

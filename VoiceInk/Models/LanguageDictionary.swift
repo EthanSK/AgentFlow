@@ -27,6 +27,10 @@ enum TranscriptionLanguageSupport {
     static func validLanguageOrFallback(_ language: String?, for model: any TranscriptionModel, realtimeEnabled: Bool? = nil) -> String {
         let languages = languages(for: model, realtimeEnabled: realtimeEnabled)
 
+        if model.provider == .gemini, GeminiTranscribeConfiguration.style(for: model.name) != nil,
+           let hint = GeminiTranscribeConfiguration.languageCodes(language).first,
+           languages[hint] != nil { return hint }
+
         if let language, languages[language] != nil {
             return language
         }
@@ -46,6 +50,12 @@ enum TranscriptionLanguageSupport {
         return languages.keys.sorted { lhs, rhs in
             languages[lhs, default: lhs] < languages[rhs, default: rhs]
         }.first ?? "en"
+    }
+
+    /// General Gemini audio models autodetect, but dedicated speech models accept
+    /// explicit locale hints in every native language picker. — GPT-6.1 Sol
+    static func supportsHints(for model: any TranscriptionModel) -> Bool {
+        model.provider != .gemini || GeminiTranscribeConfiguration.style(for: model.name) != nil
     }
 
     private static func assemblyAILanguages(usesRealtime: Bool) -> [String: String] {

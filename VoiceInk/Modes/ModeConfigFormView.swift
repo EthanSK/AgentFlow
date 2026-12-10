@@ -171,7 +171,7 @@ struct ModeConfigFormView: View {
                 )
 
                 Picker("Model", selection: modelBinding) {
-                    ForEach(warmupSnapshot.usableTranscriptionModels, id: \.name) { model in
+                    ForEach(TranscriptionModelRegistry.modelsForSelection(warmupSnapshot.usableTranscriptionModels), id: \.name) { model in
                         Text(model.displayName).tag(model.name as String?)
                     }
                 }
@@ -635,7 +635,7 @@ struct ModeConfigFormView: View {
         guard let selectedModelName = effectiveModelName,
               let model = warmupSnapshot.transcriptionModel(named: selectedModelName)
         else { return false }
-        return model.provider == .gemini
+        return !TranscriptionLanguageSupport.supportsHints(for: model)
     }
 
     private func availableLanguages(for model: any TranscriptionModel) -> [String: String] {

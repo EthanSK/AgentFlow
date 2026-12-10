@@ -101,8 +101,9 @@ enum StreamingFinalTextDisposition: Equatable {
     case deliver(String)
     case useBatchFallback
 
-    static func resolve(_ text: String, audioWasComplete: Bool = true) -> Self {
+    static func resolve(_ text: String, audioWasComplete: Bool = true, hasAuthoritativeEmptyTranscript: Bool = false) -> Self {
         guard audioWasComplete else { return .useBatchFallback }
+        if hasAuthoritativeEmptyTranscript { return .deliver(text) }
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? .useBatchFallback
             : .deliver(text)
@@ -176,6 +177,7 @@ final class StreamingTranscriptionSession: TranscriptionSession {
         // older job's formatting, enhancement, or destination delivery. The immutable
         // finalization task still preserves FIFO delivery and exact audio identity.
         eagerlyFinalizesAfterStop = model.provider == .assemblyAI || model.provider == .openAI
+            || (model.provider == .gemini && GeminiTranscribeConfiguration.isLive(model.name))
         logger.notice("Streaming session prepare model=\(model.displayName, privacy: .public)")
 
         // Return callback immediately; WebSocket connects in background
@@ -267,7 +269,8 @@ final class StreamingTranscriptionSession: TranscriptionSession {
                 let text = try await streamingService.stopAndGetFinalText()
                 switch StreamingFinalTextDisposition.resolve(
                     text,
-                    audioWasComplete: streamingService.audioWasComplete
+                    audioWasComplete: streamingService.audioWasComplete,
+                    hasAuthoritativeEmptyTranscript: streamingService.hasAuthoritativeEmptyTranscript
                 ) {
                 case .deliver(let finalText):
                     logger.notice("Streaming transcript received elapsed=\(Date().timeIntervalSince(start), format: .fixed(precision: 3), privacy: .public)s chars=\(finalText.count, privacy: .public)")

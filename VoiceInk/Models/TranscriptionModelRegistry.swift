@@ -2,6 +2,24 @@ import Foundation
 
 enum TranscriptionModelRegistry {
 
+    // Ethan wants the new dedicated speech models and GPT Live first in both
+    // model dropdowns. Sort only presentation: registry order also owns runtime
+    // fallback selection and must not silently change a Mode. — GPT-6.1 Sol
+    static func modelsForSelection(_ models: [any TranscriptionModel]) -> [any TranscriptionModel] {
+        let preferred = [
+            GeminiTranscribeConfiguration.smartLiveChoice,
+            OpenAITranscriptionConfiguration.liveModelName,
+            GeminiTranscribeConfiguration.liveModel + "-verbatim",
+            GeminiTranscribeConfiguration.fileModel + "-smart",
+            GeminiTranscribeConfiguration.fileModel + "-verbatim"
+        ]
+        return models.enumerated().sorted { lhs, rhs in
+            let left = preferred.firstIndex(of: lhs.element.name) ?? preferred.count
+            let right = preferred.firstIndex(of: rhs.element.name) ?? preferred.count
+            return left == right ? lhs.offset < rhs.offset : left < right
+        }.map(\.element)
+    }
+
     static var models: [any TranscriptionModel] {
         return predefinedModels + CustomCloudModelManager.shared.customModels
     }

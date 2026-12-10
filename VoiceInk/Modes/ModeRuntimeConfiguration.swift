@@ -96,6 +96,13 @@ enum ModeRuntimeResolver {
                 modeID: (mode?.isEnabled == true) ? mode?.id : nil,
                 snapshot: requestInputSnapshotCache.snapshot()
             )
+        } else if model.provider == .gemini,
+                  GeminiTranscribeConfiguration.style(for: model.name) != nil,
+                  let requestInputSnapshotCache {
+            requestContext = TranscriptionRequestContext(
+                language: language, prompt: nil,
+                vocabulary: requestInputSnapshotCache.geminiVocabulary()
+            )
         } else {
             requestContext = TranscriptionRequestContext(
                 language: language,

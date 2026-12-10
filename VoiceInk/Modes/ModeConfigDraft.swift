@@ -145,7 +145,7 @@ struct ModeConfigDraft {
     mutating func selectTranscriptionModel(_ model: any TranscriptionModel) {
         selectedTranscriptionModelName = model.name
         isRealtimeTranscriptionEnabled = TranscriptionRealtimeSupport.isAvailable(for: model)
-        if model.provider == .gemini {
+        if !TranscriptionLanguageSupport.supportsHints(for: model) {
             selectedLanguage = "auto"
         } else {
             useCompatibleLanguage(for: model)

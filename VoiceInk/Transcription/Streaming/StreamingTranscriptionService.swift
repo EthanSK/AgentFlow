@@ -223,6 +223,7 @@ class StreamingTranscriptionService {
     private var firstCommitLogged = false
     private var sawProviderError = false
     private(set) var completedEmptyWithoutPartials = false
+    private(set) var hasAuthoritativeEmptyTranscript = false
 
     init(
         modelContext: ModelContext,
@@ -289,6 +290,7 @@ class StreamingTranscriptionService {
         firstCommitLogged = false
         sawProviderError = false
         completedEmptyWithoutPartials = false
+        hasAuthoritativeEmptyTranscript = false
 
         let provider = createProvider(for: model)
         self.provider = provider
@@ -420,6 +422,8 @@ class StreamingTranscriptionService {
         // an error, and a stream with earlier words need the regular fallback.
         completedEmptyWithoutPartials = receivedFinal && finalText.isEmpty
             && !firstPartialLogged && !sawProviderError
+        hasAuthoritativeEmptyTranscript = receivedFinal && finalText.isEmpty
+            && provider.acceptsEmptyFinalTranscript && !sawProviderError
         if let stopStartedAt {
             logger.notice("Streaming stop completed elapsed=\(Date().timeIntervalSince(stopStartedAt), format: .fixed(precision: 3), privacy: .public)s finalChars=\(finalText.count, privacy: .public)")
         }
@@ -633,7 +637,7 @@ class StreamingTranscriptionService {
                         // may mean the server stopped accepting audio during an idle gap.
                         // Mark the stream incomplete so Stop uses the complete WAV instead
                         // of delivering a possibly truncated realtime final.
-                        if self.silenceSleep != nil,
+                        if self.silenceSleep != nil || provider.acceptsEmptyFinalTranscript,
                            self.state == .streaming
                             || (self.state == .committing && self.committedSegments.isEmpty) {
                             self.metrics.markProviderFailure()

@@ -119,8 +119,50 @@ import Testing
         }
     }
 
-    @MainActor @Test func clickOpensTheAvailableModelMenuBeforeSettingsHasBeenOpened() throws {
+    @Test func preferredSpeechChoicesLeadBothPickersWithoutChangingRegistryFallbackOrder() throws {
+        let registry = TranscriptionModelRegistry.models
+        let original = registry.map(\.name)
+        let ordered = TranscriptionModelRegistry.modelsForSelection(registry)
+        let preferred = ["gemini-transcribe-live-1-smart", "gpt-live-transcribe",
+            "gemini-transcribe-live-1-verbatim", "gemini-transcribe-1-smart", "gemini-transcribe-1-verbatim"]
+        #expect(Array(ordered.prefix(5).map(\.name)) == preferred)
+        #expect(ordered.dropFirst(5).map(\.name) == original.filter { !preferred.contains($0) })
+        #expect(TranscriptionModelRegistry.models.map(\.name) == original)
+        #expect(TranscriptionModelRegistry.modelsForSelection([]).isEmpty)
+    }
+
+    @MainActor @Test func sharedQuickAndFullModeSelectionKeepsDedicatedGeminiEnglishHint() throws {
+        try fixture { modes, _ in
+            let mode = ModeConfig(name: "English", isAIEnhancementEnabled: false, selectedLanguage: "en")
+            var draft = ModeConfigDraft(mode: .edit(mode), modeManager: modes)
+            let gemini = try #require(GeminiProvider().models.first { $0.name == GeminiTranscribeConfiguration.smartLiveChoice })
+            draft.selectTranscriptionModel(gemini)
+            #expect(draft.selectedLanguage == "en-GB")
+            #expect(draft.isRealtimeTranscriptionEnabled)
+            let old = try #require(GeminiProvider().models.first { $0.name == "gemini-2.5-flash" })
+            draft.selectTranscriptionModel(old)
+            #expect(draft.selectedLanguage == "auto")
+            #expect(!draft.isRealtimeTranscriptionEnabled)
+        }
+    }
+
+    @MainActor @Test(arguments: [false, true]) func clickOpensTheAvailableModelMenuBeforeSettingsHasBeenOpened(preferredSpeech: Bool) throws {
         try fixture { modes, models in
+            let next = preferredSpeech
+                ? CloudModel(name: "gpt-live-transcribe", displayName: "GPT Live Transcribe", description: "Offline fixture",
+                    provider: .custom, speed: 1, accuracy: 1, isMultilingual: true, supportsStreaming: true,
+                    supportedLanguages: ["en": "English"])
+                : self.next
+            if preferredSpeech {
+                let smart = CloudModel(name: GeminiTranscribeConfiguration.smartLiveChoice,
+                    displayName: "Gemini Transcribe Live 1 (Smart)", description: "Offline fixture",
+                    provider: .custom, speed: 1, accuracy: 1, isMultilingual: true, supportsStreaming: true,
+                    supportedLanguages: ["en-GB": "English (UK)"])
+                // Connected-provider availability is separate from ordering. These
+                // offline rows exercise the real first popover and click without
+                // needing a secret or altering a machine's Keychain.
+                models.allAvailableModels = [first, next, smart]
+            }
             let mode = ModeConfig(name: "Fixture", isAIEnhancementEnabled: false, selectedTranscriptionModelName: first.name)
             modes.configurations = [mode]; modes.activeConfiguration = mode
             let before = Set(NSApp.windows.map(ObjectIdentifier.init))
@@ -154,7 +196,8 @@ import Testing
             let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
             content.cacheDisplay(in: content.bounds, to: bitmap)
             let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            let path = FileManager.default.temporaryDirectory.appendingPathComponent("model-picker-open.png")
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent(preferredSpeech
+                ? "model-picker-preferred.png" : "model-picker-open.png")
             try png.write(to: path, options: .atomic)
             print("MODEL_PICKER_FIXTURE=\(path.path)")
             #expect(modes.getConfiguration(with: mode.id) == mode)
