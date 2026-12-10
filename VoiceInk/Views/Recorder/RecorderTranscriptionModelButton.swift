@@ -24,8 +24,7 @@ struct RecorderTranscriptionModelButton: View {
     private var models: [any TranscriptionModel] {
         // The existing warmup publisher refreshes provider-key/download changes;
         // availability is revalidated by the owner at the click boundary too.
-        _ = warmupStore.snapshot
-        return modelManager.usableModels
+        warmupStore.snapshot.usableTranscriptionModels
     }
 
     private var modelHelp: String {
