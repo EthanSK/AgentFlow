@@ -119,6 +119,48 @@ import Testing
         }
     }
 
+    @MainActor @Test func clickOpensTheAvailableModelMenuBeforeSettingsHasBeenOpened() throws {
+        try fixture { modes, models in
+            let mode = ModeConfig(name: "Fixture", isAIEnhancementEnabled: false, selectedTranscriptionModelName: first.name)
+            modes.configurations = [mode]; modes.activeConfiguration = mode
+            let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+            let panel = NSPanel(contentRect: NSRect(x: 300, y: 300, width: 40, height: 40),
+                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            panel.contentView = NSHostingView(rootView: RecorderTranscriptionModelButton(modelManager: models,
+                recordingModel: first, buttonSize: 22).frame(width: 40, height: 40))
+            panel.orderFrontRegardless()
+            defer {
+                NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) }.forEach { $0.orderOut(nil) }
+                panel.close()
+            }
+            panel.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 20, y: 20), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            }
+            let up = try event(.leftMouseUp)
+            NSApp.postEvent(up, atStart: false)
+            NSApp.sendEvent(try event(.leftMouseDown))
+            NSApp.sendEvent(up)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            let popup = try #require(NSApp.windows.first {
+                $0 !== panel && !before.contains(ObjectIdentifier($0)) && $0.isVisible
+            })
+            let content = try #require(popup.contentView)
+            content.layoutSubtreeIfNeeded()
+            let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent("model-picker-open.png")
+            try png.write(to: path, options: .atomic)
+            print("MODEL_PICKER_FIXTURE=\(path.path)")
+            #expect(modes.getConfiguration(with: mode.id) == mode)
+        }
+    }
+
     @MainActor private func render(_ view: AnyView, name: String) throws {
         let host = NSHostingView(rootView: view.preferredColorScheme(.dark))
         let size = host.fittingSize
