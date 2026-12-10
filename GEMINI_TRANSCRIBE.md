@@ -5,6 +5,16 @@ live disconnections and HTTP503 responses from completed-audio recovery. The
 normal model was restored to GPT Live. The integration remains in draft; short
 synthetic successes and one completed recording do not qualify sustained use.
 
+**Retest, 10 December, 22:08–22:11 UK time:** 12 isolated requests passed without
+automatic retries: eight live sessions (including two native URLSession/header
+checks using this prototype's setup and accumulator) and four completed-audio
+requests. The previously failed 43.6-second clip succeeded in both live checks
+and two completed-audio requests. Fresh first connections also succeeded; live
+final responses arrived 279–677 ms after the test audio ended. No HTTP503 or
+disconnect occurred in this short window. This supports current service recovery,
+not full-day app reliability or a proven launch-day root cause. Normal Modes
+remain on GPT Live; the experimental integration remains held.
+
 
 Agent Flow offers Gemini's dedicated speech models alongside its existing GPT and
 general Gemini models. Each speech model has a **Smart** and **Verbatim** choice
