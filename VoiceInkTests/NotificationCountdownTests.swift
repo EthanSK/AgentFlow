@@ -12,12 +12,15 @@ struct NotificationCountdownTests {
         clock.setPaused(true, at: 13)
         #expect(clock.remaining == 9)
         #expect(clock.progress == 0.75)
-        #expect(!clock.advance(to: 113))
+        let expiredWhileHovered = clock.advance(to: 113)
+        #expect(!expiredWhileHovered)
         #expect(clock.remaining == 9)
         clock.setPaused(false, at: 213)
-        #expect(!clock.advance(to: 221))
+        let expiredBeforeRemainder = clock.advance(to: 221)
+        #expect(!expiredBeforeRemainder)
         #expect(clock.remaining == 1)
-        #expect(clock.advance(to: 222))
+        let expiredAfterRemainder = clock.advance(to: 222)
+        #expect(expiredAfterRemainder)
         #expect(clock.progress == 0)
     }
 
@@ -31,9 +34,11 @@ struct NotificationCountdownTests {
         #expect(clock.remaining == 9)
         clock.setPaused(true, at: 43)
         clock.setPaused(false, at: 90)
-        #expect(!clock.advance(to: 96))
+        let expiredBeforeRemainder = clock.advance(to: 96)
+        #expect(!expiredBeforeRemainder)
         #expect(clock.remaining == 1)
-        #expect(clock.advance(to: 97))
+        let expiredAfterRemainder = clock.advance(to: 97)
+        #expect(expiredAfterRemainder)
     }
 
     @Test func lateHoverCannotResurrectAnExpiredNotification() {
@@ -70,6 +75,22 @@ struct NotificationCountdownTests {
         countdown.setHovered(true)
         countdown.start()
         #expect(expires == 1 && !countdown.isRunning)
+    }
+
+    @Test @MainActor func hoverBeforePresentationStartsKeepsTheFullBudget() {
+        var now: TimeInterval = 0
+        var expires = 0
+        let countdown = NotificationCountdown(duration: 12, now: { now },
+            schedulesTimer: false, onExpired: { expires += 1 })
+        countdown.setHovered(true)
+        countdown.start()
+        now = 100
+        countdown.tick()
+        #expect(countdown.state.remaining == 12 && expires == 0)
+        countdown.setHovered(false)
+        now = 112
+        countdown.tick()
+        #expect(expires == 1)
     }
 
     @Test @MainActor func replacedCountdownCannotExpireOrRestart() {

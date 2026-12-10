@@ -333,7 +333,10 @@ final class NotificationCountdown: ObservableObject {
     }
 
     func setHovered(_ hovered: Bool) {
-        guard isRunning else { return }
+        // The panel can appear under an already-still pointer before start().
+        // Retain that first hover instead of spending its budget unseen.
+        // Found and fixed by GPT-6.1 Sol.
+        guard !hasEnded else { return }
         state.setPaused(hovered, at: now())
         finishIfExpired()
     }
