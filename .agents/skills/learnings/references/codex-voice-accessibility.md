@@ -1,6 +1,25 @@
 # Codex Voice controls and exposure
 
-## Longer local recovery — 8 December 2026, build 603 source
+## Current policy — direct configured shortcuts, 10 December 2026
+
+Ethan explicitly superseded the November state-reading prerequisite:
+“Everything that has a [Codex] shortcut should just send the shortcut directly
+without any ... accessibility checks.” For Agent Flow recording mute/restore,
+dispatch the existing configured Codex microphone and speaker shortcuts directly.
+Do not put AX exposure, UI-state preflight/readback, control discovery or a retry
+loop before those commands. Do not silently restore the older gate below.
+
+Keep native call/process identity, recording ownership, current bindings and
+accepted command spacing. One Start owns at most one Stop inverse per channel;
+overlapping captures inherit that ownership, stale/duplicate Stops never replay
+it, and replacement/ended calls do not receive an old inverse. A sent toggle does
+not establish prior or final mute state: log Sent and unverified rather than
+claiming an observed mute or preservation of manual mute state. Existing manual
+state cannot be inferred by this direct path. No focus movement or live test
+toggle is added. Historical state-reading policies below are retained as dated
+history, not active requirements for this path.
+
+## Historical longer local recovery (superseded) — 8 December 2026, build 603 source
 
 Ethan asked to try mute/restore for longer because it gives up too early.
 Local Start and owned Stop retain the first ten fast checks, then allow ten
@@ -20,7 +39,7 @@ the hold. That reply confirms admission only, not mic/speaker state. Final
 release and expiry still use existing cancellation and last-owner restoration.
 An already-running read can finish after its deadline, but cannot post late.
 
-## One pending toggle per channel — 6 December 2026, build 596
+## Historical pending-toggle UI confirmation (superseded) — 6 December 2026, build 596
 
 Once an event pair is posted, keep the exact call and requested state pending
 until readable matching state arrives or the call changes. A late, contrary or
@@ -32,7 +51,7 @@ late native application, so report that result as unconfirmed. This supersedes
 the 500 ms/two-contradiction policy described below. Preserve earliest boundary
 dispatch, paired-device ownership and 300 ms shortcut spacing.
 
-## Accepted Start and Stop — 6 December 2026, build 595
+## Historical Start and Stop UI checks (superseded) — 6 December 2026, build 595
 
 Begin the local Voice check once the recording owns microphone admission, ahead
 of hardware setup. Release that same local lease at an accepted Stop or startup

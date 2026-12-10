@@ -71,11 +71,12 @@ Agent Flow's own outbound SSH, live call readability or the audible result.
   Unix socket. No chat is started or messaged, and received requests are never
   forwarded. Network work runs in the background and never delays local recording
   or transcription.
-- The recipient uses Agent Flow's [state-preserving Voice controls](.agents/skills/learnings/references/codex-voice-accessibility.md).
-  Each channel is checked separately. An already-muted channel stays owned by the
-  user. Unreadable state grants no shortcut permission. Restoration requires the
-  same call and a mute posted by Agent Flow. A readable manual unmute takes
-  precedence at release.
+- The recipient uses Agent Flow's [direct configured Voice shortcuts](.agents/skills/learnings/references/codex-voice-accessibility.md),
+  as Ethan requested on 10 December 2026. Native call identity and capture ownership
+  bind one Start/Stop pair; Accessibility preflight, exposure, state readback and
+  retry loops never gate dispatch. A posted shortcut is Sent, with actual audio
+  state unverified. This supersedes the earlier state-preserving UI-read policy;
+  a direct toggle cannot infer the user's prior or final manual mute state.
 - Local and paired recordings share ownership of both channels. An overlapping
   paired recording joins an existing paired hold. The final owner releases it.
   A newly admitted capture invalidates any pending restore before a shortcut can

@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+@testable import VoiceInkPlusPlus
+
+private final class DirectVoiceClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time: TimeInterval = 0
+    func now() -> TimeInterval { lock.lock(); defer { lock.unlock() }; return time }
+    func advance(_ amount: TimeInterval) { lock.lock(); time += amount; lock.unlock() }
+}
+
+private actor DirectVoiceEvents: CodexVoiceCaptureEventSending {
+    var events: [CodexVoiceCaptureEvent] = []
+    func record(_ event: CodexVoiceCaptureEvent) { events.append(event) }
+    func recorded() -> [CodexVoiceCaptureEvent] { events }
+}
+
+/// No system event, Voice UI or audio device is accessed by these tests.
+private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeakerTransport {
+    var call: ChatGPTVoiceCall?
+    let priorState: ChatGPTVoiceMicrophoneState?
+    var posts: [String] = []
+    var attempts: [String] = []
+    var uiReads = 0
+    var rejectsPosts = false
+
+    init(priorState: ChatGPTVoiceMicrophoneState? = nil) {
+        self.priorState = priorState
+        call = .init(applicationPID: 42, sessionID: UUID())
+    }
+    func snapshot() -> ChatGPTVoiceInputSnapshot? {
+        .init(applicationPID: 42, isInputRunning: false,
+              microphoneState: priorState, call: call)
+    }
+    func captureBoundarySnapshot(readMicrophone: Bool) -> ChatGPTVoiceInputSnapshot? {
+        if readMicrophone { uiReads += 1 }
+        return snapshot()
+    }
+    func postMicrophoneToggle(from before: ChatGPTVoiceInputSnapshot,
+                              toward target: ChatGPTVoiceMicrophoneState,
+                              using authority: ChatGPTVoiceShortcutAuthority) -> Date? {
+        let action = target == .muted ? "mic-start" : "mic-stop"
+        attempts.append(action)
+        guard !rejectsPosts, before.call == call else { return nil }
+        posts.append(action)
+        return Date()
+    }
+    func microphoneStateAfterToggle(for call: ChatGPTVoiceCall) -> ChatGPTVoiceMicrophoneState? {
+        uiReads += 1
+        return nil
+    }
+    func activeSpeakerCall() -> ChatGPTVoiceCall? { call }
+    func speakerObservation(for call: ChatGPTVoiceCall) -> ChatGPTVoiceSpeakerObservation? {
+        uiReads += 1
+        return nil
+    }
+    func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool) -> Date? {
+        let action = fromMuted ? "speaker-stop" : "speaker-start"
+        attempts.append(action)
+        guard !rejectsPosts, call == self.call else { return nil }
+        posts.append(action)
+        return Date()
+    }
+    func replaceCall() { call = .init(applicationPID: 42, sessionID: UUID()) }
+    func endCall() { call = nil }
+    func refusePosts() { rejectsPosts = true }
+    func evidence() -> (posts: [String], attempts: [String], uiReads: Int) {
+        (posts, attempts, uiReads)
+    }
+}
+
+@Suite(.serialized)
+struct DirectVoiceShortcutTests {
+    private func coordinator(_ transport: DirectVoiceTransport,
+                             clock: DirectVoiceClock = DirectVoiceClock(),
+                             events: DirectVoiceEvents? = nil) -> ChatGPTVoiceCaptureMuteCoordinator {
+        return ChatGPTVoiceCaptureMuteCoordinator(transport: transport,
+            speaker: ChatGPTVoiceCaptureSpeaker(transport: transport),
+            events: events,
+            backgroundStateResolution: true,
+            shortcutUptime: { clock.now() },
+            waitForShortcutGap: { clock.advance($0) })
+    }
+
+    @Test func directPairRetainsApprovedCommandSpacing() async {
+        let transport = DirectVoiceTransport()
+        let clock = DirectVoiceClock()
+        let owner = coordinator(transport, clock: clock)
+        let lease = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(abs(clock.now() - 0.9) < 0.000_001)
+        #expect(await transport.evidence().posts.count == 4)
+    }
+
+    @Test func realCaptureMetadataSaysSentWithoutClaimingVerifiedState() async {
+        let transport = DirectVoiceTransport()
+        let events = DirectVoiceEvents()
+        let owner = coordinator(transport, events: events)
+        let lease = await owner.prepareForCapture()
+        await owner.captureStarted(lease, at: Date())
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.captureStopped(lease, at: Date(), reason: "stopped")
+        let result = await events.recorded()
+        #expect(result.count == 2)
+        #expect(result.allSatisfy { $0.microphoneResult == "shortcutSent" })
+        #expect(result.allSatisfy { $0.microphoneAttemptedAt != nil })
+        #expect(result.allSatisfy { $0.metadata.contains("speaker_control_readback_muted=\"unknown\"") })
+        #expect(await transport.evidence().uiReads == 0)
+    }
+
+    @Test func directStartAndStopIgnoreUnreadableOrAlreadyMutedUI() async {
+        for state: ChatGPTVoiceMicrophoneState? in [nil, .muted, .listening] {
+            let transport = DirectVoiceTransport(priorState: state)
+            let owner = coordinator(transport)
+            let lease = await owner.prepareForCapture()
+            await owner.waitForPendingTransitionsForTesting()
+            await owner.releaseCapture(lease)
+            await owner.waitForPendingTransitionsForTesting()
+            let result = await transport.evidence()
+            #expect(result.posts == ["mic-start", "speaker-start", "mic-stop", "speaker-stop"])
+            #expect(result.uiReads == 0)
+        }
+    }
+
+    @Test func overlappingCapturesInheritOneShortcutPair() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport)
+        let first = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        let second = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.releaseCapture(first)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+        await owner.releaseCapture(second)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start", "mic-stop", "speaker-stop"])
+        #expect(await transport.evidence().uiReads == 0)
+    }
+
+    @Test func duplicateStopCannotPostAnotherInverse() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport)
+        let lease = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts.count == 4)
+    }
+
+    @Test func replacementOrEndedCallNeverReceivesOldRestore() async {
+        for ended in [false, true] {
+            let transport = DirectVoiceTransport()
+            let owner = coordinator(transport)
+            let lease = await owner.prepareForCapture()
+            await owner.waitForPendingTransitionsForTesting()
+            if ended { await transport.endCall() } else { await transport.replaceCall() }
+            await owner.releaseCapture(lease)
+            await owner.waitForPendingTransitionsForTesting()
+            #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+            #expect(await transport.evidence().uiReads == 0)
+        }
+    }
+
+    @Test func refusedPostGetsNoRetryAndNoUnownedRestore() async {
+        let transport = DirectVoiceTransport()
+        await transport.refusePosts()
+        let owner = coordinator(transport)
+        let lease = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        let result = await transport.evidence()
+        #expect(result.posts.isEmpty)
+        #expect(result.attempts == ["mic-start", "speaker-start"])
+        #expect(result.uiReads == 0)
+    }
+
+    @Test func rapidStopPairsAnySentStartOnceWithoutUIReads() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport)
+        let lease = await owner.prepareForCapture()
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        let result = await transport.evidence()
+        for channel in ["mic", "speaker"] {
+            let starts = result.posts.filter { $0 == "\(channel)-start" }.count
+            let stops = result.posts.filter { $0 == "\(channel)-stop" }.count
+            #expect(starts <= 1)
+            #expect(stops == starts)
+        }
+        #expect(result.uiReads == 0)
+    }
+}

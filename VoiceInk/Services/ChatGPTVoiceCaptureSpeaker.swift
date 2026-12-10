@@ -199,6 +199,22 @@ actor ChatGPTVoiceCaptureSpeaker {
         return (decision, read == nil ? nil : observed)
     }
 
+    /// Direct configured shortcut, paired only with this recording's own post.
+    /// Ethan explicitly removed the AX/readback prerequisite on 10 December 2026.
+    func postDirectShortcut(muted: Bool, call: ChatGPTVoiceCall, deadline: TimeInterval,
+                            permit: ChatGPTVoiceResolutionPermit) async -> Date? {
+        guard automaticControlEnabled, permit.isValid else { return nil }
+        if muted, ownedCall == call { return nil }
+        if !muted, ownedCall != call { return nil }
+        guard let sentAt = await transport.postSpeakerToggle(for: call, fromMuted: !muted,
+            beforeDeadline: deadline, permit: permit) else {
+            if !muted, permit.isValid { ownedCall = nil }
+            return nil
+        }
+        ownedCall = muted ? call : nil
+        return sentAt
+    }
+
     func postResolution(muted target: Bool, call: ChatGPTVoiceCall, deadline: TimeInterval,
                         permit: ChatGPTVoiceResolutionPermit) async -> Date? {
         guard automaticControlEnabled, !toggleConfirmation.hasPendingToggle(for: call),

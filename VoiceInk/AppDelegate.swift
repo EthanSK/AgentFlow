@@ -125,7 +125,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         RecordingSpotifyMusicContextBridge.shared.startForApplication()
         // Prepare configured Codex Voice controls before the next recording,
         // without placing Electron's tree construction on the capture path.
-        ChatGPTVoiceAccessibilityPreparation.shared.startForApplication()
+        // Codex recording controls dispatch configured shortcuts directly; no AX exposure preflight.
         // Read-only update readiness is separate from speech-admission grants:
         // checking for an update must never consume permission to speak or stop audio.
         let center = DistributedNotificationCenter.default()

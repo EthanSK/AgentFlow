@@ -1,5 +1,28 @@
 # Learnings
 
+## 2026-12-10 — Direct recording Voice shortcuts supersede UI-state admission
+
+Ethan explicitly requested configured Codex shortcuts without Accessibility
+preflight/readback checks. The captured605 recording at00:59:17.989 reached Stop
+before its seven Start checks admitted a microphone post; microphone_attempted_at
+remained unavailable. Stop then spent14.6s behind an unconfirmed-toggle guard.
+The605 recording-start-only integration inherited byte-identical Voice-control
+sources from604; the readable-state prerequisite was introduced in9c8338ed on
+28November, rather than newly added by605.
+
+Production recording Start/Stop now uses one native call snapshot, direct
+configured channel posts and recording-owned inverses. No UI state or exposure
+read precedes or confirms dispatch. Keep the accepted300ms command spacing,
+permit cancellation at the event boundary, overlapping-owner inheritance,
+exact native call identity and last-owner restoration. Log Sent/unverified;
+these toggles cannot infer prior or final manual mute state. Historical
+state-reading guidance is superseded in the owning Voice-control reference.
+Offline tests cover unreadable/pre-muted UI, absent running-input flag, overlap,
+duplicate/rapid Stop, replacement/ended call, refusal without retry, spacing and
+actual recording event metadata. Source parse/diff checks passed; native execution
+and installation are separately qualified before claiming the repair installed.
+
+
 ## 2026-12-09 — Normalize UUID token spelling across Chrome and Swift
 
 The first controlled H Chat Zoom inspect succeeded, then its immediate set was
