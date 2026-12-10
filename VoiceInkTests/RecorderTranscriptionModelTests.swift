@@ -102,7 +102,7 @@ import Testing
                         card = AnyView(NotchRecorderView(stateProvider: session, recorder: recorder,
                             assistantSession: assistant, transcriptionModelManager: models,
                             notchWidth: 180, notchHeight: 32, liveTranscriptHeight: 56,
-                            onRecordButtonTapped: {}, onCloseTapped: {}, onCancelTapped: {}, onAssistantFollowUp: { _ in }))
+                            onRecordButtonTapped: {}, onCloseTapped: {}, onCancelTapped: {}, onAssistantFollowUp: { _ in }).frame(width: 1100, height: 100))
                     } else {
                         card = AnyView(MiniRecorderView(stateProvider: session, liveTranscriptHeight: 56,
                             recorder: recorder, assistantSession: assistant, transcriptionModelManager: models,
@@ -151,6 +151,24 @@ import Testing
             })
             let content = try #require(popup.contentView)
             content.layoutSubtreeIfNeeded()
+            // Inspect only this disposable app-owned popover's public accessibility
+            // tree. Never move the system pointer or inspect another app's input.
+            var elements: [NSObject] = []
+            var visited = Set<ObjectIdentifier>()
+            func collect(_ object: NSObject) {
+                guard visited.insert(ObjectIdentifier(object)).inserted else { return }
+                elements.append(object)
+                let selector = NSSelectorFromString("accessibilityChildren")
+                guard object.responds(to: selector),
+                      let children = object.perform(selector)?.takeUnretainedValue() as? [NSObject] else { return }
+                children.forEach(collect)
+            }
+            collect(content)
+            let identifier = NSSelectorFromString("accessibilityIdentifier")
+            let row = try #require(elements.first { element in
+                element.responds(to: identifier)
+                    && element.perform(identifier)?.takeUnretainedValue() as? String == "recorder.transcriptionModel." + next.name
+            })
             let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
             content.cacheDisplay(in: content.bounds, to: bitmap)
             let png = try #require(bitmap.representation(using: .png, properties: [:]))
@@ -158,6 +176,12 @@ import Testing
             try png.write(to: path, options: .atomic)
             print("MODEL_PICKER_FIXTURE=\(path.path)")
             #expect(modes.getConfiguration(with: mode.id) == mode)
+            let press = NSSelectorFromString("accessibilityPerformPress")
+            #expect(row.responds(to: press))
+            _ = row.perform(press)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            #expect(modes.getConfiguration(with: mode.id)?.selectedTranscriptionModelName == next.name)
+            #expect(models.currentTranscriptionModel?.name == first.name)
         }
     }
 

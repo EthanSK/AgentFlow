@@ -8,10 +8,13 @@ struct RecorderTranscriptionModelButton: View {
     let recordingModel: (any TranscriptionModel)?
     let buttonSize: CGFloat
     @ObservedObject private var modeManager = ModeManager.shared
-    @State private var models: [any TranscriptionModel] = []
-    @State private var isPresented = false
-    @State private var targetModeID: UUID?
-    @State private var targetModeName = ""
+    private struct Selection: Identifiable {
+        let id = UUID()
+        let modeID: UUID?
+        let modeName: String
+        let models: [any TranscriptionModel]
+    }
+    @State private var selection: Selection?
     @State private var hasSelectionError = false
 
     private var displayedModel: (any TranscriptionModel)? {
@@ -28,15 +31,16 @@ struct RecorderTranscriptionModelButton: View {
 
     var body: some View {
         Button {
+            guard selection == nil else { selection = nil; return }
             let mode = modeManager.currentEffectiveConfiguration
-            targetModeID = mode?.id
-            targetModeName = mode?.name ?? ""
             // Enumerate connected/downloaded models once per opening, not on
             // microphone/UI refreshes. The settings owner revalidates each click.
             // Unlike the Mode editor cache, this works before Settings is opened.
-            models = modelManager.usableModels
             hasSelectionError = false
-            isPresented.toggle()
+            // Item presentation delivers one coherent payload on the first click;
+            // separate State writes can leave SwiftUI's first popover stale.
+            selection = Selection(modeID: mode?.id, modeName: mode?.name ?? "",
+                                  models: modelManager.usableModels)
         } label: {
             modelIcon(displayedModel, size: buttonSize)
                 .contentShape(Rectangle())
@@ -45,7 +49,7 @@ struct RecorderTranscriptionModelButton: View {
         .accessibilityLabel(modelHelp)
         .accessibilityIdentifier("recorder.transcriptionModel")
         .help(modelHelp)
-        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+        .popover(item: $selection, arrowEdge: .bottom) { target in
             VStack(alignment: .leading, spacing: 10) {
                 if let recordingModel {
                     HStack(spacing: 8) {
@@ -56,15 +60,15 @@ struct RecorderTranscriptionModelButton: View {
                 HStack {
                     Text("Select Model").font(.headline)
                     Spacer()
-                    Text(targetModeName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(target.modeName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(models, id: \.name) { model in
+                        ForEach(target.models, id: \.name) { model in
                             Button {
                                 if modeManager.selectTranscriptionModel(named: model.name,
-                                    forModeID: targetModeID, modelManager: modelManager) {
-                                    isPresented = false
+                                    forModeID: target.modeID, modelManager: modelManager) {
+                                    selection = nil
                                 } else {
                                     hasSelectionError = true
                                 }
@@ -73,7 +77,7 @@ struct RecorderTranscriptionModelButton: View {
                                     modelIcon(model, size: 26)
                                     Text(model.displayName).lineLimit(2)
                                     Spacer(minLength: 8)
-                                    if selectedModelName == model.name {
+                                    if selectedModelName(for: target.modeID) == model.name {
                                         Image(systemName: "checkmark").foregroundStyle(AppTheme.Accent.primary)
                                     }
                                 }
@@ -86,16 +90,16 @@ struct RecorderTranscriptionModelButton: View {
                         }
                     }
                 }
-                .frame(height: min(CGFloat(models.count) * 38, 304))
-                Text(targetModeID == nil
+                .frame(height: min(CGFloat(target.models.count) * 38, 304))
+                Text(target.modeID == nil
                     ? String(localized: "Saved as default for next recording")
-                    : String(format: String(localized: "Saved to %@ mode for next recording"), targetModeName))
+                    : String(format: String(localized: "Saved to %@ mode for next recording"), target.modeName))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if hasSelectionError {
-                    Text(targetModeID.map { modeManager.getConfiguration(with: $0)?.isEnabled != true } ?? false
+                    Text(target.modeID.map { modeManager.getConfiguration(with: $0)?.isEnabled != true } ?? false
                          ? String(localized: "Mode unavailable — model not changed") : String(localized: "Model unavailable"))
                         .font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                } else if models.isEmpty {
+                } else if target.models.isEmpty {
                     Text("No transcription models available. Please connect to a cloud service or download a local model in the AI Models tab.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -104,8 +108,8 @@ struct RecorderTranscriptionModelButton: View {
         }
     }
 
-    private var selectedModelName: String? {
-        if let targetModeID { return modeManager.getConfiguration(with: targetModeID)?.selectedTranscriptionModelName }
+    private func selectedModelName(for modeID: UUID?) -> String? {
+        if let modeID { return modeManager.getConfiguration(with: modeID)?.selectedTranscriptionModelName }
         return modelManager.currentTranscriptionModel?.name
     }
 
