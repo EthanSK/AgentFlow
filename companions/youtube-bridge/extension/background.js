@@ -2,7 +2,7 @@
 // Routes recording and spoken video commands; only explicit H Chat Play reveals its chosen tab.
 // Automatic playback and other commands never focus Chrome. — GPT-6.1 Sol
 
-importScripts('video-music-protocol.js', 'tab-history.js', 'website-opener.js', 'generic-video-router.js', 'video-music-history.js', 'tab-zoom.js');
+importScripts('video-music-protocol.js', 'tab-history.js', 'website-opener.js', 'generic-video-router.js', 'video-music-history.js', 'tab-zoom.js', 'video-playback-state.js');
 
 const videoMusicHistory = typeof createVideoMusicHistory === 'function' ? createVideoMusicHistory() : null;
 const pendingVideoMusicPreparations = new Map();
@@ -1625,7 +1625,7 @@ const handleNativeMessage = (message) => {
         type: 'hellochat-video-status',
         requestId,
         protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION,
-        capabilities: ['agenticMouseYouTubeToggleV1', 'youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume', ...(videoMusicHistory ? [AgentFlowVideoMusicProtocol.capability] : [])],
+        capabilities: [...(typeof createVideoPlaybackInspector === 'function' ? ['videoPlaybackStateV1'] : []), 'agenticMouseYouTubeToggleV1', 'youtubeAbsoluteVolume', 'replyVideoPauseLeaseV1', 'explicitPlayShowsTargetV1', 'youtubeRelativeVolume', ...(videoMusicHistory ? [AgentFlowVideoMusicProtocol.capability] : [])],
         extensionTimestamp: Date.now(),
       });
       return;
@@ -1663,6 +1663,23 @@ const handleNativeMessage = (message) => {
             if (protectsResume) pendingReplyAcquires.delete(requestId);
             if (ending) pendingReplyEndIds.delete(ownerId);
           }
+        });
+        return;
+      }
+      if (videoAction === 'playbackStatus') {
+        if (!isFreshHelloChatVideoRequest(issuedAt) || typeof createVideoPlaybackInspector !== 'function') {
+          postHelloChatVideoResult(requestId, videoAction, false, 'playback-state-unavailable'); return;
+        }
+        const preferred = [...tabPlayState].filter(([, value]) => value.playing).map(([id]) => id);
+        const inspect = createVideoPlaybackInspector({ chromeAPI: chrome, bounded: browserCall });
+        void inspect(issuedAt, preferred).then(result => {
+          const current = isFreshHelloChatVideoRequest(issuedAt);
+          const confirmed = current && result.confirmed === true;
+          postNativeMessage({ type: 'hellochat-video-result', requestId, videoAction, issuedAt,
+            protocolVersion: HELLO_CHAT_VIDEO_PROTOCOL_VERSION, changed: false, confirmed,
+            capabilities: ['videoPlaybackStateV1'], reason: current ? result.reason : 'stale-request',
+            ...(confirmed ? { playing: result.playing, paused: !result.playing, extensionTimestamp: result.observedAt } : {}),
+          });
         });
         return;
       }

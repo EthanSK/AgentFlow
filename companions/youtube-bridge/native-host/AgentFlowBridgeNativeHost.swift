@@ -191,6 +191,11 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
         // This host decodes and forwards volumeDeltaPercent/previousVolumePercent. An older host
         // never adds the token, so H Chat never sends it a relative change. — Claude Opus 5.5
         var status = message
+        if var caps = status.capabilities, caps.contains(HelloChatVideoNotification.playbackCapability),
+           !caps.contains(HelloChatVideoNotification.hostPlaybackCapability) {
+          caps.append(HelloChatVideoNotification.hostPlaybackCapability)
+          status.capabilities = caps
+        }
         if var capabilities = status.capabilities, !capabilities.contains(HelloChatVideoNotification.hostRelativeVolumeCapability) {
           capabilities.append(HelloChatVideoNotification.hostRelativeVolumeCapability)
           status.capabilities = capabilities
@@ -208,6 +213,11 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
       case "hellochat-video-result":
         log("Chrome→app hellochat-video-result action=\(message.videoAction ?? "nil") changed=\(message.changed.map { String($0) } ?? "nil") tab=\(message.tabId.map { String($0) } ?? "nil") reason=\(message.reason ?? "")")
         var result = message
+        if var caps = result.capabilities, caps.contains(HelloChatVideoNotification.playbackCapability),
+           !caps.contains(HelloChatVideoNotification.hostPlaybackCapability) {
+          caps.append(HelloChatVideoNotification.hostPlaybackCapability)
+          result.capabilities = caps
+        }
         if var capabilities = result.capabilities, capabilities.contains(VideoMusicWire.capability),
            !capabilities.contains(VideoMusicWire.hostCapability) {
           capabilities.append(VideoMusicWire.hostCapability)
@@ -381,6 +391,9 @@ private final class NativeBridgeController { // Previously YoutubeSpotifyMediaKe
           switch action {
             case .status:
               reject("invalid-request"); return
+            case .playbackStatus:
+              guard message.seekSeconds == nil, message.volumePercent == nil, message.volumeDeltaPercent == nil,
+                    message.replyLeaseId == nil, message.preserveMusicState == nil else { reject("invalid-request"); return }
             case .pause, .play:
               break
             case .rewindStatus, .seekStatus, .rewindFive, .rewindTen:

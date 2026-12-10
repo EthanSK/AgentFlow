@@ -463,10 +463,13 @@ enum HelloChatVideoNotification {
   static let hostRelativeVolumeCapability = "hostYouTubeRelativeVolume"
   static let relayRelativeVolumeCapability = "relayYouTubeRelativeVolume"
   static let relativeVolumeRange = -100 ... 100
+  static let playbackCapability = "videoPlaybackStateV1"
+  static let hostPlaybackCapability = "hostVideoPlaybackStateV1"
+  static let relayPlaybackCapability = "relayVideoPlaybackStateV1"
 
 
   enum Action: String, CaseIterable {
-    case status
+    case status, playbackStatus
     case replyHoldAcquire, replyHoldRenew, replyHoldRelease
 
     var isReplyHold: Bool {
@@ -527,7 +530,7 @@ enum HelloChatVideoNotification {
           let issuedAt = (notification.userInfo?[issuedAtKey] as? NSNumber)?.intValue
     else { return nil }
     var seconds: Double?
-    if action == .rewind || action == .rewindFive || action == .rewindTen || action == .rewindStatus || action == .seekStatus {
+    if action == .playbackStatus || action == .rewind || action == .rewindFive || action == .rewindTen || action == .rewindStatus || action == .seekStatus {
       guard let clock = notification.userInfo?[issuedAtKey] as? NSNumber,
             CFGetTypeID(clock) != CFBooleanGetTypeID(), clock.doubleValue.isFinite,
             clock.doubleValue.rounded() == clock.doubleValue, issuedAt >= 0 else { return nil }
@@ -538,6 +541,10 @@ enum HelloChatVideoNotification {
               (-3600 ... -1).contains(number.doubleValue) else { return nil }
         seconds = number.doubleValue
       } else if notification.userInfo?["seekSeconds"] != nil { return nil }
+    }
+    if action == .playbackStatus, let fields = notification.userInfo {
+      let keys = Set(fields.keys.compactMap { $0 as? String })
+      guard keys.count == fields.count, keys.isSubset(of: Set([requestIdKey, actionKey, issuedAtKey])) else { return nil }
     }
     var replyLeaseId: String?
     if action.isReplyHold {
@@ -603,7 +610,7 @@ enum HelloChatVideoNotification {
     leaseExpiresAt: Int? = nil, resumed: Bool? = nil, leaseConfirmed: Bool? = nil,
     previousVolumePercent: Int? = nil,
     bridgeInstanceId: String? = nil, bridgePid: Int? = nil,
-    musicResumeContext: VideoMusicResumeContext? = nil
+    musicResumeContext: VideoMusicResumeContext? = nil, observedAt: Int? = nil
   ) {
     var userInfo: [String: Any] = [
       requestIdKey: requestId,
@@ -620,6 +627,7 @@ enum HelloChatVideoNotification {
     if let paused { userInfo["paused"] = paused }
     if let muted { userInfo["muted"] = muted }
     if let confirmed { userInfo["confirmed"] = confirmed }
+    if let observedAt { userInfo["observedAt"] = observedAt }
     if let replyLeaseId { userInfo["replyLeaseId"] = replyLeaseId }
     if let leaseActive { userInfo["leaseActive"] = leaseActive }
     if let leaseReleased { userInfo["leaseReleased"] = leaseReleased }

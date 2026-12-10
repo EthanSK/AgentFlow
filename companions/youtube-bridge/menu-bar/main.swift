@@ -578,7 +578,7 @@ private final class MenuBarMediaKeyController {
     message.reason = "hellochat-video-\(request.action.rawValue)"
     message.nativeTimestamp = BridgeNotification.now()
     postBridgeCommand(message)
-    if request.action != .status {
+    if request.action != .status && request.action != .playbackStatus {
       sendStatus("hellochat-video-\(request.action.rawValue)-requested")
     }
   }
@@ -599,6 +599,11 @@ private final class MenuBarMediaKeyController {
       }
       if capabilities?.contains(AgenticMouseYouTubeNotification.playbackToggleCapability) == true {
         capabilities?.append(AgenticMouseYouTubeNotification.playbackToggleRelayCapability)
+      }
+      if var caps = capabilities, caps.contains(HelloChatVideoNotification.playbackCapability),
+         caps.contains(HelloChatVideoNotification.hostPlaybackCapability),
+         !caps.contains(HelloChatVideoNotification.relayPlaybackCapability) {
+        caps.append(HelloChatVideoNotification.relayPlaybackCapability); capabilities = caps
       }
       capabilities = musicResumeRelay.capabilities(capabilities, issuedAt: message.issuedAt ?? BridgeNotification.now(), workerID: message.bridgeId)
       let musicSupported = capabilities?.contains(VideoMusicWire.capability) == true
@@ -633,6 +638,11 @@ private final class MenuBarMediaKeyController {
       message.capabilities?.contains(VideoMusicWire.hostCapability) == true
     let musicContext = musicSupported ? musicResumeRelay.context(from: message) : nil
     var capabilities = message.capabilities ?? []
+    if capabilities.contains(HelloChatVideoNotification.playbackCapability),
+       capabilities.contains(HelloChatVideoNotification.hostPlaybackCapability),
+       !capabilities.contains(HelloChatVideoNotification.relayPlaybackCapability) {
+      capabilities.append(HelloChatVideoNotification.relayPlaybackCapability)
+    }
     capabilities.removeAll { $0 == VideoMusicWire.capability || $0 == VideoMusicWire.hostCapability }
     if musicSupported { capabilities.append(VideoMusicWire.capability) }
     HelloChatVideoNotification.postReply(
@@ -653,6 +663,7 @@ private final class MenuBarMediaKeyController {
       bridgeInstanceId: musicSupported ? musicResumeRelay.instanceID : nil,
       bridgePid: musicSupported ? Int(getpid()) : nil,
       musicResumeContext: musicContext,
+      observedAt: action == .playbackStatus ? message.extensionTimestamp : nil,
     )
   }
 

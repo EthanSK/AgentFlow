@@ -103,7 +103,7 @@ ${handler}
       request(7 + i, action, { replyLeaseId: uuid(100) })),
     request(201, 'rewindStatus'), request(202, 'seekStatus'),
     request(203, 'rewindFive'), request(204, 'rewindTen'),
-    request(205, 'rewind', { seekSeconds: -37 })];
+    request(205, 'rewind', { seekSeconds: -37 }), request(206, 'playbackStatus')];
   const invalid = [
     { ...request(20, 'pause'), overrides: { videoAction: 'unknown-action' } },
     { ...request(21, 'pause'), overrides: { videoAction: 'status' } },
@@ -134,6 +134,9 @@ ${handler}
       ({ ...request(sequence++, 'rewind', { seekSeconds: -37 }), overrides: { seekSeconds } })),
     ...['rewindStatus', 'seekStatus', 'rewindFive', 'rewindTen'].map(action =>
       ({ ...request(sequence++, action), overrides: { seekSeconds: -5 } })),
+    ...[{ seekSeconds: -5 }, { volumePercent: 50 }, { volumeDeltaPercent: 5 },
+      { replyLeaseId: uuid(100) }, { preserveMusicState: false }].map(overrides =>
+      ({ ...request(sequence++, 'playbackStatus'), overrides })),
   ];
   const malformedMenu = [
     request(sequence++, 'unknown-action'),
@@ -192,7 +195,16 @@ ${handler}
   const f = fixture([tab(7, { active: true, playing: true, paused: false, audible: true })]);
   f.run(`Date.now = () => ${fixtureNow}`);
   const volumeSend = f.chrome.tabs.sendMessage;
+  const volumeScript = f.chrome.scripting.executeScript;
   let playing = true;
+  let playbackReads = 0;
+  f.chrome.scripting.executeScript = async request => {
+    if (request.func?.toString().includes("querySelectorAll('video')")) {
+      playbackReads += 1;
+      return [{ frameId: 0, result: { playing, complete: true, observedAt: fixtureNow } }];
+    }
+    return volumeScript(request);
+  };
   const playback = [];
   const seeks = [];
   f.chrome.tabs.sendMessage = (id, message, options, callback) => {
@@ -211,6 +223,7 @@ ${handler}
     return volumeSend(id, message, options, callback);
   };
   for (const message of messages) { f.native(message); await f.run('dictationOpChain'); }
+  await new Promise(setImmediate);
   const replies = f.nativeReplies.filter(m => cases.some(c => c.request.requestId === m.requestId));
   for (const input of cases) assert.ok(replies.some(r => r.requestId === input.request.requestId),
     `production worker replies to forwarded ${input.request.action}`);
@@ -224,6 +237,16 @@ ${handler}
   assert.deepEqual(seeks.map(m => m.seekSeconds), [-5, -10, -37]);
   assert.ok(seeks.every(m => m.spokenRewind === true && m.expiresAt === fixtureNow + 2500),
     'same original 2500ms deadline reaches exact page handler');
+  const observed = replies.find(r => r.videoAction === 'playbackStatus');
+  assert.equal(observed.confirmed, true);
+  assert.equal(observed.changed, false);
+  assert.equal(observed.extensionTimestamp, fixtureNow);
+  assert.ok(observed.capabilities.includes('videoPlaybackStateV1'));
+  const beforeReadReplay = { playback: playback.length, seeks: seeks.length, reads: playbackReads, mutations: f.mutations() };
+  f.native(messages.find(m => m.videoAction === 'playbackStatus'));
+  await new Promise(setImmediate);
+  assert.deepEqual({ playback: playback.length, seeks: seeks.length, reads: playbackReads, mutations: f.mutations() }, beforeReadReplay,
+    'a read-only request has one result and cannot replay reads or media effects');
   for (const [action, reason] of [['rewindStatus', 'rewind-supported'], ['seekStatus', 'custom-seek-supported']]) {
     const reply = replies.find(r => r.videoAction === action);
     assert.equal(reply.reason, reason); assert.equal(reply.changed, false);
