@@ -455,8 +455,8 @@ main:focus {
   does only when the visitor has not asked for reduced motion. Because the motion
   runs longer than five seconds, the page offers a Pause waves button (WCAG 2.2.2)
   and script.js also pauses it while the sea is scrolled out of view. Without
-  JavaScript, with Reduce Motion, or when paused, the scene is a still picture
-  with the surfer resting on the wave.
+  JavaScript or with Reduce Motion, the scene is a still picture with the surfer
+  resting on the wave. Paused, it holds wherever the surfer was, still on the water.
 */
 .sea {
   position: relative;
@@ -537,9 +537,12 @@ main:focus {
 }
 
 /* The front swell is the one the surfer rides. Its crests sit at the surfer's
-   position minus a quarter of a wave (120px) plus whole waves, so the board's
-   centre is always on the leading face, where the water slopes down to the right
-   at the board's own 10 degrees. The icon's pale band under the foam is kept. */
+   resting position minus a quarter of a wave (120px) plus whole waves, so the
+   resting board's centre is on the leading face, where the water slopes down to
+   the right at the board's own 10 degrees. The icon's pale band under the foam is
+   kept. The surfer's carve (surfer-carve, further down) is plotted on this exact
+   foam line: 480px long, 13px above and below its mid-height. Change this wave's
+   shape and those keyframes together. */
 .swell-front {
   top: 28px;
   left: calc(50% + var(--surfer-dx) - 120px - 2400px);
@@ -587,7 +590,8 @@ main:focus {
 /* The surfer: the icon's own rider, board and tail spray. The board's centre is
    82% down the picture and half way across it, and that point is placed on the
    front swell's surface (47px below the sea's top edge: the swell's 28px offset
-   plus the wave's mid-height of 19px). */
+   plus the wave's mid-height of 19px). This is the resting pose: the still
+   picture, and the first frame of the motion below. */
 .surfer {
   position: absolute;
   top: calc(47px - var(--surfer-h) * 0.82);
@@ -597,24 +601,88 @@ main:focus {
   margin-left: calc(var(--surfer-h) * -0.617);
 }
 
+/* Carries the surfer up and down the wave's face (surfer-carve, below). It fills
+   .surfer exactly, so it changes nothing in the still picture. */
+.surfer-carve {
+  height: 100%;
+}
+
 .surfer svg {
   width: 100%;
   height: 100%;
   overflow: visible;
-  /* The board's centre, so the small sway pivots where the board meets the water. */
+  /* The board's centre, so banking (surfer-bank) pivots where the board meets the
+     water and never lifts that point off the wave. */
   transform-origin: 50% 82%;
 }
 
 /*
   Motion, only under .waves-on.
 
-  The surfer travels with the wave it is riding: 480px (one wave) every 8 seconds,
-  exactly the front swell's speed, so the board never leaves the wave's face. A
-  ride runs from --ride-a waves left of the resting place to --ride-n waves
-  further on, both whole numbers, and the negative delay starts the loop at the
-  resting place. script.js sets the two numbers from the window's width so the
-  surfer leaves one edge and soon returns at the other; the fallbacks here suit
-  any window up to about 2800px, only with a longer wait between rides.
+  The ride. .surfer travels with the wave it is riding: 480px (one wave) every 8
+  seconds, exactly the front swell's speed. A ride runs from --ride-a waves left
+  of the resting place to --ride-n waves further on, both whole numbers, and the
+  negative delay starts the loop at the resting place. script.js sets the two
+  numbers from the window's width so the surfer leaves one edge and soon returns
+  at the other; the fallbacks here suit any window up to about 2800px, only with a
+  longer wait between rides.
+
+  The carve. Claude Fable 5.2, 2026-12-10, for Ethan's request that the surfer
+  "move up and down in a wave like he's surfing" instead of only sliding sideways.
+  Inside .surfer the ridden wave stands still, because .surfer moves at the wave's
+  own speed. So the water under the board is one fixed curve,
+
+      y = 13px × sin(0.75° × x)
+
+  where x is the distance right of the resting place and y is down: 13px is the
+  front swell's foam line above and below its mid-height, and 0.75° a pixel is
+  360° over its 480px. Left of rest (x < 0) is up towards the crest; right of rest
+  is down towards the trough.
+
+  surfer-carve moves the board's centre along that curve and nowhere else. Every
+  keyframe is a point on it:
+
+      x    0    ±15     ±30     ±45     ±60     ±75      ±90
+      y    0    ±2.54   ±4.97   ±7.22   ±9.19   ±10.81   ±12.01
+
+  The straight steps between keyframes are 15px or 30px long (45px only on the
+  last, across the nearly straight middle of the face), which keeps the board
+  within about a quarter of a pixel of the water. The surfer uses 90px each side
+  of rest: 24px of height out of the wave's 26px, from the lip to the trough.
+
+  One carve, timed like a real one rather than a pendulum:
+      0-14%     drops from trim to the bottom of the face, gathering speed
+      14-16%    bottom turn
+      16-57%    climbs to the lip at about the wave's own 60px a second, so on the
+                page the surfer all but hovers while the wave lifts it (a stall)
+                instead of sliding backwards
+      57-59%    floats on the lip
+      59-80%    drops again, through the trim line to half way down the face
+      80-96%    eases back up to trim
+      96-100%   trim: the resting pose
+  Speed never jumps. The first and last steps of a run use an exact quadratic ease
+  (the two cubic-bezier values below: steady acceleration from rest, steady
+  braking to rest), and the steps between are timed to carry that speed across.
+
+  The carve lasts 8 seconds, exactly one wave, as a ride lasts a whole number of
+  them. So each time a ride wraps from one edge of the window to the other, the
+  carve is at 0%: the resting pose, off screen where script.js sized the ride to
+  put it. Keep it 8s. Any other length would let the surfer jump at a window edge
+  part way through a carve.
+
+  surfer-bank turns the picture about the board's centre. Its angle is the water's
+  slope there (the board is drawn at the resting slope; the face flattens by 5.9°
+  towards x = ±90) plus a few degrees of deliberate pitch: nose down on the drops,
+  nose up with the tail pressed in through the bottom turn and the climb, and a
+  quick tip forward off the lip. surfer-rider crouches and leans the rider on the
+  board, low through the bottom turn and tall on the lip. surfer-spray swells the
+  tail spray on the fast runs and the two turns and thins it on the stall. Those
+  two move parts inside the SVG, so their pivots (between the feet; where the
+  spray leaves the board) are written into each keyframe in the picture's own
+  units instead of relying on transform-origin.
+
+  All four start at 0% in the resting pose with no speed, and share one length, so
+  starting the waves never jumps and they can never drift apart.
 */
 .waves-on .swell-back { animation: swell-back 30s linear infinite; }
 .waves-on .swell-mid { animation: swell-mid 16s linear infinite; }
@@ -624,9 +692,10 @@ main:focus {
   animation: surfer-ride calc(var(--ride-n, 8) * 8s) linear calc(var(--ride-a, 2) * -8s) infinite;
 }
 
-.waves-on .surfer svg {
-  animation: surfer-sway 3.4s ease-in-out infinite alternate;
-}
+.waves-on .surfer-carve { animation: surfer-carve 8s linear infinite; }
+.waves-on .surfer svg { animation: surfer-bank 8s ease-in-out infinite; }
+.waves-on .surfer-rider { animation: surfer-rider 8s ease-in-out infinite; }
+.waves-on .surfer-spray { animation: surfer-spray 8s ease-in-out infinite; }
 
 /* Paused by the visitor, or scrolled out of view: everything stops together and
    later resumes together, so the surfer stays on its wave. */
@@ -652,9 +721,77 @@ main:focus {
   to { transform: translateX(calc((var(--ride-n, 8) - var(--ride-a, 2)) * 480px)); }
 }
 
-@keyframes surfer-sway {
-  from { transform: rotate(-1.6deg); }
-  to { transform: rotate(1.6deg); }
+/* Points on y = 13px × sin(0.75° × x); see "The carve" above before changing any. */
+@keyframes surfer-carve {
+  /* Drop from trim: steady acceleration, then braking into the bottom turn. */
+  0% { transform: translate(0px, 0px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  7.5% { transform: translate(30px, 4.97px); }
+  9.2% { transform: translate(45px, 7.22px); }
+  10.6% { transform: translate(60px, 9.19px); }
+  11.85% { transform: translate(75px, 10.81px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  14.2% { transform: translate(90px, 12.01px); }
+  /* Climb to the lip, slowing as it nears the top. */
+  15.5% { transform: translate(90px, 12.01px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  20.9% { transform: translate(75px, 10.81px); }
+  26.3% { transform: translate(45px, 7.22px); }
+  31.8% { transform: translate(15px, 2.54px); }
+  37.5% { transform: translate(-15px, -2.54px); }
+  43.5% { transform: translate(-45px, -7.22px); }
+  50.3% { transform: translate(-75px, -10.81px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.1% { transform: translate(-90px, -12.01px); }
+  /* Float, then drop through the trim line and brake half way down the face. */
+  59.1% { transform: translate(-90px, -12.01px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  66.6% { transform: translate(-60px, -9.19px); }
+  68.3% { transform: translate(-45px, -7.22px); }
+  69.7% { transform: translate(-30px, -4.97px); }
+  70.95% { transform: translate(-15px, -2.54px); }
+  72.25% { transform: translate(0px, 0px); }
+  73.75% { transform: translate(15px, 2.54px); }
+  75.7% { transform: translate(30px, 4.97px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  /* Ease back up to trim and hold the resting pose. */
+  80.45% { transform: translate(45px, 7.22px); animation-timing-function: ease-in-out; }
+  95.5%, 100% { transform: translate(0px, 0px); }
+}
+
+/* Positive turns the nose down. Each keyframe is a turning point of the angle, so
+   the easing between them never stops the board part way. The one custom curve
+   makes the tip forward off the lip quick and its settle long. */
+@keyframes surfer-bank {
+  0% { transform: rotate(0deg); }
+  8% { transform: rotate(2.6deg); }
+  17% { transform: rotate(-10.4deg); }
+  34.6% { transform: rotate(-4.6deg); }
+  57% { transform: rotate(-10.8deg); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  71.5% { transform: rotate(2.6deg); }
+  81.5% { transform: rotate(-4.6deg); }
+  95.5%, 100% { transform: rotate(0deg); }
+}
+
+/* The rider on the board: lean, then crouch (scale down the body's height), about
+   the point between the feet, (512, 700) in the picture's units. */
+@keyframes surfer-rider {
+  0% { transform: translate(512px, 700px) rotate(0deg) scale(1, 1) translate(-512px, -700px); }
+  7% { transform: translate(512px, 700px) rotate(3deg) scale(1, 0.97) translate(-512px, -700px); }
+  15.5% { transform: translate(512px, 700px) rotate(-2deg) scale(1, 0.91) translate(-512px, -700px); }
+  30% { transform: translate(512px, 700px) rotate(-3deg) scale(1, 1) translate(-512px, -700px); }
+  56% { transform: translate(512px, 700px) rotate(-1deg) scale(1, 1.04) translate(-512px, -700px); }
+  63% { transform: translate(512px, 700px) rotate(4deg) scale(1, 0.95) translate(-512px, -700px); }
+  80.5% { transform: translate(512px, 700px) rotate(-2deg) scale(1, 0.93) translate(-512px, -700px); }
+  95.5%, 100% { transform: translate(512px, 700px) rotate(0deg) scale(1, 1) translate(-512px, -700px); }
+}
+
+/* The tail spray, scaled about where it leaves the board, (280, 690) in the
+   picture's units: biggest off the bottom turn and the lip, thin on the stall. */
+@keyframes surfer-spray {
+  0% { opacity: 1; transform: translate(280px, 690px) scale(1) translate(-280px, -690px); }
+  11% { opacity: 1; transform: translate(280px, 690px) scale(1.25) translate(-280px, -690px); }
+  16% { opacity: 1; transform: translate(280px, 690px) scale(1.35) translate(-280px, -690px); }
+  28% { opacity: 0.7; transform: translate(280px, 690px) scale(0.75) translate(-280px, -690px); }
+  55% { opacity: 0.55; transform: translate(280px, 690px) scale(0.65) translate(-280px, -690px); }
+  62.5% { opacity: 1; transform: translate(280px, 690px) scale(1.4) translate(-280px, -690px); }
+  72% { opacity: 1; transform: translate(280px, 690px) scale(1.2) translate(-280px, -690px); }
+  84% { opacity: 0.75; transform: translate(280px, 690px) scale(0.8) translate(-280px, -690px); }
+  95.5%, 100% { opacity: 1; transform: translate(280px, 690px) scale(1) translate(-280px, -690px); }
 }
 
 /*

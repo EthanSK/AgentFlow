@@ -45,6 +45,20 @@ actual recording event metadata. Source parse/diff checks passed; native executi
 and installation are separately qualified before claiming the repair installed.
 
 
+## 2026-12-10 — Surfer carves across the wave face
+
+Ethan found the wave-locked horizontal glide too static and explicitly requested
+Fable to make the surfer climb and dip. The outer ride still shares the front
+wave's 480px/8s translation, while an inner `.surfer-carve` follows its local
+curve (90px either way, about 24px vertically). Separate bank, rider and spray
+animations share the 8s cycle. Keep the inner HTML/SVG groups with these CSS
+animations: CSS alone does not animate absent groups. Edge-wrap sizing includes
+the carve's 90px excursion. Existing pause/offscreen guards freeze every layer.
+Desktop and 390px in-app browser checks confirmed movement, no horizontal
+page overflow, pause held, saved pause after reload, and keyboard resume.
+Fable authored the CSS; GPT-6.1 Sol completed the markup/wrap sizing after the
+Fable run was stopped at Ethan's request. No native app or promo-video change.
+
 ## 2026-12-10 — Beach and surf website theme
 
 Ethan asked for the website to be beach and surf themed, "with fable". Claude Fable 5.2

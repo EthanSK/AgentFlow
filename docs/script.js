@@ -128,9 +128,10 @@
     var sizeRide = function () {
       if (!surfer) return;
       // offsetLeft/offsetWidth are layout positions, so the running ride (a
-      // transform) doesn't affect them.
-      var before = Math.ceil((surfer.offsetLeft + surfer.offsetWidth) / waveLength);
-      var after = Math.ceil((sea.clientWidth - surfer.offsetLeft) / waveLength);
+      // transform) doesn't affect them. Include the 90px carve so wrapping
+      // happens outside the viewport even during a turn. — GPT-6.1 Sol
+      var before = Math.ceil((surfer.offsetLeft + surfer.offsetWidth + 90) / waveLength);
+      var after = Math.ceil((sea.clientWidth - surfer.offsetLeft + 90) / waveLength);
       sea.style.setProperty("--ride-a", String(Math.max(1, before)));
       sea.style.setProperty("--ride-n", String(Math.max(1, before) + Math.max(1, after)));
     };

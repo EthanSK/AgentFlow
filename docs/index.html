@@ -22,7 +22,7 @@
   <link rel="icon" href="assets/agentflow-icon.png">
   <link rel="apple-touch-icon" href="assets/agentflow-icon-512.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=beach-surf">
+  <link rel="stylesheet" href="styles.css?v=surf-carve-1">
   <script>
     // Pre-hide the demo before first paint so autoplay never flashes the finished
     // example. If script.js hasn't taken over within 2.5 s, show everything.
@@ -128,6 +128,7 @@
             <div class="sea-glint"></div>
             <div class="sea-shore"></div>
             <div class="surfer" data-surfer>
+              <div class="surfer-carve">
               <svg viewBox="100 190 790 640" focusable="false">
                 <defs>
                   <linearGradient id="surf-board" x1="0" y1="0" x2="0" y2="1">
@@ -137,7 +138,7 @@
                   </linearGradient>
                 </defs>
                 <g transform="translate(-12 -32)">
-                  <path d="M262 700C206 690 156 650 128 586C170 626 210 648 250 652C218 622 196 586 190 536C222 580 262 628 300 676Z" fill="#F6FFFD"/>
+                  <path class="surfer-spray" d="M262 700C206 690 156 650 128 586C170 626 210 648 250 652C218 622 196 586 190 536C222 580 262 628 300 676Z" fill="#F6FFFD"/>
                   <g transform="translate(512 748) rotate(10)">
                     <path d="M-340 6C-345 -24 -320 -38 -262 -38L150 -38C262 -38 336 -20 362 -2C336 18 262 38 150 38L-262 38C-318 38 -338 30 -340 6Z" transform="translate(4 16)" fill="#062A55" fill-opacity="0.35"/>
                     <path d="M-340 6C-345 -24 -320 -38 -262 -38L150 -38C262 -38 336 -20 362 -2C336 18 262 38 150 38L-262 38C-318 38 -338 30 -340 6Z" fill="url(#surf-board)"/>
@@ -146,6 +147,7 @@
                     <rect x="-178" y="-66" width="78" height="34" rx="17" fill="#151A40"/>
                     <rect x="80" y="-66" width="84" height="34" rx="17" fill="#151A40"/>
                   </g>
+                  <g class="surfer-rider">
                   <g fill="none" stroke="#151A40" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M494 518L452 600L384 667" stroke-width="74"/>
                     <path d="M508 512L614 580L640 712" stroke-width="82"/>
@@ -158,8 +160,10 @@
                     <circle cx="612" cy="292" r="56"/>
                     <path d="M572 254C540 242 508 252 484 276C516 270 546 278 568 292Z"/>
                   </g>
+                  </g>
                 </g>
               </svg>
+              </div>
             </div>
           </div>
 
@@ -579,6 +583,6 @@ cd AgentFlow
     </div>
   </footer>
 
-  <script src="script.js?v=beach-surf"></script>
+  <script src="script.js?v=surf-carve-1"></script>
 </body>
 </html>
