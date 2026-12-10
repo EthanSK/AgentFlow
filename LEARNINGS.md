@@ -1,5 +1,25 @@
 # Learnings
 
+## 2026-12-10 — A short Gemini smoke test did not qualify sustained dictation
+
+Build608 connected and completed short synthetic tests and an initial natural
+recording, but later real recordings lost the live connection and received
+HTTP503 from completed-audio recovery. Preserve the WAV and local draft; these
+failures do not justify returning a truncated live result or discarding audio.
+A bounded43.5625s failed WAV replay through the restored GPT Live model returned
+two completed sections covering the whole recording. The provider errors are
+confirmed; a Google-wide outage or a client-free root cause is not established.
+
+Ethan requested GPT Live immediately and Gemini only after confidence is earned.
+He explicitly approved a closed-app settings restore because the desktop mouse
+tool was unavailable and the hover-only Mode edit controls could not be used
+without his cursor. Only the seven Mode model/language/realtime fields changed;
+History, audio, keys, other Mode fields and the cleared shortcut were preserved.
+The exact approval is in chat01a26121-2797-7441-8faa-0ff9c5f5cf0c. This is scoped
+rollback approval, not standing permission for direct preference writes.
+The floating-error fix proceeds separately from the stable main revision.
+
+
 ## 2026-12-10 — Gemini Smart finals can replace or deliberately remove speech
 
 The dedicated `gemini-transcribe-live-1` protocol uses cumulative Smart output,

@@ -1,5 +1,11 @@
 # Gemini Transcribe in Agent Flow
 
+**Experimental, 10 December 2026:** the real-use trial later encountered early
+live disconnections and HTTP503 responses from completed-audio recovery. The
+normal model was restored to GPT Live. The integration remains in draft; short
+synthetic successes and one completed recording do not qualify sustained use.
+
+
 Agent Flow offers Gemini's dedicated speech models alongside its existing GPT and
 general Gemini models. Each speech model has a **Smart** and **Verbatim** choice
 in the normal per-Mode transcription model picker. Connect the Gemini provider
