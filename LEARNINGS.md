@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-10T22:54:42Z
+**Trigger:** Ethan corrected the missing Gemini Transcribe Live1 option and requested preferred models first in both dropdowns.
+**Symptom:** The recorder model menu exposed older general Gemini choices but omitted the newly requested dedicated Transcribe adapter.
+**Root cause:** The stable picker and the held provider adapter were separate branches; enumerating only the stable catalogue could not expose the new model.
+**Fix:** Build611 integrates the dedicated Gemini Live/file Smart/Verbatim adapter. One presentation-only modelsForSelection order puts Smart Live first and GPT Live second in the recorder and Mode dropdowns. The shared Mode draft preserves the explicit English UK hint.
+**Commit:** 0a631eb747ad1abd554c8f0b519bf51df938b83d
+**Guard:** 88 named focused tests passed via the canonical Xcode action. The first-opening native popover renders preferred rows in order and a real row click preserves the captured Mode while another becomes active. Registry fallback order, frozen capture, Smart empty finals and Primary/Next/HUD-only guards remain covered.
+---
+
+
+---
 **Date:** 2026-12-10T20:20:47Z
 **Trigger:** Ethan requested multiline floating errors and a paused dismissal countdown while hovering.
 **Symptom:** Floating errors clipped long messages and their dismissal timer continued while the pointer was over them.
