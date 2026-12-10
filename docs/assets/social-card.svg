@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">Agent Flow — live context for Mac dictation</title>
-  <desc id="desc">A black Agent Flow recorder with a bright rainbow outline on a pale pastel desk shows spoken words, a cyan text selection, a purple screenshot reference, a typed line, Stop and Pause buttons, and a white waveform.</desc>
+  <desc id="desc">A black Agent Flow recorder with a bright rainbow outline, floating over a sunset sky and a rolling sea, shows spoken words, a cyan text selection, a purple screenshot reference, a typed line, Stop and Pause buttons, and a white waveform.</desc>
   <!-- This is an invented example. Keep private dictated text and real screenshot paths out of public cards. -->
   <!--
     Gallery revision (Claude Opus 5.5, 2026-12-07), built from the 2026-12-06 card:
@@ -23,26 +23,30 @@
     fall on them, with matching colours at every join. Straight edges run 1px into their
     corners with butt caps, so joins overlap in the same colour rather than leaving a seam.
     Red stays reserved for the app's Cancelled and Won't paste signals.
+
+    Beach and surf revision (Claude Fable 5.2, 2026-12-10), for Ethan's request to give the
+    website a beach and surf theme. Only the backdrop and the header colours changed, so the
+    card matches the page: the pastel desk washes became the page's sunset sky (blush pink
+    down to butter at the waterline) and its three lines of swell with white foam, in the app
+    icon's colours. The waterline sits at y 404-462, behind the recorder, so the sea shows in
+    the side margins and along the bottom edge and the recorder appears to float on it. The
+    name is the icon's navy with "Flow" in the page's lagoon link colour. The recorder, its
+    text, outline, controls and waveform are untouched.
   -->
   <defs>
-    <radialGradient id="desk-lavender" gradientUnits="userSpaceOnUse" cx="1190" cy="10" r="560">
-      <stop offset="0" stop-color="#d8ccff" stop-opacity="0.8"/>
-      <stop offset="1" stop-color="#d8ccff" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="desk-pink" gradientUnits="userSpaceOnUse" cx="20" cy="0" r="430">
-      <stop offset="0" stop-color="#ffd3ec" stop-opacity="0.65"/>
-      <stop offset="1" stop-color="#ffd3ec" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="desk-peach" gradientUnits="userSpaceOnUse" cx="10" cy="640" r="560">
-      <stop offset="0" stop-color="#ffe2c2" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#ffe2c2" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="desk-mint" gradientUnits="userSpaceOnUse" cx="1180" cy="650" r="520">
-      <stop offset="0" stop-color="#c2f1e2" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#c2f1e2" stop-opacity="0"/>
-    </radialGradient>
+    <!-- Sunset sky, top of the card down to the waterline. -->
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="440">
+      <stop offset="0" stop-color="#fbd5de"/>
+      <stop offset="0.5" stop-color="#ffdcd3"/>
+      <stop offset="1" stop-color="#fff1d0"/>
+    </linearGradient>
+    <!-- Open water under the front swell, deepening towards the bottom edge. -->
+    <linearGradient id="sea" gradientUnits="userSpaceOnUse" x1="0" y1="436" x2="0" y2="630">
+      <stop offset="0" stop-color="#0d7799"/>
+      <stop offset="1" stop-color="#0b4f8a"/>
+    </linearGradient>
     <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%">
-      <feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#20342f" flood-opacity="0.2"/>
+      <feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#06183c" flood-opacity="0.35"/>
     </filter>
 
     <!-- Ring gradients, clockwise from top centre (600,181). -->
@@ -97,15 +101,19 @@
     </linearGradient>
   </defs>
 
-  <rect width="1200" height="630" fill="#e5eae8"/>
-  <rect width="1200" height="630" fill="url(#desk-peach)"/>
-  <rect width="1200" height="630" fill="url(#desk-mint)"/>
-  <rect width="1200" height="630" fill="url(#desk-lavender)"/>
-  <rect width="1200" height="630" fill="url(#desk-pink)"/>
+  <!-- Backdrop: sky, then the far, middle and front swell (each a smooth wave with a foam
+       line), as on the website. The recorder covers the middle of the waterline. -->
+  <rect width="1200" height="630" fill="url(#sky)"/>
+  <path d="M0 404C160 404 280 424 440 424C600 424 720 404 880 404C1040 404 1160 424 1320 424V630H0Z" fill="#7fe0d6"/>
+  <path d="M0 404C160 404 280 424 440 424C600 424 720 404 880 404C1040 404 1160 424 1320 424" fill="none" stroke="#f6fffd" stroke-opacity="0.7" stroke-width="2.5"/>
+  <path d="M-200 420C-83.5 420 3.5 444 120 444C236.5 444 323.5 420 440 420C556.5 420 643.5 444 760 444C876.5 444 963.5 420 1080 420C1196.5 420 1283.5 444 1400 444V630H-200Z" fill="#22b9c4"/>
+  <path d="M-200 420C-83.5 420 3.5 444 120 444C236.5 444 323.5 420 440 420C556.5 420 643.5 444 760 444C876.5 444 963.5 420 1080 420C1196.5 420 1283.5 444 1400 444" fill="none" stroke="#f6fffd" stroke-opacity="0.8" stroke-width="3"/>
+  <path d="M-440 436C-352.6 436 -287.4 462 -200 462C-112.6 462 -47.4 436 40 436C127.4 436 192.6 462 280 462C367.4 462 432.6 436 520 436C607.4 436 672.6 462 760 462C847.4 462 912.6 436 1000 436C1087.4 436 1152.6 462 1240 462V630H-440Z" fill="url(#sea)"/>
+  <path d="M-440 436C-352.6 436 -287.4 462 -200 462C-112.6 462 -47.4 436 40 436C127.4 436 192.6 462 280 462C367.4 462 432.6 436 520 436C607.4 436 672.6 462 760 462C847.4 462 912.6 436 1000 436C1087.4 436 1152.6 462 1240 462" fill="none" stroke="#f6fffd" stroke-width="4"/>
 
   <!-- Header: big name on the left, two-line tagline right-aligned to the panel edge. -->
-  <text x="71" y="122" fill="#111615" font-family="Avenir Next Condensed, Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="100" font-weight="700" letter-spacing="-2">Agent <tspan fill="#066b55">Flow</tspan></text>
-  <g fill="#3a4442" font-family="Seravek, Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="38" font-weight="500" text-anchor="end">
+  <text x="71" y="122" fill="#151a40" font-family="Avenir Next Condensed, Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="100" font-weight="700" letter-spacing="-2">Agent <tspan fill="#0a6577">Flow</tspan></text>
+  <g fill="#3d4260" font-family="Seravek, Avenir Next, Helvetica Neue, Arial, sans-serif" font-size="38" font-weight="500" text-anchor="end">
     <text x="1127" y="80">Speak, highlight, screenshot.</text>
     <text x="1127" y="124">Keep your agent in the flow.</text>
   </g>

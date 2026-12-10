@@ -1,11 +1,22 @@
 /*
   Agent Flow site
 
-  The page is a quiet light desk; the only black objects are recorders: the
-  hero's stylized HUD and the native panels in the Recorder band.
+  Beach and surf theme, authored by Claude Fable 5.2 on 2026-12-10 for Ethan's
+  request: "make agent flow website beach and surf themed, make it really
+  pleasant". Every colour comes from the app icon (design/agentflow-surfer.svg):
+  its sunset sky, its turquoise-to-blue wave, its yellow board with a coral
+  stripe, and the surfer's navy. The page reads top to bottom as one calm scene:
+  a soft sunset sky behind the header and headline, a rolling sea behind the
+  demo, a foamy shoreline, then warm sand for the rest of the page, with the
+  tide coming back in at the footer.
+
+  The only black objects are still recorders: the hero's stylized HUD and the
+  native panels in the Recorder band.
   Its two signal colours are copied from the real HUD: cyan marks selected
   text, violet marks a screenshot. Nothing else on the page uses them; inside
-  the Recorder band's pictures they are the app's own pixels.
+  the Recorder band's pictures they are the app's own pixels. The sea is
+  deliberately a deeper, greener turquoise than the pale selection cyan, and the
+  sky is peach rather than blue, so a highlight never reads as scenery.
 
   The hero sets that HUD on an abstract Mac screen (wallpaper, menu bar, one
   TextEdit window) so visitors can see it is a floating macOS panel, not a web
@@ -21,25 +32,47 @@
 */
 
 :root {
-  --desk: #e5eae8;
+  /* Sand: the page surface below the shoreline. --sand-deep is damp sand for
+     quiet fills; --rule is the tide-mark colour used for hairlines. */
+  --sand: #fbf3e4;
+  --sand-deep: #f3e7d1;
   --sheet: #ffffff;
-  --ink: #111615;
-  --graphite: #4a5452;
-  --rule: #c7d0cc;
+  /* The surfer's navy from the icon is the page's ink. */
+  --ink: #151a40;
+  --graphite: #4f5470;
+  --rule: #e2d0ad;
   --hud: #0a0b0b;
-  --mint: #3fe0b5;
-  --mint-ink: #066b55;
+  /* Lagoon: links and focus rings. Dark enough for small text on sand, on white
+     and on the peach sky (all above 4.5:1). */
+  --lagoon-ink: #0a6577;
+  /* The sea, far to near, then its deep water. White text sits only on
+     --sea-near or darker (5:1 or better). */
+  --sea-far: #7fe0d6;
+  --sea-mid: #22b9c4;
+  --sea-near: #0d7799;
+  --sea-deep: #0b4f8a;
+  --foam: #f6fffd;
+  /* The icon's board: sun yellow with a coral stripe. Used for the main button. */
+  --sun: #ffc93f;
+  --sun-light: #ffe872;
+  --coral: #ff4f6e;
   --cyan: #6ccff6;
-  --cyan-ink: #006f8e;
   --cyan-wash: #ade6f8;
-  --cyan-tint: #e8f6fb;
   --violet: #bf5af2;
   --violet-ink: #7e2bae;
-  --violet-tint: #f4ebf9;
-  /* Mac screen mock: a cooler, deeper tone of the desk so the screen reads as its
-     own surface while the black HUD stays the strongest object on it. */
-  --wall-light: #d4ded9;
-  --wall-deep: #b3c3bd;
+
+  /* Hero scene sizes. --sky-gap is the strip of sky between the headline and the
+     water where the sun sets and the surfer rides. --sea-top is how far the water
+     rises above the demo (the three swell lines plus a little open water), and
+     --sea-bottom is how far it runs below the demo before the shoreline. */
+  --sky-gap: 4.25rem;
+  --sea-top: 4.75rem;
+  --sea-bottom: 5rem;
+  /* The surfer: height, and where its board's centre sits from the page centre.
+     The front swell is anchored to this same offset (see .swell-front), so the
+     board always rests on the wave's leading face. */
+  --surfer-h: 4.25rem;
+  --surfer-dx: -6.5rem;
 
   --display: "Avenir Next Condensed", "Avenir Next", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
   --body: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", "Source Sans Pro", system-ui, sans-serif;
@@ -72,7 +105,7 @@ html {
 body {
   margin: 0;
   min-width: 320px;
-  background: var(--desk);
+  background: var(--sand);
   color: var(--ink);
   font-family: var(--body);
   font-size: 1.0625rem;
@@ -92,7 +125,7 @@ img {
 }
 
 a {
-  color: var(--mint-ink);
+  color: var(--lagoon-ink);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
 }
@@ -102,7 +135,7 @@ a:hover {
 }
 
 :focus-visible {
-  outline: 3px solid var(--mint-ink);
+  outline: 3px solid var(--lagoon-ink);
   outline-offset: 3px;
   border-radius: 3px;
 }
@@ -232,13 +265,27 @@ main:focus {
 
 .hero {
   padding-block: clamp(2rem, 6vw, 4.5rem) clamp(3.5rem, 8vw, 6rem);
+  /* The sea is as wide as the window and its swells are wider still (they slide
+     sideways), so clip them at the window's edges. clip, unlike hidden, leaves the
+     vertical axis alone, which lets the sky run up behind the header. */
+  overflow-x: clip;
+}
+
+/* Older browsers without overflow: clip: hide sideways overflow at the window
+   instead, which leaves the sky free to run up behind the header just the same. */
+@supports not (overflow: clip) {
+  html {
+    overflow-x: hidden;
+  }
 }
 
 .hero-head {
   display: grid;
   gap: 1.25rem 4rem;
   align-items: end;
-  margin-bottom: clamp(2.25rem, 5vw, 3.75rem);
+  /* Room for the strip of sky (sun and surfer) and the water that rises above
+     the demo; see .sea. */
+  margin-bottom: calc(var(--sky-gap) + var(--sea-top));
 }
 
 .hero h1 {
@@ -288,6 +335,21 @@ main:focus {
   .hero-aside {
     padding-bottom: 0.45rem;
   }
+
+  :root {
+    --sky-gap: 6.5rem;
+    --surfer-h: 6rem;
+    --surfer-dx: -22.5rem;
+  }
+}
+
+/* Mid-width screens: a bigger surfer than a phone's, still starting left of centre. */
+@media (min-width: 40rem) and (max-width: 63.99rem) {
+  :root {
+    --sky-gap: 5.25rem;
+    --surfer-h: 5rem;
+    --surfer-dx: -14rem;
+  }
 }
 
 /* Headline gestures: a text selection and a screenshot marquee. */
@@ -336,19 +398,263 @@ main:focus {
 
 .demo {
   display: grid;
+  /* One column that never grows past the page column: the sea below is as wide
+     as the window, and an automatic track would stretch to fit it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin: 0;
 }
 
+/* Every part of the demo has an explicit row so the sea can span the same rows
+   as the two panes and the Stop arrow, however tall they are. One column here;
+   the wide layout further down puts the three parts side by side in row 1. */
 .pane {
   min-width: 0;
 }
 
+/* Each part also names its column: the sea already occupies these cells, and a
+   part left to automatic placement would be pushed into a new column beside it. */
+.pane-mac,
+.demo-step,
+.pane-codex,
+.demo-caption {
+  grid-column: 1;
+}
+
+.pane-mac { grid-row: 1; }
+.demo-step { grid-row: 2; }
+.pane-codex { grid-row: 3; }
+.demo-caption { grid-row: 4; }
+
+/* The Codex pane's label sits on open water. */
 .pane-label {
   margin-bottom: 0.6rem;
-  color: var(--graphite);
+  color: #fff;
   font-size: 0.875rem;
   font-weight: 600;
+}
+
+/*
+  The sea. Claude Fable 5.2, 2026-12-10.
+
+  One decorative element (aria-hidden in index.html) that paints the whole hero
+  scene behind the page's real content: the sunset sky above the waterline, the
+  sun, three lines of swell, open water behind the demo, the surfer, and the
+  shoreline where the water meets the sand. It holds no text and no controls.
+
+  Placement. It is a grid item of .demo spanning exactly the rows of the two panes
+  and the Stop arrow, so the water always starts just above the demo and ends just
+  below it, at any width and however the panes wrap. Negative block margins extend
+  it by --sea-top above and --sea-bottom below. It is as wide as the window
+  (100vw, centred on the centred column). z-index -1 puts it behind all ordinary
+  content, including the header and headline, without any of that content needing
+  a z-index of its own; nothing between it and the page root creates a stacking
+  context, and that must stay true.
+
+  Motion. Nothing here moves unless script.js adds .waves-on to <html>, which it
+  does only when the visitor has not asked for reduced motion. Because the motion
+  runs longer than five seconds, the page offers a Pause waves button (WCAG 2.2.2)
+  and script.js also pauses it while the sea is scrolled out of view. Without
+  JavaScript, with Reduce Motion, or when paused, the scene is a still picture
+  with the surfer resting on the wave.
+*/
+.sea {
+  position: relative;
+  z-index: -1;
+  grid-column: 1 / -1;
+  grid-row: 1 / 4;
+  justify-self: center;
+  /* Fill the rows it spans even where the demo centres its parts vertically. */
+  align-self: stretch;
+  width: 100vw;
+  margin-block: calc(-1 * var(--sea-top)) calc(-1 * var(--sea-bottom));
+  pointer-events: none;
+}
+
+/* Sunset sky, measured upward from the waterline so the warm butter tone always
+   meets the sea and the sky cools to blush pink towards the top of the page. It is
+   far taller than any headline needs; the part above the page is simply never
+   seen. It dips 2rem below the waterline so the gaps between swell crests show
+   sky, not sand. */
+.sea::before {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% - 2rem);
+  left: 0;
+  height: 150rem;
+  background: linear-gradient(to top, #fff1d0 0, #ffe6cf 10rem, #ffdcd3 26rem, #fbd5de 52rem, #f4d3e6 90rem);
+  content: "";
+}
+
+/* The sun sets into the sea on the right, about two thirds showing. */
+.sun {
+  position: absolute;
+  top: -3.6rem;
+  right: 9%;
+  width: 6rem;
+  height: 6rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe6 0 30%, #ffe9a6 58%, #ffcf7a 100%);
+  box-shadow:
+    0 0 3.5rem 1rem rgba(255, 221, 150, 0.65),
+    0 0 8rem 3.5rem rgba(255, 224, 170, 0.35);
+}
+
+/*
+  Swell. Each line is one long strip tiled with a single smooth wave (a cosine
+  drawn with two cubic curves, crest at the tile's left edge), a white foam line
+  along its top, and its own water colour below. The strips slide to the right by
+  exactly one tile and loop, so the loop has no visible seam. Only transform
+  animates, so the browser can move the strips without repainting them.
+
+  Far to near: a pale 880px swell, a turquoise 640px swell, and the 480px front
+  swell in the same colour as the open water below it. Nearer swell moves faster
+  (29, 40 and 60 pixels a second), which is what gives the water its depth.
+  Each strip starts several tiles left of the window and is wide enough to cover
+  a 3500px window through the whole slide.
+*/
+.swell {
+  position: absolute;
+  background-repeat: repeat-x;
+}
+
+.swell-back {
+  top: 0;
+  left: calc(50% - 2310px);
+  width: 5280px;
+  height: 72px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='880' height='72' viewBox='0 0 880 72'%3E%3Cpath d='M0 6C160.2 6 279.8 26 440 26C600.2 26 719.8 6 880 6V72H0Z' fill='%237fe0d6'/%3E%3Cpath d='M0 6C160.2 6 279.8 26 440 26C600.2 26 719.8 6 880 6' fill='none' stroke='%23f6fffd' stroke-opacity='.7' stroke-width='2'/%3E%3C/svg%3E");
+  background-size: 880px 72px;
+}
+
+.swell-mid {
+  top: 14px;
+  left: calc(50% - 2760px);
+  width: 5120px;
+  height: 72px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='72' viewBox='0 0 640 72'%3E%3Cpath d='M0 6C116.5 6 203.5 30 320 30C436.5 30 523.5 6 640 6V72H0Z' fill='%2322b9c4'/%3E%3Cpath d='M0 6C116.5 6 203.5 30 320 30C436.5 30 523.5 6 640 6' fill='none' stroke='%23f6fffd' stroke-opacity='.8' stroke-width='2.5'/%3E%3C/svg%3E");
+  background-size: 640px 72px;
+}
+
+/* The front swell is the one the surfer rides. Its crests sit at the surfer's
+   position minus a quarter of a wave (120px) plus whole waves, so the board's
+   centre is always on the leading face, where the water slopes down to the right
+   at the board's own 10 degrees. The icon's pale band under the foam is kept. */
+.swell-front {
+  top: 28px;
+  left: calc(50% + var(--surfer-dx) - 120px - 2400px);
+  width: 4800px;
+  height: 64px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='64' viewBox='0 0 480 64'%3E%3Cpath d='M0 6C87.4 6 152.6 32 240 32C327.4 32 392.6 6 480 6V64H0Z' fill='%230d7799'/%3E%3Cpath d='M0 11C87.4 11 152.6 37 240 37C327.4 37 392.6 11 480 11' fill='none' stroke='%23dffff8' stroke-opacity='.28' stroke-width='8'/%3E%3Cpath d='M0 6C87.4 6 152.6 32 240 32C327.4 32 392.6 6 480 6' fill='none' stroke='%23f6fffd' stroke-width='3'/%3E%3C/svg%3E");
+  background-size: 480px 64px;
+}
+
+/* Open water from under the front swell to the shoreline, deepening as it goes.
+   The top colour equals the front swell's fill, so the join can't be seen. */
+.sea-water {
+  position: absolute;
+  top: 90px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(var(--sea-near), var(--sea-deep));
+}
+
+/* The sun's light on the water: short bright ripples under the sun, fading out. */
+.sea-glint {
+  position: absolute;
+  top: 62px;
+  right: calc(9% + 0.75rem);
+  width: 4.5rem;
+  height: 8rem;
+  background: repeating-linear-gradient(rgba(255, 236, 178, 0.6) 0 3px, transparent 3px 12px);
+  -webkit-mask-image: radial-gradient(ellipse 50% 100% at 50% 0, #000 10%, transparent 72%);
+  mask-image: radial-gradient(ellipse 50% 100% at 50% 0, #000 10%, transparent 72%);
+}
+
+/* The shoreline: scallops of sand reaching up into the water, edged with a white
+   foam line, with a band of paler shallow water just off it. The sand is the page's own colour,
+   so the page below continues straight out of it. Still, like a held breath. */
+.sea-shore {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 60px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='60' viewBox='0 0 360 60'%3E%3Cpath d='M0 26C65.6 26 114.4 8 180 8C245.6 8 294.4 26 360 26' fill='none' stroke='%237fe0d6' stroke-opacity='.5' stroke-width='14'/%3E%3Cpath d='M0 34C65.6 34 114.4 16 180 16C245.6 16 294.4 34 360 34V60H0Z' fill='%23fbf3e4'/%3E%3Cpath d='M0 34C65.6 34 114.4 16 180 16C245.6 16 294.4 34 360 34' fill='none' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E") 50% 0 / 360px 60px repeat-x;
+}
+
+/* The surfer: the icon's own rider, board and tail spray. The board's centre is
+   82% down the picture and half way across it, and that point is placed on the
+   front swell's surface (47px below the sea's top edge: the swell's 28px offset
+   plus the wave's mid-height of 19px). */
+.surfer {
+  position: absolute;
+  top: calc(47px - var(--surfer-h) * 0.82);
+  left: calc(50% + var(--surfer-dx));
+  width: calc(var(--surfer-h) * 1.234);
+  height: var(--surfer-h);
+  margin-left: calc(var(--surfer-h) * -0.617);
+}
+
+.surfer svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  /* The board's centre, so the small sway pivots where the board meets the water. */
+  transform-origin: 50% 82%;
+}
+
+/*
+  Motion, only under .waves-on.
+
+  The surfer travels with the wave it is riding: 480px (one wave) every 8 seconds,
+  exactly the front swell's speed, so the board never leaves the wave's face. A
+  ride runs from --ride-a waves left of the resting place to --ride-n waves
+  further on, both whole numbers, and the negative delay starts the loop at the
+  resting place. script.js sets the two numbers from the window's width so the
+  surfer leaves one edge and soon returns at the other; the fallbacks here suit
+  any window up to about 2800px, only with a longer wait between rides.
+*/
+.waves-on .swell-back { animation: swell-back 30s linear infinite; }
+.waves-on .swell-mid { animation: swell-mid 16s linear infinite; }
+.waves-on .swell-front { animation: swell-front 8s linear infinite; }
+
+.waves-on .surfer {
+  animation: surfer-ride calc(var(--ride-n, 8) * 8s) linear calc(var(--ride-a, 2) * -8s) infinite;
+}
+
+.waves-on .surfer svg {
+  animation: surfer-sway 3.4s ease-in-out infinite alternate;
+}
+
+/* Paused by the visitor, or scrolled out of view: everything stops together and
+   later resumes together, so the surfer stays on its wave. */
+.waves-paused .sea *,
+.sea.is-resting * {
+  animation-play-state: paused !important;
+}
+
+@keyframes swell-back {
+  to { transform: translateX(880px); }
+}
+
+@keyframes swell-mid {
+  to { transform: translateX(640px); }
+}
+
+@keyframes swell-front {
+  to { transform: translateX(480px); }
+}
+
+@keyframes surfer-ride {
+  from { transform: translateX(calc(var(--ride-a, 2) * -480px)); }
+  to { transform: translateX(calc((var(--ride-n, 8) - var(--ride-a, 2)) * 480px)); }
+}
+
+@keyframes surfer-sway {
+  from { transform: rotate(-1.6deg); }
+  to { transform: rotate(1.6deg); }
 }
 
 /*
@@ -364,15 +670,19 @@ main:focus {
 
 .mac {
   container: mac / inline-size;
-  border: 1px solid rgba(17, 22, 21, 0.14);
+  /* A pale rim, because the screen floats on the sea. */
+  border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 14px;
   /* Quiet, abstract macOS-style wallpaper: broad curved ridges, not a flat app
-     card. It is CSS-only, static, and never competes with the black recorder. */
+     card. It is CSS-only, static, and never competes with the black recorder.
+     Its tones are a sunset over a beach: a hazy sun top left, the icon's
+     peach-to-rose sky, and a pale dune bottom right. The dune is sand, not water,
+     so the screen never looks see-through against the sea behind it. */
   background:
-    radial-gradient(ellipse 110% 78% at 110% 108%, #355e89 0 43%, #729fbe 44% 51%, transparent 52%),
-    radial-gradient(ellipse 108% 110% at -18% -20%, #dfeef0 0 49%, #abc9da 50% 60%, transparent 61%),
-    linear-gradient(145deg, #90b5cf 14%, #e1cad4 53%, #efc6aa 77%, #c9b0c3);
-  box-shadow: 0 30px 60px -42px rgba(8, 22, 18, 0.55);
+    radial-gradient(ellipse 110% 78% at 110% 108%, #f7dcae 0 43%, #fff1d6 44% 51%, transparent 52%),
+    radial-gradient(ellipse 108% 110% at -18% -20%, #fff0d2 0 49%, #ffd9ae 50% 60%, transparent 61%),
+    linear-gradient(145deg, #ffc9a3 14%, #ffab92 53%, #f58ea3 77%, #cf7ead);
+  box-shadow: 0 30px 60px -36px rgba(6, 24, 60, 0.75);
 }
 
 .mac-menubar {
@@ -381,9 +691,9 @@ main:focus {
   gap: 0.95em;
   height: 1.6rem;
   padding-inline: 0.8rem;
-  border-bottom: 1px solid rgba(17, 22, 21, 0.07);
+  border-bottom: 1px solid rgba(21, 26, 64, 0.07);
   border-radius: 13px 13px 0 0;
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.55);
   color: var(--ink);
   font-family: var(--system);
   font-size: 0.72rem;
@@ -738,12 +1048,14 @@ main:focus {
   visibility: hidden;
 }
 
+/* The Stop arrow sits on open water between the panes, so it is white; it
+   turns sun yellow when the demo reaches Stop. */
 .demo-step {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  color: var(--graphite);
+  color: #fff;
   font-size: 0.85rem;
   font-weight: 600;
   transition: color 0.3s ease;
@@ -758,10 +1070,10 @@ main:focus {
   flex-direction: column;
   gap: 0.85rem;
   padding: 1.1rem 1.2rem 1.2rem;
-  border: 1px solid var(--rule);
+  border: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: 18px;
   background: var(--sheet);
-  box-shadow: 0 20px 44px -30px rgba(8, 22, 18, 0.4);
+  box-shadow: 0 22px 44px -28px rgba(6, 24, 60, 0.7);
   font-size: 0.975rem;
 }
 
@@ -769,7 +1081,7 @@ main:focus {
    the markers rendered as Codex's ordinary inline code, then the footer, whose
    "full prompt" words are the same link. Only the opening arrow needs the gap. */
 .prompt-link {
-  color: var(--mint-ink);
+  color: var(--lagoon-ink);
   font-weight: 600;
 }
 
@@ -781,24 +1093,32 @@ main:focus {
   padding: 0.05em 0.35em;
   border: 1px solid var(--rule);
   border-radius: 5px;
-  background: #f1f4f3;
+  background: #f8f1e3;
   color: var(--ink);
   font-size: 0.82em;
   white-space: nowrap;
 }
 
+/* The caption starts on dry sand: past the sea's lower reach, then the usual gap. */
 .demo-caption {
   display: grid;
   gap: 1.1rem 2.5rem;
-  margin-top: 1.5rem;
+  margin-top: calc(var(--sea-bottom) + 0.5rem);
+}
+
+/* Replay (the demo) and Pause waves (the sea) share one small column. */
+.demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .skill-handoff {
   max-width: 45rem;
   margin: 1.6rem 0 0;
   padding: 0.85rem 1rem;
-  border-left: 3px solid var(--mint-ink);
-  background: rgba(255, 255, 255, 0.48);
+  border-left: 3px solid var(--lagoon-ink);
+  background: rgba(255, 255, 255, 0.6);
   color: var(--graphite);
   font-size: 0.95rem;
 }
@@ -822,7 +1142,7 @@ main:focus {
 .feature-index {
   display: block;
   margin-bottom: 1rem;
-  color: var(--mint-ink);
+  color: var(--lagoon-ink);
   font-family: var(--mono);
   font-size: 0.73rem;
   font-weight: 600;
@@ -870,6 +1190,18 @@ main:focus {
   display: none;
 }
 
+/* Pause waves / Play waves: the button's two faces, an icon and its label each.
+   script.js shows one at a time. */
+.replay-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.replay-face[hidden] {
+  display: none;
+}
+
 .facts {
   display: grid;
   gap: 0.45rem 2rem;
@@ -910,6 +1242,19 @@ main:focus {
     column-gap: 1.25rem;
   }
 
+  /* Side by side: all three parts share row 1, the sea spans that row, and the
+     caption takes row 2. */
+  .pane-mac,
+  .demo-step,
+  .pane-codex,
+  .sea {
+    grid-row: 1;
+  }
+
+  .pane-mac { grid-column: 1; }
+  .demo-step { grid-column: 2; }
+  .pane-codex { grid-column: 3; }
+
   .demo-step {
     flex-direction: column;
     padding-top: 1.5rem;
@@ -920,9 +1265,29 @@ main:focus {
   }
 
   .demo-caption {
+    grid-row: 2;
     grid-column: 1 / -1;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
+  }
+
+  .demo-controls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* A bigger sun for the wider sky. */
+  .sun {
+    top: -4.6rem;
+    right: 11%;
+    width: 8rem;
+    height: 8rem;
+  }
+
+  .sea-glint {
+    right: calc(11% + 1rem);
+    width: 6rem;
+    height: 10rem;
   }
 
   .demo-caption .facts {
@@ -985,8 +1350,9 @@ main:focus {
   animation: wave-arrive 3.05s linear both;
 }
 
+/* A pale sun yellow: 4.5:1 even against the lightest water the label can sit on. */
 .is-stopped .demo-step {
-  color: var(--mint-ink);
+  color: #fff1a8;
 }
 
 @keyframes wave-arrive {
@@ -1001,9 +1367,12 @@ main:focus {
 
 /* Content bands */
 
+/* Sections are divided by a tide mark: a thin wavy line the colour of damp sand,
+   drawn across the full width at the section's top edge, in place of a straight
+   rule. The equal padding above and below keeps the gap even on both sides. */
 .band {
   padding-block: clamp(3.25rem, 7vw, 5.5rem);
-  border-top: 1px solid var(--rule);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='12' viewBox='0 0 120 12'%3E%3Cpath d='M0 3C21.9 3 38.1 9 60 9C81.9 9 98.1 3 120 3' fill='none' stroke='%23e2d0ad' stroke-width='2'/%3E%3C/svg%3E") 50% 0 / 120px 12px repeat-x;
 }
 
 .split {
@@ -1045,15 +1414,17 @@ main:focus {
   aspect-ratio: 16 / 9;
   border: 1px solid var(--rule);
   border-radius: 18px;
-  background: var(--desk);
-  box-shadow: 0 26px 60px -34px rgba(8, 22, 18, 0.45);
+  background: var(--sand-deep);
+  box-shadow: 0 26px 60px -34px rgba(21, 26, 64, 0.45);
 }
 
 /*
   Recorder band. Authored by Claude Opus 5.5, 2026-11-26.
 
   The native recorder on dark screens: the hero's wallpaper geometry in night tones,
-  so the black panel and its 1px rainbow edge read as they do on a dark desktop. The
+  so the black panel and its 1px rainbow edge read as they do on a dark desktop.
+  Since the 2026-12-10 beach theme (Claude Fable 5.2) those tones are the same beach
+  after sunset: a dark swell, dusk-plum sky and the last ember of the sun. The
   night tones stay clear of the cyan and violet signal colours; the only cyan and
   purple in this band are the app's own pixels. Each screen holds one recorder,
   because Mini and Notch are alternatives and only one panel shows at a time.
@@ -1116,13 +1487,13 @@ main:focus {
   min-width: 0;
   padding-inline: clamp(0.5rem, 3vw, 2rem);
   overflow: hidden;
-  border: 1px solid rgba(17, 22, 21, 0.14);
+  border: 1px solid rgba(21, 26, 64, 0.16);
   border-radius: 14px;
   background:
-    radial-gradient(ellipse 110% 78% at 110% 108%, #23405e 0 43%, #3a6283 44% 51%, transparent 52%),
-    radial-gradient(ellipse 108% 110% at -18% -20%, #3d4d52 0 49%, #33434a 50% 60%, transparent 61%),
-    linear-gradient(145deg, #34495a 14%, #463f4d 53%, #57463b 77%, #3e3a44);
-  box-shadow: 0 30px 60px -42px rgba(8, 22, 18, 0.55);
+    radial-gradient(ellipse 110% 78% at 110% 108%, #12395a 0 43%, #2a6485 44% 51%, transparent 52%),
+    radial-gradient(ellipse 108% 110% at -18% -20%, #4a3b55 0 49%, #3d3149 50% 60%, transparent 61%),
+    linear-gradient(145deg, #2c3052 14%, #4a3653 53%, #6a4347 77%, #3c2e47);
+  box-shadow: 0 30px 60px -42px rgba(21, 26, 64, 0.6);
 }
 
 /* Mini rests on the screen's bottom edge; Notch hangs from its top edge. */
@@ -1208,7 +1579,8 @@ main:focus {
 
 .optional[open] summary { margin-bottom: 1rem; }
 .optional .pieces div:first-child { border-top: 0; }
-.companion-link { padding-bottom: 3rem; color: var(--graphite); }
+/* The extra space below leaves room for the footer's wave to rise over the sand. */
+.companion-link { padding-bottom: 5rem; color: var(--graphite); }
 
 /* Routes */
 
@@ -1247,7 +1619,7 @@ kbd {
   display: inline-block;
   margin-right: 0.2em;
   padding: 0.04em 0.55em 0.1em;
-  border: 1px solid #b6c0bc;
+  border: 1px solid #d9c59d;
   border-bottom-width: 2px;
   border-radius: 7px;
   background: var(--sheet);
@@ -1375,7 +1747,7 @@ kbd {
   padding: 0.4rem 0.9rem 0.45rem;
   border: 1px solid var(--rule);
   border-radius: 999px;
-  background: var(--desk);
+  background: var(--sand);
   color: var(--ink);
   font: inherit;
   font-size: 0.9rem;
@@ -1408,29 +1780,61 @@ kbd {
   margin-top: 1.75rem;
 }
 
+/* The main button is the icon's surfboard: sun yellow, navy lettering, a coral
+   stripe along its lower rail, and the board's soft blue shadow. Navy on this
+   yellow is about 11:1. Hover lifts it slightly, like a board catching a wave. */
 .button {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.7rem 1.2rem 0.75rem;
+  padding: 0.7rem 1.3rem 0.8rem;
   border-radius: 999px;
-  background: var(--ink);
-  color: var(--sheet);
-  font-weight: 600;
+  background: linear-gradient(var(--sun-light), var(--sun));
+  box-shadow:
+    inset 0 -3px 0 var(--coral),
+    0 10px 18px -12px rgba(6, 42, 85, 0.7);
+  color: var(--ink);
+  font-weight: 700;
   text-decoration: none;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .button:hover {
-  background: var(--mint-ink);
+  box-shadow:
+    inset 0 -3px 0 var(--coral),
+    0 14px 22px -12px rgba(6, 42, 85, 0.75);
+  transform: translateY(-2px);
 }
 
 /* Footer */
 
+/* The page ends where it began, at the water: the footer is deep sea, and one
+   still wave with a foam line rises over the sand above it. White on this blue is
+   6:1 or better, and the focus ring turns sun yellow so it shows on the water. */
 .foot {
+  position: relative;
   padding-block: 2.5rem 3rem;
-  border-top: 1px solid var(--rule);
-  color: var(--graphite);
+  background: linear-gradient(#0d6a93, #0a4577);
+  color: rgba(255, 255, 255, 0.9);
   font-size: 0.925rem;
+}
+
+.foot::before {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% - 1px);
+  left: 0;
+  height: 28px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='28' viewBox='0 0 480 28'%3E%3Cpath d='M0 6C87.4 6 152.6 22 240 22C327.4 22 392.6 6 480 6V28H0Z' fill='%230d6a93'/%3E%3Cpath d='M0 6C87.4 6 152.6 22 240 22C327.4 22 392.6 6 480 6' fill='none' stroke='%23f6fffd' stroke-width='3'/%3E%3C/svg%3E") 50% 0 / 480px 28px repeat-x;
+  content: "";
+}
+
+.foot a {
+  color: #fff;
+}
+
+.foot :focus-visible {
+  outline-color: var(--sun-light);
 }
 
 .foot-inner {
@@ -1462,14 +1866,33 @@ kbd {
 
 /* 404 */
 
+/* The same beach in one screen: the sunset sky, and a still strip of the three
+   swells along the bottom edge. */
 .notfound {
+  position: relative;
   display: grid;
   min-height: 100vh;
   place-content: center;
   justify-items: center;
   gap: 1rem;
-  padding: 2rem var(--gutter);
+  padding: 2rem var(--gutter) 8rem;
+  overflow: hidden;
+  background: linear-gradient(to top, #fff1d0 0, #ffe6cf 10rem, #ffdcd3 26rem, #fbd5de 52rem);
   text-align: center;
+}
+
+.notfound::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 6rem;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='64' viewBox='0 0 480 64'%3E%3Cpath d='M0 6C87.4 6 152.6 32 240 32C327.4 32 392.6 6 480 6V64H0Z' fill='%230d7799'/%3E%3Cpath d='M0 6C87.4 6 152.6 32 240 32C327.4 32 392.6 6 480 6' fill='none' stroke='%23f6fffd' stroke-width='3'/%3E%3C/svg%3E") 30% 28px / 480px 64px repeat-x,
+    linear-gradient(transparent 80px, var(--sea-near) 80px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='72' viewBox='0 0 640 72'%3E%3Cpath d='M0 6C116.5 6 203.5 30 320 30C436.5 30 523.5 6 640 6V72H0Z' fill='%2322b9c4'/%3E%3Cpath d='M0 6C116.5 6 203.5 30 320 30C436.5 30 523.5 6 640 6' fill='none' stroke='%23f6fffd' stroke-opacity='.8' stroke-width='2.5'/%3E%3C/svg%3E") 70% 14px / 640px 72px repeat-x,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='880' height='72' viewBox='0 0 880 72'%3E%3Cpath d='M0 6C160.2 6 279.8 26 440 26C600.2 26 719.8 6 880 6V72H0Z' fill='%237fe0d6'/%3E%3Cpath d='M0 6C160.2 6 279.8 26 440 26C600.2 26 719.8 6 880 6' fill='none' stroke='%23f6fffd' stroke-opacity='.7' stroke-width='2'/%3E%3C/svg%3E") 10% 0 / 880px 72px repeat-x;
+  content: "";
 }
 
 .notfound img {
@@ -1519,5 +1942,18 @@ kbd {
 
   .hud::before {
     display: none;
+  }
+
+  /* The sea is scenery. In a forced-colour palette it would only put pictures
+     behind text, so leave it out; the demo then sits on the plain page colour and
+     its labels use the palette's own text colour. */
+  .sea {
+    display: none;
+  }
+
+  .pane-label,
+  .demo-step,
+  .is-stopped .demo-step {
+    color: CanvasText;
   }
 }
