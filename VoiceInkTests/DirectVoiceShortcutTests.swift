@@ -23,6 +23,8 @@ private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeak
     var attempts: [String] = []
     var uiReads = 0
     var rejectsPosts = false
+    var uncertainReads = 0
+    var nativeReads = 0
 
     init(priorState: ChatGPTVoiceMicrophoneState? = nil) {
         self.priorState = priorState
@@ -33,7 +35,13 @@ private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeak
               microphoneState: priorState, call: call)
     }
     func captureBoundarySnapshot(readMicrophone: Bool) -> ChatGPTVoiceInputSnapshot? {
+        nativeReads += 1
         if readMicrophone { uiReads += 1 }
+        if uncertainReads > 0 {
+            uncertainReads -= 1
+            return .init(applicationPID: 42, isInputRunning: false,
+                         microphoneState: nil, call: nil, hasUncertainCallIdentity: true)
+        }
         return snapshot()
     }
     func postMicrophoneToggle(from before: ChatGPTVoiceInputSnapshot,
@@ -64,6 +72,8 @@ private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeak
     func replaceCall() { call = .init(applicationPID: 42, sessionID: UUID()) }
     func endCall() { call = nil }
     func refusePosts() { rejectsPosts = true }
+    func makeNativeReadsUncertain(_ count: Int) { uncertainReads = count }
+    func nativeReadCount() -> Int { nativeReads }
     func evidence() -> (posts: [String], attempts: [String], uiReads: Int) {
         (posts, attempts, uiReads)
     }
@@ -73,13 +83,106 @@ private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeak
 struct DirectVoiceShortcutTests {
     private func coordinator(_ transport: DirectVoiceTransport,
                              clock: DirectVoiceClock = DirectVoiceClock(),
-                             events: DirectVoiceEvents? = nil) -> ChatGPTVoiceCaptureMuteCoordinator {
+                             events: DirectVoiceEvents? = nil,
+                             returnsBeforeDispatch: Bool = true) -> ChatGPTVoiceCaptureMuteCoordinator {
         return ChatGPTVoiceCaptureMuteCoordinator(transport: transport,
             speaker: ChatGPTVoiceCaptureSpeaker(transport: transport),
             events: events,
-            backgroundStateResolution: true,
+            backgroundStateResolution: returnsBeforeDispatch,
             shortcutUptime: { clock.now() },
             waitForShortcutGap: { clock.advance($0) })
+    }
+
+    @Test func awaitedCompositionUsesTheSameDirectPolicy() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport, returnsBeforeDispatch: false)
+        let lease = await owner.prepareForCapture()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start", "mic-stop", "speaker-stop"])
+        #expect(await transport.evidence().uiReads == 0)
+    }
+
+    @Test func pairedDuplicateRenewAndLastOwnerKeepOneDirectPair() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport)
+        let source = UUID().uuidString
+        let session = UUID().uuidString
+        let acquire = PairedVoiceMuteRequest(operation: .acquire, source: source, sequence: 1, session: session)
+        #expect(await owner.handlePairedRequest(acquire).status == .acquired)
+        #expect(await owner.handlePairedRequest(acquire).status == .stale)
+        #expect(await owner.handlePairedRequest(.init(operation: .renew, source: source, sequence: 2, session: session)).status == .renewed)
+        let local = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+        #expect(await owner.handlePairedRequest(.init(operation: .release, source: source, sequence: 3, session: session)).status == .released)
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+        await owner.releaseCapture(local)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start", "mic-stop", "speaker-stop"])
+        #expect(await transport.evidence().uiReads == 0)
+    }
+
+    @Test func localStopRetainsPairUntilFinalPairedRelease() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport)
+        let local = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        let source = UUID().uuidString
+        let session = UUID().uuidString
+        #expect(await owner.handlePairedRequest(.init(operation: .acquire, source: source, sequence: 1, session: session)).status == .acquired)
+        await owner.releaseCapture(local)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+        #expect(await owner.handlePairedRequest(.init(operation: .release, source: source, sequence: 2, session: session)).status == .released)
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start", "mic-stop", "speaker-stop"])
+        #expect(await transport.evidence().uiReads == 0)
+    }
+
+    @Test func uncertainNativeStartRecoversWithoutUIOrTimedWaiting() async {
+        let transport = DirectVoiceTransport()
+        await transport.makeNativeReadsUncertain(2)
+        let clock = DirectVoiceClock()
+        let owner = coordinator(transport, clock: clock)
+        let lease = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.nativeReadCount() == 3)
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+        #expect(await transport.evidence().uiReads == 0)
+        #expect(abs(clock.now() - 0.3) < 0.000_001)
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+    }
+
+    @Test func uncertainNativeStopRecoversAndRestoresExactlyOnce() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport)
+        let lease = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        await transport.makeNativeReadsUncertain(2)
+        await owner.releaseCapture(lease)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.nativeReadCount() == 4)
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start", "mic-stop", "speaker-stop"])
+        #expect(await transport.evidence().uiReads == 0)
+    }
+
+    @Test func persistentNativeUncertaintyRetainsUnsentOwnedRestore() async {
+        let transport = DirectVoiceTransport()
+        let owner = coordinator(transport)
+        let first = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        await transport.makeNativeReadsUncertain(3)
+        await owner.releaseCapture(first)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start"])
+        #expect(await owner.stateForTesting().ownedMutedApplicationPID == 42)
+        let second = await owner.prepareForCapture()
+        await owner.waitForPendingTransitionsForTesting()
+        await owner.releaseCapture(second)
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(await transport.evidence().posts == ["mic-start", "speaker-start", "mic-stop", "speaker-stop"])
     }
 
     @Test func directPairRetainsApprovedCommandSpacing() async {

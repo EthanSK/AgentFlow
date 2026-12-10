@@ -208,7 +208,6 @@ actor ChatGPTVoiceCaptureSpeaker {
         if !muted, ownedCall != call { return nil }
         guard let sentAt = await transport.postSpeakerToggle(for: call, fromMuted: !muted,
             beforeDeadline: deadline, permit: permit) else {
-            if !muted, permit.isValid { ownedCall = nil }
             return nil
         }
         ownedCall = muted ? call : nil
@@ -284,6 +283,10 @@ enum ChatGPTVoiceSessionBoundaryReader {
             return .unknown
         }
         defer { sqlite3_close(database) }
+
+        // Wait only for an actual native database lock, never a UI/readback settle.
+        // A busy store is uncertain metadata, not evidence that Voice ended.
+        sqlite3_busy_timeout(database, 100)
 
         let query = """
             SELECT json_extract(payload_json, '$.sessionId'),
