@@ -54,5 +54,30 @@
         "generationComplete": true
       }
     }
-  ]
+  ],
+  "fileSilenceResponse": {
+    "status": "completed",
+    "usage": {
+      "total_tokens": 51,
+      "total_input_tokens": 51,
+      "input_tokens_by_modality": [
+        {
+          "modality": "text",
+          "tokens": 1
+        },
+        {
+          "modality": "audio",
+          "tokens": 50
+        }
+      ],
+      "total_cached_tokens": 0,
+      "total_output_tokens": 0,
+      "total_tool_use_tokens": 0,
+      "total_thought_tokens": 0,
+      "initial_input_tokens": 51
+    },
+    "service_tier": "standard",
+    "object": "interaction",
+    "model": "gemini-transcribe-1"
+  }
 }

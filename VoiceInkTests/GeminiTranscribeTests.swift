@@ -104,6 +104,8 @@ struct GeminiTranscribeTests {
         let fixture = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let data = try JSONSerialization.data(withJSONObject: #require(fixture["fileResponse"]))
         #expect(try GeminiCompletedAudioTranscriber.parse(data) == "The meeting is at 3:30 tomorrow.")
+        let silence = try JSONSerialization.data(withJSONObject: #require(fixture["fileSilenceResponse"]))
+        #expect(try GeminiCompletedAudioTranscriber.parse(silence) == "")
         let frames = try #require(fixture["liveFrames"] as? [[String: Any]])
         var accumulator = GeminiTranscriptAccumulator(style: .smart)
         for frame in frames { _ = accumulator.receive(try #require(frame["serverContent"] as? [String: Any])) }

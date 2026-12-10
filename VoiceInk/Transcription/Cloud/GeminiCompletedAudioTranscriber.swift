@@ -37,8 +37,16 @@ enum GeminiCompletedAudioTranscriber {
 
     static func parse(_ data: Data) throws -> String {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              object["status"] as? String == "completed",
-              let steps = object["steps"] as? [[String: Any]] else {
+              object["status"] as? String == "completed" else {
+            throw CloudTranscriptionError.noTranscriptionReturned
+        }
+        // Observed synthetic silence returns no `steps`, with completed status and
+        // zero output tokens. This is a valid empty recognition, not a decode failure.
+        if object["steps"] == nil,
+           object["model"] as? String == GeminiTranscribeConfiguration.fileModel,
+           let usage = object["usage"] as? [String: Any],
+           usage["total_output_tokens"] as? Int == 0 { return "" }
+        guard let steps = object["steps"] as? [[String: Any]] else {
             throw CloudTranscriptionError.noTranscriptionReturned
         }
         var texts: [String] = []
