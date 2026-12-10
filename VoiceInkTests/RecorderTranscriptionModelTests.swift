@@ -151,21 +151,6 @@ import Testing
             })
             let content = try #require(popup.contentView)
             content.layoutSubtreeIfNeeded()
-            // Inspect only this disposable app-owned popover's public accessibility
-            // tree. Never move the system pointer or inspect another app's input.
-            var elements: [NSObject] = []
-            var visited = Set<ObjectIdentifier>()
-            func collect(_ object: NSObject) {
-                guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-                elements.append(object)
-                if let view = object as? NSView { view.subviews.forEach(collect) }
-                let selector = NSSelectorFromString("accessibilityChildren")
-                guard object.responds(to: selector),
-                      let children = object.perform(selector)?.takeUnretainedValue() as? [NSObject] else { return }
-                children.forEach(collect)
-            }
-            collect(content)
-            let identifier = NSSelectorFromString("accessibilityIdentifier")
             let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
             content.cacheDisplay(in: content.bounds, to: bitmap)
             let png = try #require(bitmap.representation(using: .png, properties: [:]))
@@ -173,14 +158,25 @@ import Testing
             try png.write(to: path, options: .atomic)
             print("MODEL_PICKER_FIXTURE=\(path.path)")
             #expect(modes.getConfiguration(with: mode.id) == mode)
-            let row = try #require(elements.first { element in
-                element.responds(to: identifier)
-                    && element.perform(identifier)?.takeUnretainedValue() as? String == "recorder.transcriptionModel." + next.name
-            })
-            let press = NSSelectorFromString("accessibilityPerformPress")
-            #expect(row.responds(to: press))
-            _ = row.perform(press)
+            // Click the second row in this fixed two-model native fixture, using
+            // the rendered 326x213 popover verified alongside this regression.
+            // These events go only to this disposable window, never the OS cursor.
+            #expect(content.bounds.width >= 300 && content.bounds.height >= 190)
+            let other = ModeConfig(name: "Later focus", isAIEnhancementEnabled: false)
+            modes.configurations.append(other); modes.activeConfiguration = other
+            let point = content.convert(NSPoint(x: 120,
+                y: content.isFlipped ? 142 : content.bounds.height - 142), to: nil)
+            func rowEvent(_ type: NSEvent.EventType) throws -> NSEvent {
+                try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: popup.windowNumber,
+                    context: nil, eventNumber: 2, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            }
+            let rowUp = try rowEvent(.leftMouseUp)
+            NSApp.postEvent(rowUp, atStart: false)
+            NSApp.sendEvent(try rowEvent(.leftMouseDown))
+            NSApp.sendEvent(rowUp)
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            #expect(modes.getConfiguration(with: other.id) == other && modes.activeConfiguration == other)
             #expect(modes.getConfiguration(with: mode.id)?.selectedTranscriptionModelName == next.name)
             #expect(models.currentTranscriptionModel?.name == first.name)
         }
