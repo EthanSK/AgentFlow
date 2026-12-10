@@ -582,9 +582,18 @@ struct RecorderContextSweepTests {
             // Found and fixed by GPT-6.1 Sol.
             try await plain.waitForPaintedBorder()
             try await acknowledged.waitForPaintedBorder()
+            // Reduce Motion's baseline has phase zero and no introduction. Capture
+            // it before the 0.6s hold; AppKit snapshots and pixel comparisons are
+            // synchronous work and must not consume the measured hold on CI.
+            let stillBaseline = reduced ? try plain.capture() : nil
             let pulse = RecorderContextAcceptancePulse(
                 kind: kind, at: Date().addingTimeInterval(reduced ? 0 : 0.15))
             acknowledged.accept(pulse)
+            // Commit the changed leaf's render before the existing allowance.
+            // Otherwise its first measured cacheDisplay can be the operation that
+            // mounts the new .task, yielding a rainbow frame before the still paint.
+            _ = try acknowledged.capture()
+            await Task.yield()
             let label = "\(kind) Reduce Motion=\(reduced)"
             func save(_ frame: NSBitmapImageRep, _ name: String) throws {
                 guard let directory else { return }
@@ -601,9 +610,7 @@ struct RecorderContextSweepTests {
             try await Task.sleep(for: .milliseconds(reduced ? 100 : 500))
             let entranceFrame = try acknowledged.capture()
             let entranceElapsed = Date().timeIntervalSince(pulse.startedAt)
-            let during = try EdgeComparison(plain.capture(), entranceFrame)
-            #expect(during.edgePixels > 100, "\(label)")
-            #expect(during.differingFraction > (reduced ? 0.4 : 0.1), "\(label): \(during.differingFraction)")
+            let entranceBaseline = try stillBaseline ?? plain.capture()
             let holdFrame: NSBitmapImageRep
             let holdCapturedAt: Date
             if reduced {
@@ -612,8 +619,6 @@ struct RecorderContextSweepTests {
                 try await Task.sleep(for: .milliseconds(120))
                 holdFrame = try acknowledged.capture()
                 holdCapturedAt = Date()
-                let held = try EdgeComparison(entranceFrame, holdFrame)
-                #expect(held.differingFraction < 0.01, "\(label): \(held.differingFraction)")
             } else {
                 // About 0.95s in: the whole stroke holds the screenshot colour.
                 try await Task.sleep(for: .milliseconds(600))
@@ -621,7 +626,17 @@ struct RecorderContextSweepTests {
                 holdCapturedAt = Date()
             }
             let holdElapsed = Date().timeIntervalSince(pulse.startedAt)
-            let hold = try EdgeComparison(plain.capture(), holdFrame)
+            let holdBaseline = try stillBaseline ?? plain.capture()
+            // Evaluate frozen images only after both timed samples. The unchanged
+            // 100ms/120ms samples and all original thresholds still apply.
+            let during = try EdgeComparison(entranceBaseline, entranceFrame)
+            #expect(during.edgePixels > 100, "\(label)")
+            #expect(during.differingFraction > (reduced ? 0.4 : 0.1), "\(label): \(during.differingFraction)")
+            if reduced {
+                let held = try EdgeComparison(entranceFrame, holdFrame)
+                #expect(held.differingFraction < 0.01, "\(label): \(held.differingFraction)")
+            }
+            let hold = try EdgeComparison(holdBaseline, holdFrame)
             #expect(hold.edgePixels > 100, "\(label)")
             #expect(hold.differingFraction > (reduced ? 0.4 : 0.5),
                     "\(label): hold at \(holdElapsed)s, fraction \(hold.differingFraction)")
