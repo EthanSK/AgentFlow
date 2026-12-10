@@ -43,11 +43,11 @@ struct ChatGPTVoiceAccessibilityPreparationTests {
         #expect(!ChatGPTVoiceAccessibilityPreparation.isTestHost(environment: [:], xctestLoaded: false))
     }
 
-    @Test func exposureRemainsSeparateFromCaptureAndCannotChangeFocusOrAudio() throws {
+    @Test func directProductionNeverStartsTheHistoricalExposureHelper() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("VoiceInk/Services/ChatGPTVoiceAccessibilityPreparation.swift"), encoding: .utf8)
         let delegate = try String(contentsOf: root.appendingPathComponent("VoiceInk/AppDelegate.swift"), encoding: .utf8)
-        #expect(delegate.contains("ChatGPTVoiceAccessibilityPreparation.shared.startForApplication()"))
+        #expect(!delegate.contains("ChatGPTVoiceAccessibilityPreparation.shared.startForApplication()"))
         #expect(source.contains("SystemChatGPTVoiceMuteTransport.expectedApplication()"))
         #expect(source.contains("speakerShortcutCommand"))
         #expect(source.components(separatedBy: "AXUIElementSetAttributeValue(").count == 2)

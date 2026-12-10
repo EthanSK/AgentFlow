@@ -93,6 +93,21 @@ struct DirectVoiceShortcutTests {
             waitForShortcutGap: { clock.advance($0) })
     }
 
+    @Test func productionOwnerAndDispatchNeverReachAccessibilityReadback() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("VoiceInk/Services/ChatGPTVoiceCaptureMuteCoordinator.swift"), encoding: .utf8)
+        let transportStart = try #require(source.range(of: "final class SystemChatGPTVoiceMuteTransport"))
+        let start = try #require(source.range(of: "    func snapshot() async -> ChatGPTVoiceInputSnapshot? {", range: transportStart.upperBound..<source.endIndex))
+        let end = try #require(source.range(of: "    /// Reuses the existing bounded reader", range: start.upperBound..<source.endIndex))
+        let dispatch = source[start.lowerBound..<end.lowerBound]
+        #expect(!dispatch.contains("Self.readVoiceControls("))
+        #expect(!dispatch.contains("Self.microphoneState("))
+        #expect(dispatch.components(separatedBy: "Self.readSnapshot(forCaptureBoundary: true, readMicrophone: false)").count == 3)
+        #expect(source.contains("CGPreflightPostEventAccess()"))
+        let delegate = try String(contentsOf: root.appendingPathComponent("VoiceInk/AppDelegate.swift"), encoding: .utf8)
+        #expect(!delegate.contains("ChatGPTVoiceAccessibilityPreparation.shared.startForApplication()"))
+    }
+
     @Test func awaitedCompositionUsesTheSameDirectPolicy() async {
         let transport = DirectVoiceTransport()
         let owner = coordinator(transport, returnsBeforeDispatch: false)

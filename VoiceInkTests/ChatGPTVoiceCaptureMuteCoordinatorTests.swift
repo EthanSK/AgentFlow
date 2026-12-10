@@ -99,8 +99,7 @@ private actor RepaintingVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceS
         from before: ChatGPTVoiceInputSnapshot, toward target: ChatGPTVoiceMicrophoneState,
         using authority: ChatGPTVoiceShortcutAuthority
     ) -> Date? {
-        guard before.call == call, controlsReadable,
-              microphoneMuted != (target == .muted) else { return nil }
+        guard before.call == call else { return nil }
         commands.append(target == .muted ? "mic mute" : "mic restore")
         microphoneMuted.toggle()
         controlsReadable = false
@@ -115,7 +114,7 @@ private actor RepaintingVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceS
     func activeSpeakerCall() -> ChatGPTVoiceCall? { call }
 
     func postSpeakerToggle(for call: ChatGPTVoiceCall, fromMuted: Bool) -> Date? {
-        guard self.call == call, controlsReadable, fromMuted == !nextSpeakerToggleIsStart else { return nil }
+        guard self.call == call, fromMuted == !nextSpeakerToggleIsStart else { return nil }
         commands.append(nextSpeakerToggleIsStart ? "speaker mute" : "speaker restore")
         nextSpeakerToggleIsStart.toggle()
         controlsReadable = false
@@ -196,8 +195,8 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         #expect(began.call == call && ended.call == call)
         #expect(began.occurredAt == start && ended.occurredAt == stop)
         #expect(ended.startedAt == start)
-        #expect(began.microphoneResult == "mutedVerified")
-        #expect(ended.microphoneResult == "restoredVerified")
+        #expect(began.microphoneResult == "shortcutSent")
+        #expect(ended.microphoneResult == "shortcutSent")
         #expect(began.microphoneAttemptedAt != nil && ended.microphoneAttemptedAt != nil)
     }
 
@@ -224,7 +223,7 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         #expect(result.map(\.call) == [old, new, old, new])
         #expect(result[2].microphoneResult == "heldByOtherCapture")
         #expect(result[2].microphoneAttemptedAt == nil)
-        #expect(result[3].microphoneResult == "restoredVerified")
+        #expect(result[3].microphoneResult == "shortcutSent")
     }
 
     @Test func pausedAndResumedCaptureEventsAreDistinctHardwareSegments() async throws {
@@ -244,7 +243,7 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         #expect(result[0].id != result[2].id)
     }
 
-    @Test func alreadyMutedCaptureEventsDoNotClaimAnOwnedMuteOrUnmute() async throws {
+    @Test func directCaptureEventsReportSentWithoutInferringPremutedState() async throws {
         let events = CapturingVoiceEventSender()
         let transport = FakeChatGPTVoiceMuteTransport(snapshot: voice(.muted))
         let coordinator = ChatGPTVoiceCaptureMuteCoordinator(transport: transport, events: events)
@@ -254,37 +253,37 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
         let result = await events.recorded()
-        #expect(result.map(\.microphoneResult) == ["alreadyMuted", "notOwned"])
-        #expect(result.allSatisfy { $0.microphoneAttemptedAt == nil })
-        #expect(await transport.postedPIDs().isEmpty)
+        #expect(result.map(\.microphoneResult) == ["shortcutSent", "shortcutSent"])
+        #expect(result.allSatisfy { $0.microphoneAttemptedAt != nil })
+        #expect(await transport.postedPIDs() == [pid, pid])
     }
 
-    @Test func disabledSpeakersKeepMicrophoneMuteAndManualStateProtection() async {
+    @Test func disabledSpeakersKeepTheDirectMicrophonePair() async {
         for manuallyMuted in [false, true] {
             let transport = RepaintingVoiceTransport(microphoneMuted: manuallyMuted)
             let coordinator = ChatGPTVoiceCaptureMuteCoordinator(transport: transport,
                 speaker: ChatGPTVoiceCaptureSpeaker(transport: transport, automaticControlEnabled: false))
             let lease = await coordinator.prepareForCapture()
-            #expect(await transport.postedCommands() == (manuallyMuted ? [] : ["mic mute"]))
+            #expect(await transport.postedCommands() == ["mic mute"])
             await transport.revealControls()
             await coordinator.releaseCapture(lease)
             await coordinator.waitForPendingTransitionsForTesting()
-            #expect(await transport.postedCommands() == (manuallyMuted ? [] : ["mic mute", "mic restore"]))
+            #expect(await transport.postedCommands() == ["mic mute", "mic restore"])
         }
     }
 
-    @Test func repaintMakesUnknownControlsSkipRatherThanBlindlyToggle() async {
+    @Test func repaintCannotVetoTheConfiguredDirectPair() async {
         let transport = RepaintingVoiceTransport()
         let coordinator = ChatGPTVoiceCaptureMuteCoordinator(
             transport: transport, speaker: ChatGPTVoiceCaptureSpeaker(transport: transport))
         let lease = await coordinator.prepareForCapture()
-        #expect(await transport.postedCommands() == ["speaker mute"])
+        #expect(await transport.postedCommands() == ["mic mute", "speaker mute"])
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
-        #expect(await transport.postedCommands() == ["speaker mute"])
+        #expect(await transport.postedCommands() == ["mic mute", "speaker mute", "mic restore", "speaker restore"])
     }
 
-    @Test func speakerRepaintDoesNotUnmuteAnInitiallyManuallyMutedMicrophone() async {
+    @Test func premutedMicrophoneStillReceivesTheRequestedDirectPair() async {
         let transport = RepaintingVoiceTransport(microphoneMuted: true)
         let coordinator = ChatGPTVoiceCaptureMuteCoordinator(
             transport: transport, speaker: ChatGPTVoiceCaptureSpeaker(transport: transport))
@@ -292,10 +291,10 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         await transport.revealControls()
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
-        #expect(await transport.postedCommands() == ["speaker mute", "speaker restore"])
+        #expect(await transport.postedCommands() == ["mic mute", "speaker mute", "mic restore", "speaker restore"])
     }
 
-    @Test func speakerRestorationRepaintPreservesAManualMicrophoneUnmute() async {
+    @Test func restorationRepaintDoesNotGateTheDirectInverse() async {
         let transport = RepaintingVoiceTransport()
         let coordinator = ChatGPTVoiceCaptureMuteCoordinator(
             transport: transport, speaker: ChatGPTVoiceCaptureSpeaker(transport: transport))
@@ -303,7 +302,7 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         await transport.revealControls(manualMicrophoneMuted: false)
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
-        #expect(await transport.postedCommands() == ["speaker mute", "speaker restore"])
+        #expect(await transport.postedCommands() == ["mic mute", "speaker mute", "mic restore", "speaker restore"])
     }
 
     @Test func speakerRestoresAcrossCaptureOffResumeAndFinalCompletion() async {
@@ -359,7 +358,7 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         #expect(restoredSnapshot?.microphoneState == .listening)
     }
 
-    @Test func capturePreparationReturnsOnlyAfterTheMuteTransitionCompletes() async {
+    @Test func awaitedFixturePreparationFinishesItsQueuedTransition() async {
         let transport = FakeChatGPTVoiceMuteTransport(snapshot: voice(.listening))
         let coordinator = makeCoordinator(transport)
 
@@ -374,7 +373,7 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         #expect(snapshot?.microphoneState == .muted)
     }
 
-    @Test func absentOrAlreadyInactiveVoiceIsNeverToggledOrOwned() async {
+    @Test func absentOrEndedVoiceIsNeverToggledOrOwned() async {
         let absent = FakeChatGPTVoiceMuteTransport(snapshot: nil)
         let absentCoordinator = makeCoordinator(absent)
         _ = await absentCoordinator.prepareForCapture()
@@ -391,16 +390,10 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         #expect(inactivePostPIDs.isEmpty)
         #expect(inactiveState.ownedMutedApplicationPID == nil)
 
-        let alreadyMuted = FakeChatGPTVoiceMuteTransport(snapshot: voice(.muted))
-        let alreadyMutedCoordinator = makeCoordinator(alreadyMuted)
-        _ = await alreadyMutedCoordinator.prepareForCapture()
-        let alreadyMutedPostPIDs = await alreadyMuted.postedPIDs()
-        let alreadyMutedState = await alreadyMutedCoordinator.stateForTesting()
-        #expect(alreadyMutedPostPIDs.isEmpty)
-        #expect(alreadyMutedState.ownedMutedApplicationPID == nil)
+
     }
 
-    @Test func staleListeningReadbackRetainsAttemptButUnknownStopNeverInverts() async {
+    @Test func unreadableUIStillGetsOneOwnedDirectInverse() async {
         let transport = FakeChatGPTVoiceMuteTransport(snapshot: voice(.listening))
         await transport.setChangesStateOnPost(false)
         let coordinator = makeCoordinator(transport)
@@ -416,7 +409,7 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         await coordinator.waitForPendingTransitionsForTesting()
         postPIDs = await transport.postedPIDs()
         state = await coordinator.stateForTesting()
-        #expect(postPIDs == [pid])
+        #expect(postPIDs == [pid, pid])
         #expect(!state.captureActive)
         #expect(state.ownedMutedApplicationPID == nil)
     }
@@ -442,24 +435,15 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         #expect(postPIDs == [pid])
     }
 
-    @Test func unreadableBackgroundControlNeverTogglesOrOwnsAMute() async {
+    @Test func unreadableControlCannotBlockDirectStartOrOwnedStop() async {
         let transport = FakeChatGPTVoiceMuteTransport(snapshot: voice(nil))
         let coordinator = makeCoordinator(transport)
-
         let lease = await coordinator.prepareForCapture()
-        var state = await coordinator.stateForTesting()
-        var postPIDs = await transport.postedPIDs()
-        #expect(state.captureActive)
-        #expect(state.ownedMutedApplicationPID == nil)
-        #expect(postPIDs.isEmpty)
-
+        #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == pid)
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
-        state = await coordinator.stateForTesting()
-        postPIDs = await transport.postedPIDs()
-        #expect(!state.captureActive)
-        #expect(state.ownedMutedApplicationPID == nil)
-        #expect(postPIDs.isEmpty)
+        #expect(await transport.postedPIDs() == [pid, pid])
+        #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == nil)
     }
 
     @Test func endedUnreadableVoiceSessionIsNotInvertedAtStop() async {
@@ -475,10 +459,10 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         let postPIDs = await transport.postedPIDs()
         #expect(!state.captureActive)
         #expect(state.ownedMutedApplicationPID == nil)
-        #expect(postPIDs.isEmpty)
+        #expect(postPIDs == [pid])
     }
 
-    @Test func userReenabledInputRelinquishesOwnershipWithoutInverseToggle() async {
+    @Test func directToggleCannotInferALaterManualUnmute() async {
         let transport = FakeChatGPTVoiceMuteTransport(snapshot: voice(.listening))
         let coordinator = makeCoordinator(transport)
 
@@ -490,7 +474,8 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         let state = await coordinator.stateForTesting()
         let postPIDs = await transport.postedPIDs()
         #expect(state.ownedMutedApplicationPID == nil)
-        #expect(postPIDs == [pid])
+        #expect(postPIDs == [pid, pid])
+        #expect(await transport.snapshot()?.microphoneState == .muted)
     }
 
     @Test func pauseResumeAndRapidCyclesEndInTheNewestCaptureState() async {
@@ -586,23 +571,22 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
         }
     }
 
-    @Test func aRefusedRestoreCannotKeepMuteOwnershipForTheNextRecording() async {
+    @Test func aRefusedRestoreRetainsOnlyItsUnsentSameCallInverse() async {
         let transport = FakeChatGPTVoiceMuteTransport(snapshot: voice(.listening))
         let coordinator = makeCoordinator(transport)
         let first = await coordinator.prepareForCapture()
         await transport.setAllowsPost(false)
         await coordinator.releaseCapture(first)
         await coordinator.waitForPendingTransitionsForTesting()
-        #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == nil)
-
-        // A later manual unmute is a fresh listening state, even in the same call.
-        await transport.setSnapshot(voice(.listening))
+        #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == pid)
         await transport.setAllowsPost(true)
         let next = await coordinator.prepareForCapture()
-        #expect(await transport.snapshot()?.microphoneState == .muted)
+        #expect(await transport.postedPIDs() == [pid, pid]) // one Start plus one refused Stop
         await coordinator.releaseCapture(next)
         await coordinator.waitForPendingTransitionsForTesting()
+        #expect(await transport.postedPIDs() == [pid, pid, pid])
         #expect(await transport.snapshot()?.microphoneState == .listening)
+        #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == nil)
     }
 
     @Test func inputActivityWithoutAnIdentifiedCallDoesNotSendAShortcut() async {

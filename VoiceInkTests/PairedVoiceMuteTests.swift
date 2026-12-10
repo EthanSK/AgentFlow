@@ -122,8 +122,8 @@ private actor PairedFakeVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceS
         if fromMuted, holdSpeakerRestoration {
             await withCheckedContinuation { speakerRestorationContinuation = $0 }
         }
-        guard permit.isValid, currentSnapshot?.call == call, speakerMuted == fromMuted else { return nil }
-        speakerMuted = !fromMuted
+        guard permit.isValid, currentSnapshot?.call == call else { return nil }
+        speakerMuted = speakerMuted.map { !$0 }
         speakerPosts.append(!fromMuted)
         return .now
     }
@@ -889,7 +889,7 @@ struct PairedVoiceMuteCoordinatorTests {
         let coordinator = backgroundCoordinator(transport)
 
         let acquired = await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
-        #expect(acquired == .init(status: .acquired, detail: "mutedVerified", speakerConfirmed: true))
+        #expect(acquired == .init(status: .acquired, detail: "shortcutSent", speakerConfirmed: nil))
         #expect(PairedVoiceMuteResponse.decodeLastLine(from: acquired.encodedLine()) == acquired)
         #expect(await transport.postedSpeakerTargets() == [true])
         let readsBeforeRenew = await transport.snapshotCount()
@@ -897,27 +897,27 @@ struct PairedVoiceMuteCoordinatorTests {
         #expect(await transport.snapshotCount() == readsBeforeRenew)
 
         let released = await coordinator.handlePairedRequest(request(.release, sourceA, 3, session1))
-        #expect(released == .init(status: .released, detail: "restoredVerified", speakerConfirmed: true))
+        #expect(released == .init(status: .released, detail: "shortcutSent", speakerConfirmed: nil))
         #expect(await transport.postedSpeakerTargets() == [true, false])
         #expect(await transport.microphoneState() == .listening)
         #expect(await transport.usedAuthorities() == [.deviceConfiguredBinding, .deviceConfiguredBinding])
     }
 
-    @Test func pairedBackgroundHoldLeavesPremutedAndUnreadableSpeakersAlone() async {
+    @Test func pairedDirectHoldDoesNotGateOnPremutedOrUnreadableUI() async {
         for initialState in [true, nil] as [Bool?] {
             let transport = PairedFakeVoiceTransport(snapshot: listening(), speakerMuted: initialState)
             let coordinator = backgroundCoordinator(transport)
             let acquired = await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
-            #expect(acquired.detail == "mutedVerified")
-            #expect(acquired.speakerConfirmed == (initialState == true))
+            #expect(acquired.detail == "shortcutSent")
+            #expect(acquired.speakerConfirmed == nil)
             let released = await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1))
-            #expect(released.detail == "restoredVerified")
+            #expect(released.detail == "shortcutSent")
             #expect(released.speakerConfirmed == nil)
-            #expect(await transport.postedSpeakerTargets().isEmpty)
+            #expect(await transport.postedSpeakerTargets() == [true, false])
         }
     }
 
-    @Test func userSpeakerUnmuteSurvivesAnOverlappingPairedCapture() async {
+    @Test func overlappingPairedCaptureNeverPostsASecondStartForManualUIChanges() async {
         let transport = PairedFakeVoiceTransport(snapshot: listening(), speakerMuted: false)
         let coordinator = backgroundCoordinator(transport)
         _ = await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
@@ -925,8 +925,8 @@ struct PairedVoiceMuteCoordinatorTests {
         _ = await coordinator.handlePairedRequest(request(.acquire, sourceB, 1, sessionB))
         _ = await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1))
         let released = await coordinator.handlePairedRequest(request(.release, sourceB, 2, sessionB))
-        #expect(released.speakerConfirmed == true)
-        #expect(await transport.postedSpeakerTargets() == [true])
+        #expect(released.speakerConfirmed == nil)
+        #expect(await transport.postedSpeakerTargets() == [true, false])
     }
 
     @Test func localStopLeavesBothChannelsHeldUntilThePairedLeaseExpires() async {
@@ -959,8 +959,8 @@ struct PairedVoiceMuteCoordinatorTests {
         let admitted = await coordinator.pendingPairedOwnerCountForTesting() == 1
         await transport.allowSpeakerRestoration()
         #expect(waiting && admitted)
-        #expect(await oldRelease.value.detail == "heldByOtherCapture")
-        #expect(await newCapture.value.speakerConfirmed == true)
+        #expect(await oldRelease.value.detail == "shortcutSent")
+        #expect(await newCapture.value.speakerConfirmed == nil)
         #expect(await transport.postedSpeakerTargets() == [true])
         #expect(await transport.microphoneState() == .muted)
         _ = await coordinator.handlePairedRequest(request(.release, sourceA, 4, session2))
@@ -974,12 +974,12 @@ struct PairedVoiceMuteCoordinatorTests {
         )
 
         let acquired = await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
-        #expect(acquired == PairedVoiceMuteResponse(status: .acquired, detail: "mutedVerified"))
+        #expect(acquired == PairedVoiceMuteResponse(status: .acquired, detail: "shortcutSent"))
         #expect(await transport.postedPIDs() == [pid])
         #expect(await coordinator.pairedOwnerCountForTesting() == 1)
 
         let released = await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1))
-        #expect(released == PairedVoiceMuteResponse(status: .released, detail: "restoredVerified"))
+        #expect(released == PairedVoiceMuteResponse(status: .released, detail: "shortcutSent"))
         #expect(await transport.postedPIDs() == [pid, pid])
         #expect(await transport.microphoneState() == .listening)
         #expect(await coordinator.pairedOwnerCountForTesting() == 0)
@@ -996,13 +996,13 @@ struct PairedVoiceMuteCoordinatorTests {
         let lease = await coordinator.prepareForCapture()
         #expect(await transport.postedPIDs() == [pid])
         let joined = await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
-        #expect(joined.detail == "alreadyOwned")
+        #expect(joined.detail == "joiningLocalHold")
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
         #expect(await transport.postedPIDs() == [pid])
         #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == pid)
         let released = await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1))
-        #expect(released.detail == "restoredVerified")
+        #expect(released.detail == "shortcutSent")
         #expect(await transport.postedPIDs() == [pid, pid])
 
         // Paired capture first, local capture joins, paired stops first.
@@ -1024,11 +1024,11 @@ struct PairedVoiceMuteCoordinatorTests {
         let coordinator = ChatGPTVoiceCaptureMuteCoordinator(
             transport: transport, pairedLeaseTimer: ManualPairedTimer()
         )
-        #expect(await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1)).detail == "mutedVerified")
-        #expect(await coordinator.handlePairedRequest(request(.acquire, sourceB, 1, sessionB)).detail == "alreadyOwned")
+        #expect(await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1)).detail == "shortcutSent")
+        #expect(await coordinator.handlePairedRequest(request(.acquire, sourceB, 1, sessionB)).detail == "heldByOtherCapture")
         #expect(await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1)).detail == "heldByOtherCapture")
         #expect(await transport.postedPIDs() == [pid])
-        #expect(await coordinator.handlePairedRequest(request(.release, sourceB, 2, sessionB)).detail == "restoredVerified")
+        #expect(await coordinator.handlePairedRequest(request(.release, sourceB, 2, sessionB)).detail == "shortcutSent")
         #expect(await transport.postedPIDs() == [pid, pid])
     }
 
@@ -1043,7 +1043,7 @@ struct PairedVoiceMuteCoordinatorTests {
 
         // A newer capture from the same source replaces the session without a restore/mute pair.
         let replaced = await coordinator.handlePairedRequest(request(.acquire, sourceA, 3, session2))
-        #expect(replaced == PairedVoiceMuteResponse(status: .acquired, detail: "alreadyOwned"))
+        #expect(replaced == PairedVoiceMuteResponse(status: .acquired, detail: "heldByOtherCapture"))
         // The older capture's release arrives late (older sequence) and then again (newer
         // sequence, wrong session). Neither may unmute the newer capture.
         #expect(await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1)).status == .stale)
@@ -1051,7 +1051,7 @@ struct PairedVoiceMuteCoordinatorTests {
         #expect(await transport.postedPIDs() == [pid])
         #expect(await coordinator.pairedOwnerCountForTesting() == 1)
 
-        #expect(await coordinator.handlePairedRequest(request(.release, sourceA, 5, session2)).detail == "restoredVerified")
+        #expect(await coordinator.handlePairedRequest(request(.release, sourceA, 5, session2)).detail == "shortcutSent")
         #expect(await transport.postedPIDs() == [pid, pid])
 
         // Release overtaking its acquire: the late acquire must not mute.
@@ -1103,7 +1103,7 @@ struct PairedVoiceMuteCoordinatorTests {
         #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == pid)
     }
 
-    @Test func recipientUserMutedVoiceIsNeitherToggledNorOwned() async {
+    @Test func recipientPremutedUIStillUsesOneDirectPair() async {
         let transport = PairedFakeVoiceTransport(snapshot: ChatGPTVoiceInputSnapshot(
             applicationPID: pid, isInputRunning: true, microphoneState: .muted,
             call: .init(applicationPID: pid, sessionID: UUID())
@@ -1112,10 +1112,10 @@ struct PairedVoiceMuteCoordinatorTests {
             transport: transport, pairedLeaseTimer: ManualPairedTimer()
         )
         #expect(await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
-            == PairedVoiceMuteResponse(status: .acquired, detail: "alreadyMuted"))
+            == PairedVoiceMuteResponse(status: .acquired, detail: "shortcutSent"))
         #expect(await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1))
-            == PairedVoiceMuteResponse(status: .released, detail: "notOwned"))
-        #expect(await transport.postedPIDs().isEmpty)
+            == PairedVoiceMuteResponse(status: .released, detail: "shortcutSent"))
+        #expect(await transport.postedPIDs() == [pid, pid])
         #expect(await transport.microphoneState() == .muted)
     }
 
@@ -1199,13 +1199,13 @@ struct PairedVoiceMuteCoordinatorTests {
         #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == nil)
 
         let acquired = await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
-        #expect(acquired.detail == "mutedVerified")
+        #expect(acquired.detail == "shortcutSent")
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
         #expect(await transport.postedPIDs() == [pid])
 
         let released = await coordinator.handlePairedRequest(request(.release, sourceA, 2, session1))
-        #expect(released.detail == "restoredVerified")
+        #expect(released.detail == "shortcutSent")
         #expect(await transport.postedPIDs() == [pid, pid])
         #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == nil)
     }

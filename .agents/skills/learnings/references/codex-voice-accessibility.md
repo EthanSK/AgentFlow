@@ -6,7 +6,7 @@ Ethan explicitly superseded the November state-reading prerequisite:
 “Everything that has a [Codex] shortcut should just send the shortcut directly
 without any ... accessibility checks.” For Agent Flow recording mute/restore,
 dispatch the existing configured Codex microphone and speaker shortcuts directly.
-Do not put AX exposure, UI-state preflight/readback, control discovery or a retry
+Do not put AX exposure, UI-state preflight/readback, control discovery or a UI-state retry
 loop before those commands. Do not silently restore the older gate below.
 
 Keep native call/process identity, recording ownership, current bindings and
@@ -18,6 +18,14 @@ claiming an observed mute or preservation of manual mute state. Existing manual
 state cannot be inferred by this direct path. No focus movement or live test
 toggle is added. Historical state-reading policies below are retained as dated
 history, not active requirements for this path.
+
+A temporarily uncertain native call lookup is distinct from an ended call. The
+native owner may re-read that metadata up to three times with task yielding;
+SQLite waits at most 100 ms for an actual database lock. This never observes UI
+state or repeats a posted key. An inverse that could not be posted remains owned
+for a later boundary on that same call; a completed inverse clears ownership.
+Direct toggles cannot detect a manual change during that uncertainty gap either.
+
 
 ## Historical longer local recovery (superseded) — 8 December 2026, build 603 source
 

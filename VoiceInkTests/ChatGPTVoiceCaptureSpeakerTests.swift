@@ -73,7 +73,7 @@ struct ChatGPTVoiceCaptureSpeakerTests {
         #expect(dispatch.contains("Self.configuredSpeakerShortcut()"))
         #expect(dispatch.contains("Self.voiceCall(for: application) == call"))
         #expect(dispatch.components(separatedBy: "Self.postTargetedShortcut(").count == 2)
-        #expect(dispatch.contains("Self.readVoiceControls(applicationPID: call.applicationPID, channel: .speaker).isMuted == fromMuted"))
+        #expect(!dispatch.contains("Self.readVoiceControls("))
         for forbidden in ["snapshot(", "activate(", "AXPress"] {
             #expect(!dispatch.contains(forbidden))
         }

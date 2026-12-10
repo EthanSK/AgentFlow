@@ -106,15 +106,16 @@ the intended speaker state where available. No reply or a timeout leaves the
 remote outcome unknown.
 
 When a paired capture joins a local hold, `detail: joiningLocalHold` acknowledges
-ownership before the local recovery finishes; it does not confirm either mute.
-The serialized join and lease remain active. Paired checks retain their five-second
-budget even when local recording boundaries allow fifteen seconds.
+ownership before queued local dispatch finishes; it does not confirm either mute.
+The serialized join and lease remain active. Existing five-second paired and
+fifteen-second local deadlines bound queued command work, not UI-state polling.
 
 For physical acceptance, use a disposable Voice call with its microphone and
 speaker initially on. Start a normal Agent Flow recording on the other Mac and
 confirm both Voice channels mute, then stop and confirm both restore. Repeat with
-pause/resume, a pre-muted channel, a manual unmute during the hold, and overlapping
-local and remote recordings. Check that replacing a call during capture leaves the
+pause/resume and overlapping local and remote recordings. A pre-muted channel or
+a manual change during a hold is a direct-toggle limitation: the two key posts
+do not observe or preserve that external state. Check that replacing a call during capture leaves the
 new call untouched, and that an offline recipient does not disrupt recording.
 
 Build 491 was the original microphone-only cross-device implementation. Its
