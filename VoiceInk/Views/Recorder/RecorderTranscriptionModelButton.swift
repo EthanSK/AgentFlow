@@ -69,12 +69,15 @@ struct RecorderTranscriptionModelButton: View {
                         ForEach(target.models, id: \.name) { model in
                             Button {
                                 let previousName = selectedModelName(for: target.modeID)
+                                hasSavedSelection = false
                                 if modeManager.selectTranscriptionModel(named: model.name,
                                     forModeID: target.modeID, modelManager: modelManager) {
                                     hasSelectionError = false
                                     // Keep the confirmation visible after a changed
                                     // choice. The session's frozen model still owns
                                     // this recording; only the next one changes.
+                                    // A local confirmation must not replace a
+                                    // recording error or persistent quit warning.
                                     if previousName == model.name { selection = nil }
                                     else { hasSavedSelection = true }
                                 } else {
