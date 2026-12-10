@@ -104,36 +104,125 @@
     }
   }
 
-  // The sea (beach and surf theme, Claude Fable 5.2, 2026-12-10). index.html holds
-  // the scenery and styles.css draws and animates it; this only decides whether it
-  // may move. The waves never move with Reduce Motion or without JavaScript.
-  //   - .waves-on on <html> starts every wave animation in the same frame, which is
-  //     what keeps the surfer on its wave.
-  //   - The Pause waves button toggles .waves-paused and swaps its two labels, both
-  //     of which live in index.html. The choice is remembered on this device; a
-  //     blocked or full localStorage just means it isn't remembered.
-  //   - The motion also rests while the sea is scrolled out of view, so it costs
-  //     nothing while someone reads the rest of the page.
-  //   - --ride-a and --ride-n (whole waves, 480px each) size the surfer's ride to the
-  //     window: start just off the left edge, end just off the right. Both stay
-  //     whole numbers, so resizing can never move the surfer off its wave.
+  // The sea (beach and surf theme, Claude Fable 5.2; ride by Claude Opus 5.5,
+  // 2026-12-10). index.html holds the scenery and styles.css draws it. The far
+  // swells slide in CSS; this one frame loop owns the front swell and the surfer,
+  // so the board is always on the water. Nothing moves with Reduce Motion or
+  // without JavaScript: the CSS still picture stands.
+  //   - The front swell slides right at 60px a second. Its foam line is
+  //     y = -amp × cos(2π u / waveLength), u being the distance right of a crest
+  //     (styles.css .swell-front draws the same wave).
+  //   - The surfer rides that face: u swings between near the lip (~25px) and the
+  //     trough (~215px), in an uneven rhythm, so he drops, bottom-turns, climbs
+  //     back and floats at the top. His height comes straight from the curve.
+  //   - He banks to the water's slope plus a pitch from his speed down or up the
+  //     face, crouches low through the bottom turn, and his tail spray grows
+  //     with speed and the turn.
+  //   - He travels with the wave inside a band of whole waves centred on the
+  //     window, fading out at its right end and back in at its left, so he stays
+  //     in view on phones too and the wrap never moves him off his wave.
+  //   - The Pause waves button toggles .waves-paused (which also stops the CSS
+  //     swells) and swaps its two labels, both in index.html. The choice is
+  //     remembered on this device; blocked localStorage just means it isn't.
+  //   - The loop stops while the sea is out of view or the tab is hidden, and its
+  //     clock stops with it, so the surfer resumes where he was.
   var sea = document.querySelector("[data-sea]");
   var wavesToggle = document.querySelector("[data-waves-toggle]");
   if (sea && !(reduceMotion && reduceMotion.matches)) {
     var docRoot = document.documentElement;
     var surfer = sea.querySelector("[data-surfer]");
+    var frontSwell = sea.querySelector(".swell-front");
+    var rider = surfer && surfer.querySelector(".surfer-rider");
+    var spray = surfer && surfer.querySelector(".surfer-spray");
     var waveLength = 480;
+    var amp = 22;
+    var waveSpeed = 60;
     var wavesKey = "agentflow-waves";
+    var clock = 0;
+    var lastFrame = 0;
+    var frame = 0;
+    var resting = false;
+    var boxLeft = 0;
+    var boxWidth = 0;
+    var seaWidth = 0;
 
     var sizeRide = function () {
       if (!surfer) return;
-      // offsetLeft/offsetWidth are layout positions, so the running ride (a
-      // transform) doesn't affect them. Include the 90px carve so wrapping
-      // happens outside the viewport even during a turn. — GPT-6.1 Sol
-      var before = Math.ceil((surfer.offsetLeft + surfer.offsetWidth + 90) / waveLength);
-      var after = Math.ceil((sea.clientWidth - surfer.offsetLeft + 90) / waveLength);
-      sea.style.setProperty("--ride-a", String(Math.max(1, before)));
-      sea.style.setProperty("--ride-n", String(Math.max(1, before) + Math.max(1, after)));
+      // Layout positions; the running transform doesn't affect them.
+      boxLeft = surfer.offsetLeft;
+      boxWidth = surfer.offsetWidth;
+      seaWidth = sea.clientWidth;
+    };
+
+    // Distance right of the crest at time t (seconds). Two harmonics plus a slow
+    // drift of phase make each carve a little different: quick drops, a slower
+    // climb and a float on the lip. Range stays inside 0-240 (crest to trough).
+    var carve = function (t) {
+      var a = t * 1.25 + 0.6 * Math.sin(t * 0.31);
+      return 120 + 76 * Math.sin(a) + 20 * Math.sin(2 * a + 0.4 * Math.sin(t * 0.17));
+    };
+
+    var render = function () {
+      var u = carve(clock);
+      var v = (u - carve(clock - 0.05)) / 0.05; // px/s down (+) or up (-) the face
+      var k = 2 * Math.PI / waveLength;
+      var y = -amp * Math.cos(k * u);
+      var slope = Math.atan(amp * k * Math.sin(k * u)) * 180 / Math.PI;
+      var pitch = Math.max(-9, Math.min(9, v * 0.06));
+      var turn = Math.max(0, Math.min(1, (u - 150) / 60)); // bottom turn
+      var travel = waveSpeed * clock;
+
+      if (frontSwell) {
+        frontSwell.style.transform = "translate3d(" + (travel % waveLength).toFixed(2) + "px,0,0)";
+      }
+      if (!surfer) return;
+
+      // He rides within a band of whole waves centred on the window, no wider
+      // than the window rounded down (one wave on a phone), so he stays mostly
+      // in view. At the band's right end he fades out and fades back in at its
+      // left end, one whole number of waves back, so his height is unchanged.
+      var span = waveLength * Math.max(1, Math.floor((seaWidth + boxWidth) / waveLength));
+      var lo = (seaWidth - span) / 2 - boxWidth / 2;
+      var p = boxLeft + travel + u - 120 - lo;
+      p = ((p % span) + span) % span;
+      var x = lo + p;
+      surfer.style.opacity = Math.max(0, Math.min(1, p / 50, (span - p) / 50)).toFixed(2);
+
+      // The board is drawn at 10 degrees nose down.
+      surfer.style.transform = "translate3d(" + (x - boxLeft).toFixed(2) + "px," + y.toFixed(2) + "px,0) rotate(" + (slope - 10 + pitch).toFixed(2) + "deg)";
+      if (rider) {
+        rider.setAttribute("transform", "translate(512 700) rotate(" + (-pitch * 0.6).toFixed(2) + ") scale(1 " + (1.03 - 0.13 * turn).toFixed(3) + ") translate(-512 -700)");
+      }
+      if (spray) {
+        var gush = Math.min(1, Math.abs(v) / 120);
+        spray.setAttribute("transform", "translate(280 690) scale(" + (0.55 + 0.45 * gush + 0.5 * turn).toFixed(3) + ") translate(-280 -690)");
+        spray.setAttribute("opacity", (0.45 + 0.55 * Math.max(gush, turn)).toFixed(2));
+      }
+    };
+
+    var isRunning = function () {
+      return !resting && !document.hidden && !docRoot.classList.contains("waves-paused");
+    };
+
+    var tick = function (now) {
+      frame = 0;
+      if (!isRunning()) return;
+      if (lastFrame) clock += Math.min(0.1, (now - lastFrame) / 1000);
+      lastFrame = now;
+      render();
+      frame = window.requestAnimationFrame(tick);
+    };
+
+    var updateLoop = function () {
+      if (isRunning()) {
+        if (!frame) {
+          lastFrame = 0;
+          frame = window.requestAnimationFrame(tick);
+        }
+      } else if (frame) {
+        window.cancelAnimationFrame(frame);
+        frame = 0;
+      }
     };
 
     var readPaused = function () {
@@ -156,18 +245,25 @@
     sizeRide();
     showPaused(readPaused());
     docRoot.classList.add("waves-on");
+    render();
+    updateLoop();
 
     var resizeTimer = null;
     window.addEventListener("resize", function () {
       window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(sizeRide, 150);
+      resizeTimer = window.setTimeout(function () {
+        sizeRide();
+        render();
+      }, 150);
     });
+    document.addEventListener("visibilitychange", updateLoop);
 
     if (wavesToggle) {
       wavesToggle.hidden = false;
       wavesToggle.addEventListener("click", function () {
         var paused = !docRoot.classList.contains("waves-paused");
         showPaused(paused);
+        updateLoop();
         try {
           if (paused) {
             window.localStorage.setItem(wavesKey, "paused");
@@ -183,8 +279,10 @@
     if ("IntersectionObserver" in window) {
       new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
-          sea.classList.toggle("is-resting", !entry.isIntersecting);
+          resting = !entry.isIntersecting;
+          sea.classList.toggle("is-resting", resting);
         });
+        updateLoop();
       }).observe(sea);
     }
   }
