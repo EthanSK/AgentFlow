@@ -255,7 +255,7 @@ class TranscriptionPipeline {
         var skipPostProcessingNow = skipPostProcessing()
         var completionDispositionNow = RecordingCompletionDisposition.normalDelivery
         var autoSendDispositionNow = RecordingAutoSendDisposition.configured
-        let recoverablePartialTranscriptNow = recoverablePartialTranscript()
+        var recoverablePartialTranscriptNow = recoverablePartialTranscript()
         var hasAuthoritativeEmptyGeminiResult = false
         // Numeric stage timings only (milliseconds). They separate the local
         // finish costs that earlier elapsed-interval traces could not assign.
@@ -527,6 +527,7 @@ class TranscriptionPipeline {
                 // outranks literal HUD commands, including in History and late Cancel.
                 // Independently authored typing/screenshots still follow the normal route.
                 hasAuthoritativeEmptyGeminiResult = true
+                recoverablePartialTranscriptNow = ""
                 transcription.snapshotRealtimeDraft(nil)
             }
             text = TranscriptionOutputFilter.filter(text)

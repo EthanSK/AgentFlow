@@ -612,7 +612,9 @@ successful candidate-provider probe before the full run, keep private reports in
 `/private/tmp` with mode `0600`, and adjudicate meaningful transcript disagreements
 against the source audio rather than treating text fluency as ground truth.
 
-For a realtime stop that pastes nothing or appears to skip Return, separate transcription finalization from delivery before touching Primary or Next routing. Correlate `Streaming stop completed ... finalChars=` with `pipeline: about to DELIVER finalChars=` and the selected Mode. `finalChars=0` is not a successful final: the completed audio must take the existing batch fallback before any delivery route runs. A non-empty Primary trace with `targetAutoSend=none` instead means the current input app's Mode intentionally disabled Return; do not reinterpret it as latch contamination.
+For a realtime stop that pastes nothing or appears to skip Return, separate transcription finalization from delivery before touching Primary or Next routing. Correlate `Streaming stop completed ... finalChars=` with `pipeline: about to DELIVER finalChars=` and the selected Mode. An unqualified `finalChars=0` must take the existing completed-audio fallback. Gemini Transcribe explicitly accepts an authoritative empty final only after its transcript and completion marker arrive with complete audio and no provider error: Smart may have deleted everything. Never retry that acknowledged deletion or recover its earlier literal HUD command as final text. A non-empty Primary trace with `targetAutoSend=none` instead means the current input app's Mode intentionally disabled Return; do not reinterpret it as latch contamination.
+
+Self-improved — 2026-12-10: Gemini's cumulative Smart finals and `generationComplete` acknowledgement need a distinct empty-result contract. See [Gemini Transcribe](../../../GEMINI_TRANSCRIBE.md) and the observed fixtures/native Gemini tests; ordinary providers keep their prior fallback behavior.
 
 Distinguish that empty live result from OpenAI's successful completed-WAV response
 with a valid but empty string `text`. The latter means no words were recognized:
