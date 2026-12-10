@@ -1,5 +1,32 @@
 # Learnings
 
+## 2026-12-10 — Gemini Smart finals can replace or deliberately remove speech
+
+The dedicated `gemini-transcribe-live-1` protocol uses cumulative Smart output,
+literal interim previews, and `generationComplete` as well as `turnComplete`.
+An acknowledged final with no `inputTranscription.text` is valid empty output;
+completed-audio silence can return `status: completed`, no `steps`, and zero
+output tokens. Preserve those observed shapes in the sanitized fixture. Do not
+retry an acknowledged Smart deletion or recreate its superseded HUD/recovery
+draft. Missing acknowledgement, dropped audio and provider failure still recover
+from the complete WAV through the matching completed-audio style.
+
+Keep language support specific to the dedicated speech choices: general Gemini
+models retain their existing policy, while `en` becomes the explicit `en-GB`
+hint for dedicated speech. Freeze the full Vocabulary per recording separately
+from OpenAI's keyword shortlist. Each live recording starts with no source text;
+spoken edits cannot reach earlier recordings, selected text, typing or files.
+[The integration contract](GEMINI_TRANSCRIBE.md) owns the detailed behavior.
+
+Source `f082776e` passed 66 named focused tests through Xcode's canonical action
+on the Mini, including the mandatory Primary/Next delivery guards. Its separate
+Release build was Developer ID signed and installed as build608. Native Mode
+pickers saved Smart/en-GB, and a natural installed recording connected in400ms
+and returned its final504ms after Stop with no dropped chunks. These are one-run
+observations, not an accuracy or physical acceptance guarantee. Public release
+remains separate: the Mini had Xcode26.4.1 while the hosted workflow pins26.3,
+so the required matching-toolchain full preflight was not claimed or bypassed.
+
 ## 2026-12-10 — Local preflight must address a recurring hosted mechanism
 
 The same real-clock outline function failed native release runs48151498940,
