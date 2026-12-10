@@ -22,7 +22,7 @@
   <link rel="icon" href="assets/agentflow-icon.png">
   <link rel="apple-touch-icon" href="assets/agentflow-icon-512.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=surf-carve-1">
+  <link rel="stylesheet" href="styles.css?v=surf-ride-2">
   <script>
     // Pre-hide the demo before first paint so autoplay never flashes the finished
     // example. If script.js hasn't taken over within 2.5 s, show everything.
@@ -79,7 +79,8 @@
       the shoreline. It is aria-hidden, holds no text and no controls, and styles.css
       explains how it is placed and animated. The demo's words, order and timing are
       unchanged. Its motion runs only when script.js allows it (never with Reduce
-      Motion), and the Pause waves button in the caption stops it.
+      Motion), and the Pause waves button in the caption stops it. script.js drives
+      the front swell and the surfer's ride together (Claude Opus 5.5).
     -->
     <section class="hero" aria-labelledby="hero-title" data-demo-root data-stop-at="3050">
       <div class="wrap">
@@ -128,7 +129,6 @@
             <div class="sea-glint"></div>
             <div class="sea-shore"></div>
             <div class="surfer" data-surfer>
-              <div class="surfer-carve">
               <svg viewBox="100 190 790 640" focusable="false">
                 <defs>
                   <linearGradient id="surf-board" x1="0" y1="0" x2="0" y2="1">
@@ -163,7 +163,6 @@
                   </g>
                 </g>
               </svg>
-              </div>
             </div>
           </div>
 
@@ -583,6 +582,6 @@ cd AgentFlow
     </div>
   </footer>
 
-  <script src="script.js?v=surf-carve-1"></script>
+  <script src="script.js?v=surf-ride-2"></script>
 </body>
 </html>

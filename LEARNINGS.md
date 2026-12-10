@@ -61,6 +61,27 @@ actual recording event metadata. Source parse/diff checks passed; native executi
 and installation are separately qualified before claiming the repair installed.
 
 
+## 2026-12-10 — Opus replacement for the rejected surfer carve
+
+Ethan rejected the earlier nested CSS carve and scheduled a Fable/Opus-authored
+redo. Claude Opus 5.5 replaced that motion completely: one frame clock drives the
+front swell and surfer together, the foam's 44px crest-to-trough curve sets board
+height, and slope/face speed drive banking, crouch and spray. The ride now wraps
+inside a centred whole-wave band with a short fade; the initial padded span left
+the rider offscreen too long on phones and was corrected by Opus before publishing.
+Do not restore the removed `.surfer-carve` wrapper, CSS rider keyframes or `--ride-*`
+sizing: `script.js` now owns the front wave and rider. CSS still owns the distant
+swells. Pause, saved choice, offscreen rest and tab visibility stop the frame loop
+without advancing its clock; no-JS/Reduce Motion retain the CSS still pose.
+
+Chrome desktop and narrow screenshots were inspected. Automated real-page probes
+at 1440/390/320px measured about 41px of vertical movement, no page overflow or
+console errors, and at most 0.4s fully offscreen in the sampled ten-second rides.
+Pause, reload persistence, keyboard resume, offscreen rest, reduced motion and
+JavaScript-disabled stillness passed. Visible text and original SVG artwork were
+preserved. Safari, Firefox and a physical phone were not tested. Website only;
+no native build, install or promo-video change.
+
 ## 2026-12-10 — Surfer carves across the wave face
 
 Ethan found the wave-locked horizontal glide too static and explicitly requested
