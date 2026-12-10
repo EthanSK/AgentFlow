@@ -1199,7 +1199,7 @@ struct PairedVoiceMuteCoordinatorTests {
         #expect(await coordinator.stateForTesting().ownedMutedApplicationPID == nil)
 
         let acquired = await coordinator.handlePairedRequest(request(.acquire, sourceA, 1, session1))
-        #expect(acquired.detail == "shortcutSent")
+        #expect(acquired.detail == "joiningLocalHold")
         await coordinator.releaseCapture(lease)
         await coordinator.waitForPendingTransitionsForTesting()
         #expect(await transport.postedPIDs() == [pid])
