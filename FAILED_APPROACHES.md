@@ -121,6 +121,14 @@ The first566 implementation kept the black bar visible for220ms and cancelled it
 
 ## Sampling a short hold after redundant capture work — 2026-11-26
 
+10December follow-through: the same outline function also failed603/604/607 hosted
+runs after local passing gates. A single green local retry did not establish a
+causal fix. The latest correction primes the changed render, freezes both samples
+before pixel analysis and retains the original timing/thresholds; six fixed local
+actions plus the full local and hosted gates passed. Reconsider timed analysis or
+a later sample only with measured rendering/capture work that fits the unchanged
+hold; never retry until green or count local success as hosted acceptance.
+
 Do not stack fixed waits, extra snapshots and PNG export before testing a short real-time animation hold. Hosted561 run45840939899 failed its late Reduce Motion sample after the hold was shortened to0.6s; all other1,103 functions passed. The exact capture elapsed time was not logged, so scheduling/serialization attribution remains bounded. Reconsider a later sample only with a measured time budget that fits the current hold. Test-only e5d91fb1 keeps the real120ms stillness and expiry checks, removes redundant timed work, samples earlier and reports actual capture elapsed time; its named Mini rerun passed. This is test-fixture evidence, not a reason to lengthen the user's accepted animation or weaken pixel thresholds.
 
 ## 2026-11-26 — Treating feathered coverage as an unfeathered clock or moving spark attenuation as ink loss — REJECTED

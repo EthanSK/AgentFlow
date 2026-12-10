@@ -17,6 +17,40 @@ reviewed Swift package cache if needed. Never substitute a local self-signed ZIP
 the notarized public artifact. `SHA256SUMS` contains only downloadable filenames, so
 the documented `shasum -a 256 -c SHA256SUMS` works from a clean download directory.
 
+## Local preflight before starting Actions
+
+Ethan, 2026-12-10: “can u try and prevent it happen in ith efturue? run test localy
+or smth? i dont like getting emailed failures.”
+
+Before a release-triggering push or dispatch, run the existing signing-free check
+on the project's permitted local worker (the Mac Mini through finite Fleet
+admission for Ethan), using the workflow's pinned toolchain/dependencies, final
+committed source and fresh task output:
+
+```sh
+bash scripts/test-public-release.sh /absolute/task-scratch/preflight.noindex
+```
+
+Replace the example output path with that worker's actual task-owned scratch path.
+This runs the same complete, discovered unit target and two canonical Xcode actions
+used by the hosted package; it does not sign, notarize, publish or touch the installed
+app. Retain `qualified-tests.json`, its source/build, named logs and actual exit
+status. Run the applicable portable/generated/package checks from
+[the release workflow](.github/workflows/release.yml) too.
+
+For a repeated outline timing failure, compare the failed hosted samples with local
+frames before another release attempt. A local green result alone does not explain
+the recurrence. Keep controlled-time frame coverage plus the real-clock check;
+finish the changed leaf's render before sampling and analyze/export the frozen
+frames afterward. Use a fixed, bounded set of fresh canonical focused actions that
+stops at the first failure, followed by the final-source full gate. Preserve the
+accepted animation durations, pixel thresholds and all variants.
+
+Inspect `.github/workflows/release.yml` path filters and the intended immutable
+version before pushing. Documentation/skill-only maintenance needs no new app
+binary or release dispatch. Once an app tag is published, never reuse it as a
+test publication. Hosted qualification remains independent and authoritative.
+
 ## Automatic signed updates
 
 First complete hosted qualification: [v2.0.540](https://github.com/EthanSK/AgentFlow/releases/tag/v2.0.540),

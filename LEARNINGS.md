@@ -1,5 +1,21 @@
 # Learnings
 
+## 2026-12-10 — Local preflight must address a recurring hosted mechanism
+
+The same real-clock outline function failed native release runs48151498940,
+48216130954 and48554686387 despite local passes. Do not treat one later green
+rerun as proof that the recurring mechanism is repaired. The render-priming and
+off-window analysis correction passed six fixed canonical local actions, the full
+1222-function local gate and hosted48563337942; the hosted no-paste samples at
+167.33ms/316.28ms both retained red. Preserve the real durations and pixel guards.
+
+Ethan asked to prevent avoidable failure emails. `RELEASING.md` now names the
+existing signing-free local command and links the shared recurrence procedure;
+the project learnings skill points to that one owner. Documentation-only workflow
+maintenance does not need another app release or reinstall. Check trigger filters
+and immutable release identity before pushing. Independent hosted qualification
+and honest failure reporting remain required.
+
 ---
 **Date:** 2026-12-10T13:53:54Z
 **Trigger:** Public release preflight and short native-clock visual fixtures
