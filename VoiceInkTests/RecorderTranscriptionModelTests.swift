@@ -219,6 +219,16 @@ import Testing
             NSApp.sendEvent(try rowEvent(.leftMouseDown))
             NSApp.sendEvent(rowUp)
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            #expect(popup.isVisible)
+            // The chooser stays open to explain that this recording is unchanged.
+            content.layoutSubtreeIfNeeded()
+            let savedBitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: savedBitmap)
+            let savedPNG = try #require(savedBitmap.representation(using: .png, properties: [:]))
+            let savedPath = FileManager.default.temporaryDirectory.appendingPathComponent(preferredSpeech
+                ? "model-picker-timing-preferred.png" : "model-picker-timing.png")
+            try savedPNG.write(to: savedPath, options: .atomic)
+            print("MODEL_PICKER_TIMING_FIXTURE=\(savedPath.path)")
             #expect(modes.getConfiguration(with: other.id) == other && modes.activeConfiguration == other)
             #expect(modes.getConfiguration(with: mode.id)?.selectedTranscriptionModelName == next.name)
             #expect(models.currentTranscriptionModel?.name == first.name)

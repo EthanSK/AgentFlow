@@ -16,6 +16,7 @@ struct RecorderTranscriptionModelButton: View {
     }
     @State private var selection: Selection?
     @State private var hasSelectionError = false
+    @State private var hasSavedSelection = false
 
     private var displayedModel: (any TranscriptionModel)? {
         if let recordingModel { return recordingModel }
@@ -37,6 +38,7 @@ struct RecorderTranscriptionModelButton: View {
             // microphone/UI refreshes. The settings owner revalidates each click.
             // Unlike the Mode editor cache, this works before Settings is opened.
             hasSelectionError = false
+            hasSavedSelection = false
             // Item presentation delivers one coherent payload on the first click;
             // separate State writes can leave SwiftUI's first popover stale.
             selection = Selection(modeID: mode?.id, modeName: mode?.name ?? "",
@@ -66,9 +68,15 @@ struct RecorderTranscriptionModelButton: View {
                     VStack(spacing: 2) {
                         ForEach(target.models, id: \.name) { model in
                             Button {
+                                let previousName = selectedModelName(for: target.modeID)
                                 if modeManager.selectTranscriptionModel(named: model.name,
                                     forModeID: target.modeID, modelManager: modelManager) {
-                                    selection = nil
+                                    hasSelectionError = false
+                                    // Keep the confirmation visible after a changed
+                                    // choice. The session's frozen model still owns
+                                    // this recording; only the next one changes.
+                                    if previousName == model.name { selection = nil }
+                                    else { hasSavedSelection = true }
                                 } else {
                                     hasSelectionError = true
                                 }
@@ -91,10 +99,15 @@ struct RecorderTranscriptionModelButton: View {
                     }
                 }
                 .frame(height: min(CGFloat(target.models.count) * 38, 304))
-                Text(target.modeID == nil
+                Text(hasSavedSelection
+                    ? String(localized: "Model will change next recording")
+                    : target.modeID == nil
                     ? String(localized: "Saved as default for next recording")
                     : String(format: String(localized: "Saved to %@ mode for next recording"), target.modeName))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).fontWeight(hasSavedSelection ? .semibold : .regular)
+                    .foregroundStyle(hasSavedSelection ? Color.primary : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("recorder.transcriptionModel.timing")
                 if hasSelectionError {
                     Text(target.modeID.map { modeManager.getConfiguration(with: $0)?.isEnabled != true } ?? false
                          ? String(localized: "Mode unavailable — model not changed") : String(localized: "Model unavailable"))
