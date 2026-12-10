@@ -158,6 +158,7 @@ import Testing
             func collect(_ object: NSObject) {
                 guard visited.insert(ObjectIdentifier(object)).inserted else { return }
                 elements.append(object)
+                if let view = object as? NSView { view.subviews.forEach(collect) }
                 let selector = NSSelectorFromString("accessibilityChildren")
                 guard object.responds(to: selector),
                       let children = object.perform(selector)?.takeUnretainedValue() as? [NSObject] else { return }
@@ -165,10 +166,6 @@ import Testing
             }
             collect(content)
             let identifier = NSSelectorFromString("accessibilityIdentifier")
-            let row = try #require(elements.first { element in
-                element.responds(to: identifier)
-                    && element.perform(identifier)?.takeUnretainedValue() as? String == "recorder.transcriptionModel." + next.name
-            })
             let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
             content.cacheDisplay(in: content.bounds, to: bitmap)
             let png = try #require(bitmap.representation(using: .png, properties: [:]))
@@ -176,6 +173,10 @@ import Testing
             try png.write(to: path, options: .atomic)
             print("MODEL_PICKER_FIXTURE=\(path.path)")
             #expect(modes.getConfiguration(with: mode.id) == mode)
+            let row = try #require(elements.first { element in
+                element.responds(to: identifier)
+                    && element.perform(identifier)?.takeUnretainedValue() as? String == "recorder.transcriptionModel." + next.name
+            })
             let press = NSSelectorFromString("accessibilityPerformPress")
             #expect(row.responds(to: press))
             _ = row.perform(press)
