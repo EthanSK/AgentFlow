@@ -3104,3 +3104,8 @@ The recorder microphone Menu used a white foregroundStyle but inherited system a
 ## 2026-12-10 — Raw video volume as proof of YouTube player volume
 
 Changing `video.volume` and reading that same property does not establish that YouTube's own slider or keyboard authority changed. The reported slider/keyboard mismatch and a separate-authority receiver fixture reject this success criterion. Reconsider only with actual player/UI/keyboard persistence evidence; do not add external gain, fake slider-only success or replay an uncertain relative write. A read-only cached PiP flag also cannot overrule a live non-PiP player and the current paused video.
+
+
+### 2026-12-10 — Recorder menu depending on the Mode editor warmup
+
+Rejected using `ModeFormWarmupStore.shared.snapshot.usableTranscriptionModels` as the recorder menu's only catalogue: the store is configured by Mode views, so a fresh recorder used before opening Settings can show an empty menu despite usable models. Read the model manager once when opening the menu and revalidate at selection. Reconsider direct reuse only after the cache has an app-lifetime initialization owner and a native fresh-start-without-Settings test proves it.
