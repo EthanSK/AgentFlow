@@ -130,6 +130,20 @@ private func eventually(_ predicate: () async -> Bool) async -> Bool {
 // Ethan10Dec retired the UI desired-state retry loop. These tests retain its
 // real cancellation/ownership boundaries with direct dispatch and virtual time.
 struct ChatGPTVoiceShortcutSpacingTests {
+    @Test func deadlineCrossedDuringGapSkipsLateSpeakerAndRetainsSentMicOwnership() async throws {
+        let h = ShortcutTestHarness()
+        await h.gap.hold(1)
+        let lease = await h.coordinator.prepareForCapture()
+        try #require(await eventually { await h.gap.isWaiting() })
+        h.clock.advance(16)
+        await h.gap.release()
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["mic mute"])
+        await h.coordinator.releaseCapture(lease)
+        await h.coordinator.waitForPendingTransitionsForTesting()
+        #expect(await h.transport.recorded().map(\.command) == ["mic mute", "mic restore"])
+    }
+
     @Test func stopDuringStartGapPairsOnlyTheAlreadySentMicrophone() async throws {
         let h = ShortcutTestHarness()
         await h.gap.hold(1)

@@ -25,6 +25,8 @@ private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeak
     var rejectsPosts = false
     var uncertainReads = 0
     var nativeReads = 0
+    private var holdCommittedStart = false
+    private var startContinuation: CheckedContinuation<Void, Never>?
 
     init(priorState: ChatGPTVoiceMicrophoneState? = nil) {
         self.priorState = priorState
@@ -46,12 +48,16 @@ private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeak
     }
     func postMicrophoneToggle(from before: ChatGPTVoiceInputSnapshot,
                               toward target: ChatGPTVoiceMicrophoneState,
-                              using authority: ChatGPTVoiceShortcutAuthority) -> Date? {
+                              using authority: ChatGPTVoiceShortcutAuthority) async -> Date? {
         let action = target == .muted ? "mic-start" : "mic-stop"
         attempts.append(action)
         guard !rejectsPosts, before.call == call else { return nil }
+        let committedAt = Date()
         posts.append(action)
-        return Date()
+        if target == .muted, holdCommittedStart {
+            await withCheckedContinuation { startContinuation = $0 }
+        }
+        return committedAt
     }
     func microphoneStateAfterToggle(for call: ChatGPTVoiceCall) -> ChatGPTVoiceMicrophoneState? {
         uiReads += 1
@@ -74,6 +80,13 @@ private actor DirectVoiceTransport: ChatGPTVoiceMuteTransport, ChatGPTVoiceSpeak
     func refusePosts() { rejectsPosts = true }
     func makeNativeReadsUncertain(_ count: Int) { uncertainReads = count }
     func nativeReadCount() -> Int { nativeReads }
+    func blockCommittedStart() { holdCommittedStart = true }
+    func committedStartIsWaiting() -> Bool { startContinuation != nil }
+    func letCommittedStartReturn() {
+        holdCommittedStart = false
+        startContinuation?.resume()
+        startContinuation = nil
+    }
     func evidence() -> (posts: [String], attempts: [String], uiReads: Int) {
         (posts, attempts, uiReads)
     }
@@ -91,6 +104,27 @@ struct DirectVoiceShortcutTests {
             backgroundStateResolution: returnsBeforeDispatch,
             shortcutUptime: { clock.now() },
             waitForShortcutGap: { clock.advance($0) })
+    }
+
+    @Test func cancellationAfterARealPostStillPairsItsOneInverse() async throws {
+        let transport = DirectVoiceTransport()
+        await transport.blockCommittedStart()
+        let owner = coordinator(transport)
+        let lease = await owner.prepareForCapture()
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(2)
+        while !(await transport.committedStartIsWaiting()), clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let waiting = await transport.committedStartIsWaiting()
+        // Always release the fake continuation, including a failed assertion.
+        await owner.releaseCapture(lease)
+        await transport.letCommittedStartReturn()
+        await owner.waitForPendingTransitionsForTesting()
+        #expect(waiting)
+        #expect(await transport.evidence().posts == ["mic-start", "mic-stop"])
+        #expect(await transport.evidence().uiReads == 0)
+        #expect(await owner.stateForTesting().ownedMutedApplicationPID == nil)
     }
 
     @Test func productionOwnerAndDispatchNeverReachAccessibilityReadback() throws {
