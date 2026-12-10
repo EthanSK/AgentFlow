@@ -1,5 +1,16 @@
 # Learnings
 
+---
+**Date:** 2026-12-10T12:57:21Z
+**Trigger:** Ethan10Dec: floating changes should not change the audio permanently; System Default should be first and follow whatever system default; same dropdown as the app.
+**Symptom:** A floating microphone choice persisted outside Priority Order and the recording menu omitted System Default.
+**Root cause:** The HUD confirmation called rememberRecordingInputDevice, which wrote the saved custom mode and UID for non-priority input modes.
+**Fix:** Keep every confirmed HUD choice capture-local, preserve the saved app mode/device/priorities, follow System Default through the existing route listener, and compose Settings and HUD from the same native menu.
+**Commit:** f1bc19a1f294e6637f03963886517b5af7fef740
+**Guard:** RecorderInputDeviceTests covers every saved mode, next-recording restoration, saved UID re-enumeration, dynamic default resolution, unchanged preferences, menu ordering and stale capture completion. Native fixture, install and actual hardware acceptance remain separate.
+---
+
+
 ## 2026-12-10 — Direct recording Voice shortcuts supersede UI-state admission
 
 Ethan explicitly requested configured Codex shortcuts without Accessibility

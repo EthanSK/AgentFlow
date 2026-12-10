@@ -40,12 +40,16 @@ For both speech and typing, consult him before adding or increasing deliberate w
 Follow the user's configured microphone priorities or saved input choice; do not
 force a particular headset/interface. The floating recorder shows the confirmed
 capture input and lets the user select another for the remainder of that recording.
-With priorities enabled, keep them enabled and apply them again next recording;
-otherwise remember the successful selection as the saved custom input. Verify actual
+The floating choice "shouldn't change the audio permanently": keep it temporary
+in every saved input mode, preserving the app's saved microphone and priorities
+and macOS's default. Put System Default first and use the same dropdown as Settings;
+it follows the current system default rather than saving one resolved device.
+Apply the saved app choice again next recording. Verify actual
 recorder-device metadata when diagnosing routing: a system default or saved preference
 alone does not prove which microphone captured the audio. Agent-driven changes still
 require task authorization; the user's menu selection is their explicit choice.
-User-requested — 2026-11-30; supersedes the 2026-10-17 Scarlett-only preference.
+User-requested — 2026-12-10; supersedes 2026-11-30's non-priority HUD persistence
+and retains the later configured-input preference over the 2026-10-17 Scarlett-only rule.
 
 Never stop, quit, terminate, or restart Ethan's running Agent Flow while he is
 mid-speech or in a recording session. Wait until his current session ends before
