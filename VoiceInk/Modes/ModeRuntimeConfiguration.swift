@@ -69,7 +69,7 @@ enum ModeRuntimeResolver {
     ) -> TranscriptionRuntimeConfiguration? {
         let mode = mode ?? ModeManager.shared.currentEffectiveConfiguration
         let model = resolvedModel(
-            named: mode?.selectedTranscriptionModelName,
+            named: mode?.selectedTranscriptionModelName ?? transcriptionModelManager.currentTranscriptionModel?.name,
             transcriptionModelManager: transcriptionModelManager
         )
 
@@ -235,7 +235,7 @@ enum ModeRuntimeResolver {
         modeSnapshot(forPasteTargetBundleIdentifier: bundleIdentifier)?.autoSendKey ?? .none
     }
 
-    private static func resolvedModel(
+    static func resolvedModel(
         named modelName: String?,
         transcriptionModelManager: TranscriptionModelManager
     ) -> (any TranscriptionModel)? {

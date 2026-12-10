@@ -8,6 +8,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     var maximumContextHeight: CGFloat = MiniRecorderLayoutMetrics.assistantPanelHeight
     let recorder: Recorder
     @ObservedObject var assistantSession: AssistantSession
+    var transcriptionModelManager: TranscriptionModelManager? = nil
     let onRecordButtonTapped: () -> Void
     let onCloseTapped: () -> Void
     // Exit ("X"): stop without paste, save captured audio/HUD draft in History, and
@@ -22,7 +23,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
 
     // MARK: - Layout Constants
 
-    private let compactWidth: CGFloat = 228
+    private var compactWidth: CGFloat { transcriptionModelManager == nil ? 228 : 256 }
     private var expandedWidth: CGFloat { liveTranscriptWidth }
     private var assistantWidth: CGFloat { min(liveTranscriptWidth, MiniRecorderLayoutMetrics.assistantPanelWidth) }
     private let compactCornerRadius: CGFloat = 20
@@ -54,7 +55,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
         if stateProvider.recordingState.isRecordingOrPaused {
             return stateProvider.captureFinishRequested ? 324 : 480
         }
-        return stateProvider.recordingState == .starting ? 254 : compactWidth
+        return stateProvider.recordingState == .starting ? compactWidth + 26 : compactWidth
     }
 
     // Realtime mode owns this panel immediately. LiveTranscriptView renders the
@@ -157,6 +158,10 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             // Ethan's "cloud icon" is the current Mode chooser. It moved from
             // beside the waveform to the right controls; the middle stays status-only.
             HStack(spacing: 6) {
+                if let transcriptionModelManager {
+                    RecorderTranscriptionModelButton(modelManager: transcriptionModelManager,
+                        recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 22)
+                }
                 RecorderModeButton(buttonSize: 22, padding: EdgeInsets())
                 // Current focus is not a saved Next target.
                 CurrentFocusApplicationIndicator(

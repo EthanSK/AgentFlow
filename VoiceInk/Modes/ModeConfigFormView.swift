@@ -178,12 +178,7 @@ struct ModeConfigFormView: View {
                 .onChange(of: draft.selectedTranscriptionModelName) { _, newModelName in
                     if let modelName = newModelName,
                        let model = warmupSnapshot.transcriptionModel(named: modelName) {
-                        draft.isRealtimeTranscriptionEnabled = TranscriptionRealtimeSupport.isAvailable(for: model)
-                        if model.provider == .gemini {
-                            draft.selectedLanguage = "auto"
-                        } else {
-                            draft.useCompatibleLanguage(for: model)
-                        }
+                        draft.selectTranscriptionModel(model)
                     }
                 }
 

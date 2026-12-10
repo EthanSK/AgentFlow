@@ -1,0 +1,134 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import VoiceInkPlusPlus
+
+@Suite(.serialized) struct RecorderTranscriptionModelTests {
+    private let first = CloudModel(name: "fixture-old", displayName: "Original speech model", description: "Offline fixture",
+        provider: .custom, speed: 1, accuracy: 1, isMultilingual: true, supportsStreaming: true,
+        supportedLanguages: ["en": "English", "fr": "French"])
+    private let next = CloudModel(name: "fixture-next", displayName: "Next speech model", description: "Offline fixture",
+        provider: .custom, speed: 1, accuracy: 1, isMultilingual: false, supportedLanguages: ["en": "English"])
+
+    @MainActor private func fixture(_ body: (ModeManager, TranscriptionModelManager) throws -> Void) rethrows {
+        let modes = ModeManager.shared
+        let savedModes = modes.configurations, savedActive = modes.activeConfiguration
+        let keys = ["modeConfigurationsV2", "activeConfigurationId", "CurrentTranscriptionModel", "SelectedLanguage"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let whisper = WhisperModelManager(modelsDirectory: directory)
+        let fluid = FluidAudioModelManager()
+        let models = TranscriptionModelManager(whisperModelManager: whisper, fluidAudioModelManager: fluid)
+        models.allAvailableModels = [first, next]
+        models.currentTranscriptionModel = first
+        modes.configurations = []; modes.activeConfiguration = nil
+        defer {
+            modes.configurations = savedModes; modes.activeConfiguration = savedActive
+            for (key, value) in zip(keys, saved) {
+                if let value { UserDefaults.standard.set(value, forKey: key) }
+                else { UserDefaults.standard.removeObject(forKey: key) }
+            }
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try body(modes, models)
+    }
+
+    @MainActor @Test func choiceChangesOnlyCapturedModeSpeechSettingsAndKeepsRecordingFrozen() throws {
+        try fixture { modes, models in
+            let original = ModeConfig(name: "Captured Mode", triggerWords: ["special"], isAIEnhancementEnabled: true,
+                selectedPrompt: UUID().uuidString, selectedTranscriptionModelName: first.name,
+                isRealtimeTranscriptionEnabled: true, selectedLanguage: "fr", useClipboardContext: true,
+                useSelectedTextContext: false, useScreenCapture: true, isTextFormattingEnabled: true,
+                selectedAIProvider: "OpenAI", selectedAIModel: "kept", autoSendKey: .commandEnter,
+                isStyledContextEnabled: true)
+            let other = ModeConfig(name: "Later focus", isAIEnhancementEnabled: false)
+            modes.configurations = [original, other]
+            modes.activeConfiguration = other
+            let session = RecordingSession(phase: .recording)
+            session.transcriptionConfiguration = .init(mode: original, model: first, language: "fr",
+                isRealtimeEnabled: true, requestContext: .init(language: "fr", prompt: "frozen guidance"))
+            let provider: any RecorderStateProvider = session
+            let applied = modes.selectTranscriptionModel(named: next.name, forModeID: original.id, modelManager: models)
+            #expect(applied)
+            var expected = original
+            expected.selectedTranscriptionModelName = next.name
+            expected.isRealtimeTranscriptionEnabled = false
+            expected.selectedLanguage = "en"
+            #expect(modes.getConfiguration(with: original.id) == expected)
+            #expect(modes.getConfiguration(with: other.id) == other && modes.activeConfiguration == other)
+            #expect(models.currentTranscriptionModel?.name == first.name)
+            #expect(provider.recorderTranscriptionModel?.name == first.name)
+            #expect(session.transcriptionConfiguration?.language == "fr")
+            #expect(session.transcriptionConfiguration?.requestContext.prompt == "frozen guidance")
+            let saved = try #require(UserDefaults.standard.data(forKey: "modeConfigurationsV2"))
+            #expect(try JSONDecoder().decode([ModeConfig].self, from: saved).first == expected)
+        }
+    }
+
+    @MainActor @Test func deletedDisabledOrUnavailableChoicesDoNotChangeDefaults() {
+        fixture { modes, models in
+            var disabled = ModeConfig(name: "Disabled", isAIEnhancementEnabled: false)
+            disabled.isEnabled = false
+            modes.configurations = [disabled]
+            #expect(!modes.selectTranscriptionModel(named: next.name, forModeID: UUID(), modelManager: models))
+            #expect(!modes.selectTranscriptionModel(named: next.name, forModeID: disabled.id, modelManager: models))
+            #expect(!modes.selectTranscriptionModel(named: "removed", forModeID: nil, modelManager: models))
+            #expect(models.currentTranscriptionModel?.name == first.name)
+            modes.configurations = []
+            #expect(modes.selectTranscriptionModel(named: next.name, forModeID: nil, modelManager: models))
+            #expect(models.currentTranscriptionModel?.name == next.name)
+            #expect(ModeRuntimeResolver.transcriptionConfiguration(transcriptionModelManager: models)?.model.name == next.name)
+        }
+    }
+
+    @MainActor @Test func companyAssetsAndBothRecorderLayoutsRenderWithThirdIcon() throws {
+        try fixture { modes, models in
+            let mode = ModeConfig(name: "Fixture", isAIEnhancementEnabled: false, selectedTranscriptionModelName: first.name)
+            modes.configurations = [mode]; modes.activeConfiguration = mode
+            let openAI = try #require(TranscriptionModelRegistry.models.first { $0.provider == .openAI })
+            let session = RecordingSession(phase: .recording)
+            session.transcriptionConfiguration = .init(mode: mode, model: openAI, language: "en",
+                isRealtimeEnabled: true, requestContext: .init(language: "en", prompt: nil))
+            let recorder = Recorder(), assistant = AssistantSession()
+            for state: RecordingState in [.starting, .recording, .paused, .transcribing] {
+                session.liveRecordingState = state
+                for notch in [false, true] {
+                    let card: AnyView
+                    if notch {
+                        card = AnyView(NotchRecorderView(stateProvider: session, recorder: recorder,
+                            assistantSession: assistant, transcriptionModelManager: models,
+                            notchWidth: 180, notchHeight: 32, liveTranscriptHeight: 56,
+                            onRecordButtonTapped: {}, onCloseTapped: {}, onCancelTapped: {}, onAssistantFollowUp: { _ in }))
+                    } else {
+                        card = AnyView(MiniRecorderView(stateProvider: session, liveTranscriptHeight: 56,
+                            recorder: recorder, assistantSession: assistant, transcriptionModelManager: models,
+                            onRecordButtonTapped: {}, onCloseTapped: {}, onCancelTapped: {}, onAssistantFollowUp: { _ in }))
+                    }
+                    try render(card, name: "model-icon-\(notch ? "notch" : "mini")-\(state)")
+                }
+            }
+            for key in ["openai", "gemini", "deepgram", "elevenlabs", "groq"] {
+                let descriptor = ProviderDescriptor(displayName: key, providerKey: key, aiProvider: nil, cloudProvider: nil)
+                let asset = try #require(descriptor.brandAssetName)
+                #expect(NSImage(named: asset) != nil)
+            }
+        }
+    }
+
+    @MainActor private func render(_ view: AnyView, name: String) throws {
+        let host = NSHostingView(rootView: view.preferredColorScheme(.dark))
+        let size = host.fittingSize
+        #expect(size.width > 0 && size.height > 0)
+        let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".png")
+        try png.write(to: path, options: .atomic)
+        print("MODEL_ICON_FIXTURE=\(path.path)")
+    }
+}

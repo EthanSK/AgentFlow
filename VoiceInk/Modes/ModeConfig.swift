@@ -513,6 +513,30 @@ class ModeManager: ObservableObject {
         }
     }
 
+    // Capture the Mode ID when the chooser opens: a later app/focus change must
+    // not redirect a click into a different Mode. Only future captures read this
+    // setting; never restart or rewrite an existing session. — GPT-6.1 Sol
+    @MainActor @discardableResult
+    func selectTranscriptionModel(named name: String, forModeID modeID: UUID?,
+                                  modelManager: TranscriptionModelManager) -> Bool {
+        guard let model = modelManager.usableModels.first(where: { $0.name == name }) else { return false }
+        guard let modeID else {
+            guard currentEffectiveConfiguration == nil else { return false }
+            modelManager.setDefaultTranscriptionModel(model)
+            return true
+        }
+        guard var config = getConfiguration(with: modeID), config.isEnabled else { return false }
+        var draft = ModeConfigDraft(mode: .edit(config), modeManager: self)
+        draft.selectTranscriptionModel(model)
+        // Preserve shortcuts, output, auto-send, triggers and all other fields.
+        config.selectedTranscriptionModelName = draft.selectedTranscriptionModelName
+        config.isRealtimeTranscriptionEnabled = draft.isRealtimeTranscriptionEnabled
+        config.selectedLanguage = draft.selectedLanguage
+        updateConfiguration(config)
+        if activeConfiguration?.id == config.id { activeConfiguration = config }
+        return true
+    }
+
     var currentActiveConfiguration: ModeConfig? {
         return activeConfiguration
     }

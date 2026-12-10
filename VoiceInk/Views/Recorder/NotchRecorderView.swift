@@ -5,6 +5,7 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     @ObservedObject var stateProvider: S
     let recorder: Recorder
     @ObservedObject var assistantSession: AssistantSession
+    var transcriptionModelManager: TranscriptionModelManager? = nil
     let notchWidth: CGFloat
     let notchHeight: CGFloat
     let liveTranscriptHeight: CGFloat
@@ -267,6 +268,11 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                 .padding(.leading, stateProvider.showsLiveWaveform ? sideEdgePadding : 0)
 
                 // Match the mini recorder: the Mode chooser is a right-side control.
+                if let transcriptionModelManager {
+                    RecorderTranscriptionModelButton(modelManager: transcriptionModelManager,
+                        recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 20)
+                        .padding(.leading, 8)
+                }
                 RecorderModeButton(buttonSize: 20, padding: EdgeInsets())
                     .padding(.leading, 8)
 

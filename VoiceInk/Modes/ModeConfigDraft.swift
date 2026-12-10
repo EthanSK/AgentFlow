@@ -140,6 +140,18 @@ struct ModeConfigDraft {
         }
     }
 
+    // The recorder's quick chooser and the full Mode form share these selection
+    // rules. Ethan's "voice model profile" is the existing Mode. — GPT-6.1 Sol
+    mutating func selectTranscriptionModel(_ model: any TranscriptionModel) {
+        selectedTranscriptionModelName = model.name
+        isRealtimeTranscriptionEnabled = TranscriptionRealtimeSupport.isAvailable(for: model)
+        if model.provider == .gemini {
+            selectedLanguage = "auto"
+        } else {
+            useCompatibleLanguage(for: model)
+        }
+    }
+
     mutating func useCompatibleLanguage(for model: any TranscriptionModel) {
         selectedLanguage = TranscriptionLanguageSupport.validLanguageOrFallback(
             selectedLanguage ?? "en",

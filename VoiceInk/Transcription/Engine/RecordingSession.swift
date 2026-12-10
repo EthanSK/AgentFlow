@@ -1023,7 +1023,8 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     var transcriptionSession: TranscriptionSession?
     // Model and request guidance stay frozen at recording start. Captured selections
     // belong only to the final message; Ethan removed the live recognition-hint path.
-    var transcriptionConfiguration: TranscriptionRuntimeConfiguration?
+    @Published var transcriptionConfiguration: TranscriptionRuntimeConfiguration?
+    var recorderTranscriptionModel: (any TranscriptionModel)? { transcriptionConfiguration?.model }
     // App/window context snapshot store for AI enhancement context.
     var contextStore: RecordingContextSnapshotStore?
     // A failed-file retry reuses only the original value snapshot. Never restart
