@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-10T13:53:54Z
+**Trigger:** Public release preflight and short native-clock visual fixtures
+**Symptom:** Hosted607 outline fixture sampled rainbow first and red second under Reduce Motion
+**Root cause:** Run48554686387 failed only the no-paste real-clock outline case: first frame176.376ms had zero difference from rainbow; second548.920ms was red. The fixture performed native baseline snapshots and synchronous per-pixel comparisons inside the unchanged0.6s window, and its first measured cache render could precede the changed leaf task.
+**Fix:** Test-only c1d4f80e primes the changed leaf render before the existing allowance, caches the static Reduce Motion baseline before the pulse, and evaluates frozen image comparisons after both timed captures. Animated baselines remain moment-matched. Production source,100ms/120ms samples,edge thresholds and still duration are unchanged; repeated and complete canonical qualification is required before another hosted release.
+**Commit:** c1d4f80e
+**Guard:** Retain the failed source/run/PNG/log evidence; do not hide the failure, add production waits, extend the hold or credit the old green Mini run as hosted proof.
+---
+
+
+---
 **Date:** 2026-12-10T12:57:21Z
 **Trigger:** Ethan10Dec: floating changes should not change the audio permanently; System Default should be first and follow whatever system default; same dropdown as the app.
 **Symptom:** A floating microphone choice persisted outside Priority Order and the recording menu omitted System Default.
