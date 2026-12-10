@@ -4,7 +4,6 @@ import AppKit
 struct AppNotificationView: View {
     let title: String
     let type: NotificationType
-    let duration: TimeInterval
     let onClose: () -> Void
     let onTap: (() -> Void)?
     var actionButton: (label: String, action: () -> Void)? = nil
@@ -22,7 +21,6 @@ struct AppNotificationView: View {
          countdown: NotificationCountdown? = nil) {
         self.title = title
         self.type = type
-        self.duration = duration
         self.onClose = onClose
         self.onTap = onTap
         self.actionButton = actionButton
