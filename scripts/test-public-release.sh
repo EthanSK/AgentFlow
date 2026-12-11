@@ -11,6 +11,7 @@ output=${1:?Pass a fresh, task-scoped output directory}
 mkdir -p "$output"
 export LLVM_PROFILE_FILE="$output/profile-%p.profraw"
 test -z "$(git -C "$root" status --porcelain)"
+python3 "$root/scripts/verify-release-toolchain.py"
 
 project="$root/VoiceInk.xcodeproj/project.pbxproj"
 builds=$(sed -n 's/.*CURRENT_PROJECT_VERSION = \([0-9][0-9]*\);/\1/p' "$project" | sort -u)

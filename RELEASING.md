@@ -38,6 +38,11 @@ app. Retain `qualified-tests.json`, its source/build, named logs and actual exit
 status. Run the applicable portable/generated/package checks from
 [the release workflow](.github/workflows/release.yml) too.
 
+The workflow owns the Xcode version/build pin. `verify-release-toolchain.py`
+checks the selected compiler before either local or hosted release tests; an
+unversioned `Xcode.app` path does not establish a match. The current hosted
+image is macOS 26, which provides the same Xcode 26.4.1 / 17E202 as the Mini.
+
 For a repeated outline timing failure, compare the failed hosted samples with local
 frames before another release attempt. A local green result alone does not explain
 the recurrence. Keep controlled-time frame coverage plus the real-clock check;

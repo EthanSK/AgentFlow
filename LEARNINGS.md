@@ -9053,3 +9053,17 @@ recording still belongs to that recording's original configuration.
 Source: `VoiceInkEngine.swift`; causal model-switch/three-route and existing
 recovery/queue guards in `VoiceInkTests.swift`. Validation is recorded in the
 owning task's retained receipt; no live provider request is implied by fixtures.
+
+## 2026-12-11 — Match the actual release compiler before calling local preflight equivalent
+
+The Mini's `/Applications/Xcode.app` was Xcode 26.4.1 / 17E202 while the hosted
+workflow selected Xcode 26.3. The app's DT metadata and the Mini's installed
+application metadata established the mismatch; an unversioned filename was not a
+version check. This does not attribute any earlier hosted failure to that mismatch.
+GitHub's current macOS 26 image provides 26.4.1 / 17E202, so use that supported
+image and pin, with `verify-release-toolchain.py` reading the one workflow pin
+and checking the real compiler before local or hosted release tests. Keep the
+complete canonical test actions and all timing/pixel/coverage thresholds intact.
+Wrong version, wrong build, unreadable reply and missing/ambiguous pins must fail
+before native tests. This release-only change does not change installed native613
+inputs or require another installation of its unchanged app code.
