@@ -9067,3 +9067,19 @@ complete canonical test actions and all timing/pixel/coverage thresholds intact.
 Wrong version, wrong build, unreadable reply and missing/ambiguous pins must fail
 before native tests. This release-only change does not change installed native613
 inputs or require another installation of its unchanged app code.
+
+## 2026-12-11 — Public preflight includes the packaging fixture's real dependencies
+
+Release run 48843590257 failed before native tests/publication because the new
+compiler check was not copied into the isolated release-gate fixture. Native
+preflight had passed 1,247 named functions, but did not run that Python packaging
+fixture. The same five failures reproduced locally. Copy the helper and real
+workflow pin into the fixture, and make its mock compiler answer `-version`
+before its existing canonical-action behavior. All 11 packaging tests then passed,
+including a mismatched-compiler case with no canonical action or receipt.
+
+`scripts/preflight-public-release.sh` now owns the complete signing-free entry:
+toolchain fixtures, packaging fixtures, then the unchanged canonical native gate.
+Both the public packager and documented local preflight use it. Keep native-only
+checks useful for a viable local install, but do not call them complete public
+preflight. This test/tooling repair does not change the installed 613 binary.

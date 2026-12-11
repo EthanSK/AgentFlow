@@ -3109,3 +3109,13 @@ Changing `video.volume` and reading that same property does not establish that Y
 ### 2026-12-10 — Recorder menu depending on the Mode editor warmup
 
 Rejected using `ModeFormWarmupStore.shared.snapshot.usableTranscriptionModels` as the recorder menu's only catalogue: the store is configured by Mode views, so a fresh recorder used before opening Settings can show an empty menu despite usable models. Read the model manager once when opening the menu and revalidate at selection. Reconsider direct reuse only after the cache has an app-lifetime initialization owner and a native fresh-start-without-Settings test proves it.
+# 2026-12-11 — Native-only preflight did not cover packaging fixture dependencies
+
+The complete 1,247-function native gate passed, but public run 48843590257 failed
+when its separate Python release fixture invoked a newly dependent script without
+copying that helper. The same five failures reproduced locally; copying the real
+helper/workflow and teaching only the mocked version response made all 11 package
+tests pass. The compiler-mismatch case still rejects before either native action.
+Use the shared `preflight-public-release.sh` before publication. A native-only run
+is not complete public qualification unless the packaging fixture has separately
+passed for the same source and that separate boundary is reported explicitly.
