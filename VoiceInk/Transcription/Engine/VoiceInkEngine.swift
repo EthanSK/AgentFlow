@@ -21,8 +21,9 @@ private struct QueuedTranscriptionJob {
     let transcriptionSession: TranscriptionSession?
 }
 
-/// One explicit retry of a pre-delivery transcription failure. Retain value
-/// snapshots, never the failed streaming provider, queue task, or live context jobs.
+/// One explicit retry of a pre-delivery transcription failure. Retain capture and
+/// delivery snapshots, never the failed provider, queue task, or live context jobs.
+/// The Retry click supplies a fresh, frozen speech-model configuration.
 /// This is not a fourth destination route: Primary still owns neither input nor
 /// Mode, while each Next route keeps its original atomic input/Mode decision.
 @MainActor
@@ -30,7 +31,6 @@ final class FailedTranscriptionRetry {
     let generation: UInt64
     let originalTranscriptionID: UUID
     let originalAudioURL: URL
-    let configuration: TranscriptionRuntimeConfiguration
     let duration: TimeInterval
     let inputDevice: RecordingInputDeviceSnapshot?
     let realtimeDraft: String
@@ -52,13 +52,12 @@ final class FailedTranscriptionRetry {
             canceled: session.shouldCancel,
             completion: session.completionDisposition,
             isAssistantFollowUp: session.useCase.isAssistantFollowUp
-        ), let configuration = session.transcriptionConfiguration,
+        ), session.transcriptionConfiguration != nil,
            let audioURL = session.audioURL?.standardizedFileURL,
            transcription.audioFileURL == audioURL.absoluteString else { return nil }
         self.generation = generation
         originalTranscriptionID = transcription.id
         originalAudioURL = audioURL
-        self.configuration = configuration
         duration = transcription.duration
         inputDevice = session.recordingInputDevice
         realtimeDraft = transcription.recoverableRealtimeDraftText
@@ -95,7 +94,7 @@ final class FailedTranscriptionRetry {
         return generation == currentGeneration
     }
 
-    func makeSession(audioURL: URL) -> RecordingSession {
+    func makeSession(audioURL: URL, using configuration: TranscriptionRuntimeConfiguration) -> RecordingSession {
         let session = RecordingSession(phase: .transcribing)
         session.liveRecordingState = .transcribing
         session.audioURL = audioURL.standardizedFileURL
@@ -2001,6 +2000,19 @@ class VoiceInkEngine: NSObject, ObservableObject {
         // Claim before the first suspension: double-clicks and stale panel callbacks
         // can never enqueue the same retry twice. The original row/WAV stay intact.
         guard !retry.wasClaimed else { return }
+        // Ethan wants Retry to use the model selected NOW, so switching away
+        // from a failing provider must take effect here too (2026-12-11).
+        // Resolve before the first await, then keep that value through copying
+        // and queueing. Original audio/context and each Next target's own Mode
+        // remain in the separate retry snapshot; never retarget or reread later.
+        guard let configuration = ModeRuntimeResolver.transcriptionConfiguration(
+            transcriptionModelManager: transcriptionModelManager
+        ) else {
+            NotificationManager.shared.showNotification(
+                title: String(localized: "No transcription model selected"), type: .error
+            )
+            return
+        }
         guard retry.claim(currentGeneration: transcriptionJobRegistry.generation) else {
             NotificationManager.shared.showNotification(
                 title: String(localized: "This retry is no longer available."), type: .error
@@ -2031,12 +2043,12 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 )
                 return
             }
-            let session = retry.makeSession(audioURL: retryAudioURL)
+            let session = retry.makeSession(audioURL: retryAudioURL, using: configuration)
             let transcription = makeRecordingTranscription(
                 for: retryAudioURL,
                 text: "",
                 duration: retry.duration,
-                transcriptionConfiguration: retry.configuration,
+                transcriptionConfiguration: configuration,
                 recordingInputDevice: retry.inputDevice,
                 realtimeDraftText: retry.realtimeDraft,
                 // Only the failed original is permanently pinned. This independent

@@ -474,15 +474,24 @@ struct VoiceInkTests {
         }
     }
 
-    @Test @MainActor func transcriptionRetryKeepsFrozenRequestAndEachDestinationRoute() throws {
+    @Test @MainActor func transcriptionRetryUsesCurrentRequestAndKeepsEachDestinationRoute() throws {
         let model = CloudModel(name: "retry-fixture", displayName: "Retry fixture",
-                               description: "Offline test only", provider: .openAI,
+                               description: "Offline test only", provider: .gemini,
                                speed: 1, accuracy: 1, isMultilingual: true,
                                supportsStreaming: true, supportedLanguages: ["en": "English"])
         let mode = ModeConfig(name: "Original Next Mode", isAIEnhancementEnabled: false, outputMode: .paste, autoSendKey: .enter)
         let configuration = TranscriptionRuntimeConfiguration(
             mode: mode, model: model, language: "en", isRealtimeEnabled: true,
             requestContext: TranscriptionRequestContext(language: "en", prompt: "frozen vocabulary")
+        )
+        let selectedModel = CloudModel(name: "new-selected-model", displayName: "Current model",
+            description: "Offline test only", provider: .openAI, speed: 1, accuracy: 1,
+            isMultilingual: true, supportsStreaming: true, supportedLanguages: ["en": "English"])
+        let currentMode = ModeConfig(name: "Current Mode", isAIEnhancementEnabled: false,
+            outputMode: .paste, autoSendKey: .none)
+        let currentConfiguration = TranscriptionRuntimeConfiguration(
+            mode: currentMode, model: selectedModel, language: "en", isRealtimeEnabled: true,
+            requestContext: TranscriptionRequestContext(language: "en", prompt: "current request")
         )
         for route in [RecordingPasteDestination.primaryCurrentInput, .recordingStart, .focusedDuringTranscription] {
             let originalURL = URL(fileURLWithPath: "/private/tmp/original-\(UUID()).wav")
@@ -504,13 +513,15 @@ struct VoiceInkTests {
             original.pasteTarget = RecordingPasteTarget(destination: .primaryCurrentInput, focusedInput: nil)
             #expect(retry.claim(currentGeneration: 7))
             #expect(!retry.claim(currentGeneration: 7))
-            let session = retry.makeSession(audioURL: retryURL)
+            let session = retry.makeSession(audioURL: retryURL, using: currentConfiguration)
             #expect(session.id != original.id)
             #expect(session.phase == .transcribing)
             #expect(session.liveRecordingState == .transcribing)
             #expect(session.audioURL == retryURL)
-            #expect(session.transcriptionConfiguration?.model.id == model.id)
-            #expect(session.transcriptionConfiguration?.requestContext.openAITranscriptionPrompt == "frozen vocabulary")
+            #expect(session.transcriptionConfiguration?.model.id == selectedModel.id)
+            #expect(session.transcriptionConfiguration?.model.id != model.id)
+            #expect(session.transcriptionConfiguration?.requestContext.openAITranscriptionPrompt == "current request")
+            #expect(session.transcriptionConfiguration?.mode == currentMode)
             #expect(session.pasteTarget.destination == route)
             #expect(session.pasteTarget.mode == (route == .primaryCurrentInput ? nil : mode))
             #expect(session.recordingStartFocusedInput == nil)
@@ -546,7 +557,8 @@ struct VoiceInkTests {
         let record = Transcription(text: "typed", duration: 1,
             audioFileURL: session.audioURL?.absoluteString, transcriptionStatus: .failed)
         let retry = try #require(FailedTranscriptionRetry(generation: 1, session: session, transcription: record))
-        let restored = retry.makeSession(audioURL: URL(fileURLWithPath: "/tmp/retry-copy.wav"))
+        let restored = retry.makeSession(audioURL: URL(fileURLWithPath: "/tmp/retry-copy.wav"),
+            using: try #require(session.transcriptionConfiguration))
         #expect(restored.completionDisposition == .clipboardOnly)
         #expect(restored.autoSendDisposition == .suppressOnce)
         #expect(restored.liveSelectionReferencesForDelivery.contains { $0.isTypedText })
@@ -557,6 +569,14 @@ struct VoiceInkTests {
         let retryStart = try #require(engine.range(of: "    private func retryFailedTranscription("))
         let retryEnd = try #require(engine.range(of: "    /// Resolve whether this normal Primary paste", range: retryStart.upperBound..<engine.endIndex))
         let retry = engine[retryStart.lowerBound..<retryEnd.lowerBound]
+        let modelSnapshot = try #require(retry.range(of: "ModeRuntimeResolver.transcriptionConfiguration("))
+        let claim = try #require(retry.range(of: "retry.claim(currentGeneration:"))
+        let fileCopy = try #require(retry.range(of: "Task.detached(priority: .userInitiated)"))
+        #expect(modelSnapshot.lowerBound < claim.lowerBound)
+        #expect(modelSnapshot.lowerBound < fileCopy.lowerBound)
+        #expect(retry.contains("retry.makeSession(audioURL: retryAudioURL, using: configuration)"))
+        #expect(retry.contains("transcriptionConfiguration: configuration"))
+        #expect(!retry.contains("retry.configuration"))
         #expect(retry.contains("retry.claim(currentGeneration:"))
         #expect(retry.contains("Task.detached(priority: .userInitiated)"))
         #expect(retry.contains("try retryOriginalStillExists(retry)"))

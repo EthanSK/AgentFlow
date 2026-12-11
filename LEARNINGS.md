@@ -9035,3 +9035,21 @@ Do not infer Live model availability solely from the REST model catalogue: the o
 A footer shown only before a selection did not answer whether changing models mid-recording changed the active capture. After a successful changed choice, keep the existing recorder popover open and show the user's wording, `Model will change next recording`. Keep the current-recording provider header frozen while the checkmark represents the saved future choice. A same-model reselect still dismisses normally; clear transient success state before revalidation so a failed or unavailable choice cannot retain an earlier confirmation. This local feedback must not replace a floating error or persistent quit warning.
 
 The exact native implementation commit `83570391` and build612 passed 10 named focused tests through Xcode's normal test action, including the real first-opening menu interaction, after-selection rendering, captured Mode, frozen recording, and mandatory delivery/HUD guards. The after-selection preferred-model fixture visibly contains the confirmation. A separate ordinary arm64 Release build was Developer ID signed and installed through the cooperative all-session Quit path after the five-second notification. Build612 ran non-hidden with readiness true; deep/strict signing, matching symbols, Automation/audio entitlements and updater identity passed. All 205 protected preference digests stayed unchanged, including the user's newly selected Gemini Smart Mode; official VoiceInk was unchanged. The installed M4 chooser was closed during passive AX inspection, so do not describe the Mini fixture as an actual M4 click test.
+
+
+## 2026-12-11 — Explicit failure Retry follows the currently selected speech model
+
+Ethan asked whether retrying a saved failure uses the current model rather than
+the model of the original recording: “It should if not”, to get around a failing
+provider. History's existing file retry resolves its currently selected Mode at
+the click, but the failure popup retained the original speech configuration.
+Resolve the current configuration before the Retry click's first suspension and
+pass that one value to both the new session and History row. A later model change
+must not reinterpret the queued attempt. Preserve the original WAV/draft, capture
+timing, exact Next destination/Mode, one-shot claim and mixed-input no-send rules.
+This is an explicit user Retry; the automatic fallback within an already-frozen
+recording still belongs to that recording's original configuration.
+
+Source: `VoiceInkEngine.swift`; causal model-switch/three-route and existing
+recovery/queue guards in `VoiceInkTests.swift`. Validation is recorded in the
+owning task's retained receipt; no live provider request is implied by fixtures.
