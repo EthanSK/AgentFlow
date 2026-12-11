@@ -920,7 +920,15 @@ Keep each field concise but specific enough to prevent rediscovery. Name the sym
 ## Finish the learning loop
 
 Before a release-triggering push, follow [the local preflight](../../../RELEASING.md#local-preflight-before-starting-actions):
-it names the same signing-free canonical gate used by the hosted package. Treat a
+run `scripts/preflight-public-release.sh`, the same signing-free entry point used
+by the hosted package. It runs toolchain and packaging fixtures before the full
+canonical native gate. `test-public-release.sh` alone does not cover packaging.
+Keep fixture repositories complete when a packaging helper gains a source or
+workflow dependency, and prove compiler-version/build mismatches refuse before
+native actions or a qualification receipt. Self-improved — 2026-12-11: the omitted
+toolchain helper reproduced five packaging-fixture failures; the corrected full
+preflight and hosted release passed. See `LEARNINGS.md`, “Public preflight
+includes the packaging fixture's real dependencies”. Treat a
 recurring real-clock failure as a fixture/mechanism investigation, not a reason to
 keep rerunning until green. User-requested prevention — 2026-12-10.
 
