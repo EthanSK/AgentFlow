@@ -1,8 +1,13 @@
+// Exercise the recording pause/resume worker with isolated Chrome events and no personal playback.
+// Run node tests/test-voiceink-auto-pause.mjs against source or TEST_EXTENSION_DIR. — GPT-6.3 Astra
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+const source = fs.readFileSync(process.env.TEST_EXTENSION_DIR
+  ? path.join(process.env.TEST_EXTENSION_DIR, 'background.js')
+  : new URL('../extension/background.js', import.meta.url), 'utf8');
 const extensionId = 'test-voiceink-extension';
 const popup = { id: extensionId, url: `chrome-extension://${extensionId}/status.html` };
 const event = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn); } });
@@ -10,6 +15,10 @@ const event = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn);
 function worker(stored = {}, options = {}) {
   const commands = [];
   const injections = [];
+  const targets = [];
+  const windowReads = [];
+  const focusChanged = event();
+  const windowRemoved = event();
   let missedFirstPause = false;
   const native = [];
   let playing = true;
@@ -36,7 +45,13 @@ function worker(stored = {}, options = {}) {
     } },
     alarms: { create() {}, clear: async () => true, onAlarm: event() },
     scripting: { executeScript: async (request) => { injections.push(request); if (options.failedInjection) throw new Error('injection unavailable'); oldPolicy = false; return []; } },
-    windows: { onRemoved: event(), getLastFocused: async () => ({ id: 1 }) },
+    windows: {
+      onFocusChanged: focusChanged, onRemoved: windowRemoved, WINDOW_ID_NONE: -1,
+      getLastFocused: async () => {
+        windowReads.push(true);
+        return options.readWindow ? options.readWindow() : { id: 1 };
+      },
+    },
     tabs: {
       onRemoved: event(), onActivated: event(), onReplaced: event(), onUpdated: event(),
       query: async () => options.tabs || [{ id: 7, windowId: 1, active: true, audible: playing, url: 'https://www.youtube.com/watch?v=fixture' }],
@@ -49,6 +64,7 @@ function worker(stored = {}, options = {}) {
           delete chrome.runtime.lastError;
           return Promise.resolve();
         }
+        if (['pause-youtube', 'resume-youtube'].includes(message.type)) targets.push(id);
         let result = message.type === 'state-request' ? { playing, musicPolicyVersion: oldPolicy ? undefined : 1 } : { playing };
         if (message.type === 'pause-youtube') {
           commands.push(message.type);
@@ -86,7 +102,9 @@ function worker(stored = {}, options = {}) {
   vm.runInContext(source, context);
   const run = (code) => vm.runInContext(code, context);
   return {
-    stored, commands, injections, native, run,
+    stored, commands, injections, native, run, targets, windowReads,
+    focus: id => focusChanged.listeners.forEach(listener => listener(id)),
+    close: id => windowRemoved.listeners.forEach(listener => listener(id)),
     failWrite: () => { failWrite = true; },
     message: (enabled, sender = popup) => new Promise(resolve => runtimeMessages.listeners[0]({ type: 'set-voiceink-auto-pause', enabled }, sender, resolve)),
     start: (reason = "voiceink-recording-started") => run("enqueueDictationOp('test-start', () => pauseYouTubeForDictation(" + JSON.stringify(reason) + "))"),
@@ -195,6 +213,79 @@ assert.deepEqual(fastPause.commands, ['pause-youtube']);
 assert.equal(fastPause.injections.length, 0, 'healthy player pauses without reinjection');
 await fastPause.stop();
 console.log('PASS healthy recording pause uses existing listener immediately');
+
+// Hold Chrome's window response indefinitely. A recording with just one possible target must
+// finish in the current event loop without consulting it, including on a cold worker. — GPT-6.3 Astra
+const stalledWindow = () => new Promise(() => {});
+const single = worker({}, { readWindow: stalledWindow });
+const singleStart = single.start();
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(single.targets, [7], 'a slow Chrome window read must not delay the only possible target');
+assert.equal(single.windowReads.length, 0);
+await singleStart;
+await single.stop();
+assert.deepEqual(single.targets, [7, 7]);
+const empty = worker({}, { tabs: [] });
+await empty.start();
+await empty.stop();
+assert.equal(empty.windowReads.length, 0, 'no focus read for empty candidates or empty fallback');
+assert.deepEqual(empty.targets, []);
+console.log('PASS sole video bypasses stalled window lookup, empty fallback does no window work');
+
+const videoTab = (id, windowId) => ({ id, windowId, active: true, audible: true,
+  url: 'https://www.youtube.com/watch?v=fixture' + id });
+const windows = [videoTab(7, 1), videoTab(8, 2)];
+const moving = worker({}, { tabs: windows });
+moving.focus(2);
+moving.focus(-1); // Leaving Chrome for the dictation app preserves Chrome's last focused window.
+await moving.start();
+moving.focus(1);
+await moving.stop();
+assert.deepEqual(moving.targets, [8, 8], 'focus change during recording cannot move resume');
+await moving.start();
+await moving.stop();
+assert.deepEqual(moving.targets, [8, 8, 7, 7]);
+windows[0] = videoTab(9, 1);
+await moving.start();
+await moving.stop();
+assert.deepEqual(moving.targets.slice(-2), [9, 9], 'tab in the remembered window is read fresh');
+assert.equal(moving.windowReads.length, 0);
+moving.close(1);
+await moving.start();
+assert.equal(moving.windowReads.length, 1, 'closing the remembered window invalidates its identity');
+await moving.stop();
+console.log('PASS live focus, app switch, same-window tab replacement, owned resume and removal');
+
+const cold = worker({}, { tabs: windows, readWindow: async () => ({ id: 2 }) });
+await cold.start();
+assert.deepEqual(cold.targets, [8]);
+assert.equal(cold.windowReads.length, 1, 'an ambiguous cold start still resolves focus');
+await cold.stop();
+await cold.start();
+assert.deepEqual(cold.targets, [8, 8, 8]);
+assert.equal(cold.windowReads.length, 1, 'one cold answer lasts until a focus change or closure');
+await cold.stop();
+const changed = worker({}, { tabs: windows, readWindow: async () => {
+  changed.focus(2);
+  return { id: 1 };
+} });
+await changed.start();
+assert.deepEqual(changed.targets, [8], 'new focus event wins over an older read');
+await changed.stop();
+const newPip = worker({}, { tabs: windows, readWindow: async () => {
+  newPip.run("recordTabPlayState(8, true, '', 'https://www.youtube.com/watch?v=pip', true, 'play', Date.now())");
+  return { id: 1 };
+} });
+await newPip.start();
+assert.deepEqual(newPip.targets, [8], 'a PiP report arriving during discovery still wins');
+await newPip.stop();
+const pip = worker({}, { tabs: windows });
+pip.focus(1);
+pip.run("recordTabPlayState(8, true, '', 'https://www.youtube.com/watch?v=pip', true, 'play', Date.now())");
+await pip.start();
+assert.deepEqual(pip.targets, [8]);
+await pip.stop();
+console.log('PASS ambiguous cold start resolves focus, newer focus wins, playing PiP stays first');
 
 const recoveredPause = worker({}, { missingFirstPause: true });
 await new Promise(resolve => setImmediate(resolve));

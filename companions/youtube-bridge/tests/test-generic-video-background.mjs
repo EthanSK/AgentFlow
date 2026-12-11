@@ -118,6 +118,24 @@ assert.deepEqual(directions(youtubeCommands).map(command => command.message.type
 assert.deepEqual(replies(youtubeCommands).map(({ reason }) => reason), ['paused', 'played']);
 console.log('PASS H Chat explicit commands select the YouTube adapter on a YouTube tab');
 
+// Count adapter resolutions in the real recording path, including the policy check. — GPT-6.3 Astra
+const recordingYouTube = setup({}, 'https://www.youtube.com/watch?v=recording');
+await new Promise(resolve => setImmediate(resolve));
+const adapterReads = [];
+recordingYouTube.chrome.tabs.get = async id => {
+  adapterReads.push(id);
+  return { id, url: 'https://www.youtube.com/watch?v=recording' };
+};
+const recordingMessages = [];
+recordingYouTube.chrome.tabs.sendMessage = (id, message, callback) => {
+  recordingMessages.push([id, message.type, adapterReads.length]);
+  callback(message.type === 'state-request' ? { musicPolicyVersion: 1 } : { paused: true });
+};
+await recordingYouTube.run("pauseYouTubeForDictation('voiceink-recording-started')");
+assert.deepEqual(recordingMessages, [[7, 'state-request', 1], [7, 'pause-youtube', 2]]);
+await recordingYouTube.finish();
+console.log('PASS recording reuses the initial adapter for music policy and rechecks before pause');
+
 const recording = setup();
 await recording.start();
 request(recording, 'pause', 1);

@@ -9083,3 +9083,21 @@ toolchain fixtures, packaging fixtures, then the unchanged canonical native gate
 Both the public packager and documented local preflight use it. Keep native-only
 checks useful for a viable local install, but do not call them complete public
 preflight. This test/tooling repair does not change the installed 613 binary.
+
+## 2026-12-11 — Recording pause should wait only for relevant window information
+
+Chrome's last-focused window lookup delayed a recording pause even with one
+eligible player. The Bridge now reads the live tabs, keeps only a worker-local
+Chrome window ID from focus events, and resolves ambiguous cold starts with
+the bounded live lookup. Leaving Chrome retains its last window. Closing that
+window invalidates it. Neither a tab nor playback ownership comes from the
+window hint. Playing PiP, the music exemption, manual takeover and resuming
+only the confirmed target remain independent.
+
+Run tests/test-voiceink-auto-pause.mjs and tests/test-generic-video-background.mjs
+from companions/youtube-bridge, including with TEST_EXTENSION_DIR pointing at
+the assembled extension. The first test stalls the window API without sleeping.
+It checks same-window tab changes and focus movement during discovery. The
+second checks adapter read counts before music discovery and actual pause.
+An extension file update needs a normal reload. Confirm the connected version
+in the Bridge log before attributing live pause timing to it.

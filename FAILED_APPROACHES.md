@@ -3119,3 +3119,10 @@ tests pass. The compiler-mismatch case still rejects before either native action
 Use the shared `preflight-public-release.sh` before publication. A native-only run
 is not complete public qualification unless the packaging fixture has separately
 passed for the same source and that separate boundary is reported explicitly.
+
+## 2026-12-11 — Always waiting for Chrome's window response at recording start
+
+Parallel window and tab requests still wait for the slowest response. The old
+worker failed the sole-video test with a suspended window reply. Do not restore
+that dependency unless window identity can change which player is chosen.
+Explicit media commands still require their own fresh attention evidence.

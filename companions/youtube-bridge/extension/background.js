@@ -570,6 +570,33 @@ const recordTabPlayState = (tabId, playing, title, url, isPiP, reason, contentTi
   persistTabPlayState();
 };
 
+// Keep only the window identity, never a tab, URL or playing flag. Chrome losing focus to the
+// dictation app leaves the last Chrome window unchanged. A new worker starts with no hint.
+// Found by GPT-6.1 Sol. Fixed by GPT-6.3 Astra. — GPT-6.3 Astra
+let lastFocusedRecordingWindowId = null;
+let recordingWindowRevision = 0;
+
+// Only active and audible tabs can trade places when focus changes. Never wait for Chrome's
+// window list to rank a single video. If the worker has no usable focus event, ask Chrome
+// when the answer could affect playback. Found by GPT-6.1 Sol. Fixed by GPT-6.3 Astra. — GPT-6.3 Astra
+const recordingWindowForPause = async (tabs, phase) => {
+  const attention = tabs.filter(tab => tab.active === true || tab.audible === true);
+  if (attention.length < 2 || !attention.some(tab => tab.active === true)) return null;
+  if (attention.some(tab => tab.active && tab.windowId === lastFocusedRecordingWindowId)) {
+    return lastFocusedRecordingWindowId;
+  }
+  const revision = recordingWindowRevision;
+  try {
+    const window = await browserCall(() => chrome.windows.getLastFocused(), phase);
+    if (revision !== recordingWindowRevision) return lastFocusedRecordingWindowId;
+    if (!Number.isInteger(window?.id) || window.id < 0) return null;
+    if (chrome.windows.onFocusChanged) lastFocusedRecordingWindowId = window.id;
+    return window.id;
+  } catch {
+    return lastFocusedRecordingWindowId;
+  }
+};
+
 /**
  * Build the ordered list of candidate tabs to pause for a dictation. `tabPlayState` supplies the
  * media state while a fresh chrome.tabs/windows query supplies user-attention signals. This matters
@@ -585,16 +612,16 @@ const recordTabPlayState = (tabId, playing, title, url, isPiP, reason, contentTi
  * targeting a genuinely-paused PiP tab is a safe reported no-op.
  * @returns {Promise<Array<{ tabId: number, lastPlayedAt: number, lastAccessed: number, url?: string, why: string }>>}
  */
-const orderedDictationCandidates = async (includeViewed = false, { youtubeOnly = false } = {}) => {
+const orderedDictationCandidates = async (includeViewed = false, { youtubeOnly = false, recordingPause = false } = {}) => {
   const now = Date.now();
   let liveTabs = [];
   let lastFocusedWindowId = null;
-  // These independent reads describe the same attention decision. Start both together so
-  // a slow tabs query does not consume the command's freshness budget twice.
-  // Found and fixed by GPT-6.1 Sol.
+  // Explicit controls always need fresh window metadata. Keep those reads parallel.
+  // Recording uses fresh tabs and resolves window priority only if it matters.
+  // Parallel reads found and fixed by GPT-6.1 Sol. Recording delay found by GPT-6.1 Sol, fixed by GPT-6.3 Astra.
   const [tabsResult, windowResult] = await Promise.allSettled([
     browserCall(() => chrome.tabs.query({ url: youtubeOnly ? ['*://*.youtube.com/*'] : youtubeUrlPatterns }), 'candidate-tabs'),
-    browserCall(() => chrome.windows.getLastFocused(), 'candidate-window'),
+    recordingPause ? null : browserCall(() => chrome.windows.getLastFocused(), 'candidate-window'),
   ]);
   if (tabsResult.status === 'fulfilled') {
     liveTabs = tabsResult.value;
@@ -616,6 +643,11 @@ const orderedDictationCandidates = async (includeViewed = false, { youtubeOnly =
       .filter((tab) => typeof tab.id === 'number')
       .map((tab) => [tab.id, tab]),
   );
+  const hasLiveVideoSignal = tab => isYouTubeUrl(tab.url || '') || tab.audible || genericVideoRouter?.aggregate(tab.id);
+  if (recordingPause) {
+    const eligible = liveTabs.filter(tab => tab.audible || (tab.active && (tabPlayState.has(tab.id) || hasLiveVideoSignal(tab))));
+    lastFocusedWindowId = await recordingWindowForPause(eligible, 'candidate-window');
+  }
   const entriesById = new Map(
     [...tabPlayState.entries()].map(([tabId, state]) => [
       tabId,
@@ -628,7 +660,7 @@ const orderedDictationCandidates = async (includeViewed = false, { youtubeOnly =
     if (!entriesById.has(tabId)) {
       // Generic content scripts already report real players. Do not inject every ordinary
       // text page merely because broad host permission makes it a possible video URL.
-      if (!isYouTubeUrl(liveTab.url || '') && !liveTab.audible && !genericVideoRouter?.aggregate(tabId)) continue;
+      if (!hasLiveVideoSignal(liveTab)) continue;
       entriesById.set(tabId, {
         tabId,
         lastPlayedAt: 0,
@@ -1256,7 +1288,7 @@ const connectNativeHost = () => {
     scheduleNativeReconnect();
   });
 
-  clog('background', 'native port CONNECTED (extension-ready)');
+  clog('background', `native port CONNECTED (extension-ready) version=${chrome.runtime.getManifest?.().version ?? 'unknown'}`);
 
   postNativeMessage({
     type: 'extension-ready',
@@ -1837,7 +1869,9 @@ const sendDirectionalWithReinject = async (tabId, type, respectMusicTitle = fals
   if (respectMusicTitle) {
     // Only inspect the selected candidate, never wait for every open tab's startup injection.
     // A new worker cannot ask old page code to apply a policy it does not understand.
-    let policy = await sendDirectionalToTab(tabId, 'state-request');
+    // The YouTube adapter was resolved immediately above. Recheck after any injection and
+    // before the actual pause. Found and fixed by GPT-6.3 Astra.
+    let policy = await sendYouTubeDirectionalToTab(tabId, 'state-request');
     if (policy.response?.musicPolicyVersion !== 1) {
       await injectContentScript(tabId);
       policy = await sendDirectionalToTab(tabId, 'state-request');
@@ -2587,19 +2621,23 @@ const pauseAnyPlayingYouTubeTab = async (alreadyTriedTabIds, respectMusicTitle =
     return null;
   }
 
-  try {
-    const lastFocusedWindow = await browserCall(() => chrome.windows.getLastFocused(), 'fallback-window');
-    if (typeof lastFocusedWindow?.id === 'number') {
-      lastFocusedWindowId = lastFocusedWindow.id;
+  const untried = tabs.filter(tab => typeof tab.id === 'number' && !alreadyTriedTabIds.has(tab.id) &&
+    (isYouTubeUrl(tab.url || '') || tab.audible === true || genericVideoRouter?.aggregate(tab.id)));
+  if (!untried.length) return null;
+  if (respectMusicTitle) {
+    lastFocusedWindowId = await recordingWindowForPause(untried, 'fallback-window');
+  } else {
+    try {
+      const lastFocusedWindow = await browserCall(() => chrome.windows.getLastFocused(), 'fallback-window');
+      if (typeof lastFocusedWindow?.id === 'number') lastFocusedWindowId = lastFocusedWindow.id;
+    } catch {
+      // Active/audible/lastAccessed ordering below still makes the fallback deterministic.
     }
-  } catch {
-    // Active/audible/lastAccessed ordering below still makes the fallback deterministic.
   }
 
   // Bug fix: chrome.tabs.query order is unspecified. The old fallback could therefore pause any
   // playing tab when cached state was missing; rank the same live attention signals as the main path.
-  const candidateIds = tabs
-    .filter(tab => isYouTubeUrl(tab.url || '') || tab.audible === true || genericVideoRouter?.aggregate(tab.id))
+  const candidateIds = untried
     .sort((a, b) => {
       const attentionScore = (tab) =>
         (tab.active === true && tab.windowId === lastFocusedWindowId ? 4 : 0) +
@@ -2607,8 +2645,7 @@ const pauseAnyPlayingYouTubeTab = async (alreadyTriedTabIds, respectMusicTitle =
         (tab.active === true ? 1 : 0);
       return attentionScore(b) - attentionScore(a) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0);
     })
-    .map((tab) => tab.id)
-    .filter((tabId) => typeof tabId === 'number' && !alreadyTriedTabIds.has(tabId));
+    .map((tab) => tab.id);
 
   for (const tabId of candidateIds) {
     // Inject-before-send + retry-once (FIX 4). Ensures a live listener even for tabs open before the
@@ -2655,7 +2692,8 @@ const pauseYouTubeForDictation = async (reason, replyLeaseId = null, emit = post
   await loadAutoPausePreference();
   // Notification speech retains its normal pause. Only fresh recording targets get the music
   // exemption; an existing notification owner must survive the handoff into recording.
-  const respectMusicTitle = reason.startsWith('voiceink-');
+  const recordingPause = reason.startsWith('voiceink-');
+  const respectMusicTitle = recordingPause;
 
   // Self-heal: if we still think a session is active but it started implausibly long ago, the previous
   // recordingStopped was almost certainly dropped — reset before starting fresh so its stale target /
@@ -2720,7 +2758,7 @@ const pauseYouTubeForDictation = async (reason, replyLeaseId = null, emit = post
     return;
   }
 
-  const candidates = await orderedDictationCandidates();
+  const candidates = await orderedDictationCandidates(false, { recordingPause });
   clog(
     'background',
     `pause-for-dictation reason="${reason}" depth=${dictationDepth} hadTarget=${hadTarget ? dictationPausedTabId : 'no'} candidates=[${candidates
@@ -3272,7 +3310,15 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   void chromeTabHistory.replaced(addedTabId, removedTabId);
 });
 
+chrome.windows.onFocusChanged?.addListener(windowId => {
+  if (!Number.isInteger(windowId) || windowId < 0) return;
+  lastFocusedRecordingWindowId = windowId;
+  recordingWindowRevision += 1;
+});
+
 chrome.windows.onRemoved.addListener((windowId) => {
+  if (lastFocusedRecordingWindowId === windowId) lastFocusedRecordingWindowId = null;
+  recordingWindowRevision += 1;
   void chromeTabHistory.windowRemoved(windowId);
 });
 
