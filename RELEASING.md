@@ -28,11 +28,11 @@ admission for Ethan), using the workflow's pinned toolchain/dependencies, final
 committed source and fresh task output:
 
 ```sh
-bash scripts/test-public-release.sh /absolute/task-scratch/preflight.noindex
+bash scripts/preflight-public-release.sh /absolute/task-scratch/preflight.noindex
 ```
 
 Replace the example output path with that worker's actual task-owned scratch path.
-This runs the same complete, discovered unit target and two canonical Xcode actions
+This first runs the packaging/toolchain fixtures, then the same complete, discovered unit target and two canonical Xcode actions
 used by the hosted package; it does not sign, notarize, publish or touch the installed
 app. Retain `qualified-tests.json`, its source/build, named logs and actual exit
 status. Run the applicable portable/generated/package checks from
@@ -42,6 +42,12 @@ The workflow owns the Xcode version/build pin. `verify-release-toolchain.py`
 checks the selected compiler before either local or hosted release tests; an
 unversioned `Xcode.app` path does not establish a match. The current hosted
 image is macOS 26, which provides the same Xcode 26.4.1 / 17E202 as the Mini.
+
+Use the shared preflight entry point above, rather than only its native-test
+subroutine. A new compiler-check dependency was initially absent from the isolated
+packaging fixture; native tests passed, but the package fixture failed before any
+publication. Its copied helper/workflow and mocked version reply now exercise the
+real check, including refusal before either Xcode action for a mismatched compiler.
 
 For a repeated outline timing failure, compare the failed hosted samples with local
 frames before another release attempt. A local green result alone does not explain

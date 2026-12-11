@@ -68,8 +68,7 @@ app="$output/AgentFlow.app"
 if test "$mode" != --sign-prebuilt; then
 mkdir -p "$output"
 mkdir -p "$output/SigningFixtures.noindex"
-TMPDIR="$output/SigningFixtures.noindex" python3 "$root/scripts/test-release-signing.py"
-"$root/scripts/test-public-release.sh" "$output" | tee "$output/test-summary.txt"
+TMPDIR="$output/SigningFixtures.noindex" bash "$root/scripts/preflight-public-release.sh" "$output" | tee "$output/test-summary.txt"
 # Keep the named test logs, then reclaim only this release's generated test host before building
 # a separate universal Release app. The Mini can run out of space when both DerivedData trees coexist.
 test -d "$output/TestDerivedData.noindex"

@@ -2,6 +2,7 @@
 """Package entry point's signing/accounting guards; fake irreversible CLIs. — GPT-6.1 Sol"""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -119,21 +120,34 @@ class SparkleSigningTests(unittest.TestCase):
             repo = base / "repo"
             (repo / "scripts").mkdir(parents=True)
             (repo / "VoiceInk.xcodeproj").mkdir()
-            for name in ("test-public-release.sh", "verify-release-test-results.py"):
+            for name in ("test-public-release.sh", "verify-release-test-results.py", "verify-release-toolchain.py"):
                 shutil.copy2(ROOT / "scripts" / name, repo / "scripts" / name)
+            workflow = Path(".github/workflows/release.yml")
+            (repo / workflow).parent.mkdir(parents=True)
+            shutil.copy2(ROOT / workflow, repo / workflow)
+            pin = (ROOT / workflow).read_text()
+            version = re.search(r"Xcode_([\d.]+)\.app/Contents/Developer", pin).group(1)
+            build = re.search(r"AGENTFLOW_XCODE_BUILD:\s*['\"]?([A-Za-z0-9]+)", pin).group(1)
+            toolchain = f"Xcode {version}\nBuild version {build}\n"
+            if fault == "wrong_toolchain":
+                toolchain = "Xcode 0.0\nBuild version Fixture\n"
             shutil.copy2(ROOT / "VoiceInk.xcodeproj/project.pbxproj",
                          repo / "VoiceInk.xcodeproj/project.pbxproj")
             scheme = Path("VoiceInk.xcodeproj/xcshareddata/xcschemes/VoiceInk.xcscheme")
             (repo / scheme).parent.mkdir(parents=True)
             shutil.copy2(ROOT / scheme, repo / scheme)
             fixture = base / "fixture.json"
-            fixture.write_text(json.dumps({"native": native, "remaining": remaining, "catalog": catalog}))
+            fixture.write_text(json.dumps({"native": native, "remaining": remaining, "catalog": catalog,
+                                           "toolchain": toolchain}))
             fake = repo / "xcodebuild"
             fake.write_text("#!/usr/bin/env python3\n" + textwrap.dedent("""
                 import json,os,sys
                 from pathlib import Path
                 args=sys.argv[1:]
                 data=json.loads(Path(os.environ["FIXTURE_DATA"]).read_text())
+                if args == ["-version"]:
+                    print(data["toolchain"], end="")
+                    sys.exit(0)
                 project=Path(args[args.index("-project")+1])
                 assert project.is_dir() and project.name=="VoiceInk.xcodeproj"
                 if "-enumerate-tests" in args:
@@ -224,6 +238,13 @@ class SparkleSigningTests(unittest.TestCase):
                     self.assertEqual(receipt["selectedTarget"], "VoiceInkTests")
                     self.assertEqual(receipt["namedFunctionsPassed"], 365)
                     self.assertEqual(len(receipt["schemeSiblingCatalogueTests"]), 3)
+
+    def test_mismatched_toolchain_stops_before_either_canonical_action(self):
+        result, calls, receipt = self.release_gate_fixture(fault="wrong_toolchain")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Release requires Xcode", result.stderr)
+        self.assertEqual(calls, [])
+        self.assertIsNone(receipt)
 
     def test_public_checksum_manifest_works_in_another_download_folder(self):
         line = next(line for line in PACKAGE.splitlines()
