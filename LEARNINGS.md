@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-12T19:41:15Z
+**Trigger:** Investigating a long wait after a Gemini Smart preview and an accepted Stop.
+**Symptom:** All chunks sent locally, then the Gemini live session ended without a final. Completed-file recovery began 8.803 seconds after the terminal error.
+**Root cause:** In build 614, GeminiStreamingProvider.receiveLoop exits on error. StreamingTranscriptionService records provider failure while committing but only the committed event wakes waitForFinalCommit. The remaining 10-second timeout runs before the completeness check rejects the result.
+**Fix:** Diagnosis only at the cited revision. Separate idle time after a terminal error from the duration of the recovery request. The exact reason for the live closure was unavailable.
+**Commit:** 9ec132aca93b56e55439066e4e73bfe7b9c7fd30
+**Guard:** Correlate the same file from capture to fallback. Check errors before and after commit separately. A partial preview cannot substitute for an authoritative final, including deliberate Smart deletions.
+---
+
+
+---
 **Date:** 2026-12-10T22:54:42Z
 **Trigger:** Ethan corrected the missing Gemini Transcribe Live1 option and requested preferred models first in both dropdowns.
 **Symptom:** The recorder model menu exposed older general Gemini choices but omitted the newly requested dedicated Transcribe adapter.
