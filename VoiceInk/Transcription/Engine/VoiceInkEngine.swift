@@ -615,6 +615,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
         sessions.last { $0.phase == .transcribing || $0.phase == .delivering }
     }
 
+    var recorderCancelTargetID: UUID? {
+        (activeRecordingSession ?? topInFlightSession)?.id
+    }
+
     /// Identifies only the newest pending result when Primary begins an idle gesture.
     var pendingClipboardOnlySessionID: UUID? {
         guard activeRecordingSession == nil,
@@ -1599,45 +1603,31 @@ class VoiceInkEngine: NSObject, ObservableObject {
             }
             persistRecoveryJournal(for: session, realtimeDraftText: nil)
 
-            // Re-press / cancel / panel-gone guard: if this is no longer the live start, abort.
-            let startTokenIsCurrent = session.startID == startID
-            let sessionStillOwnsMic = self.activeRecordingSession === session
-            let panelIsVisible = self.recorderUIManager?.isRecorderPanelVisible ?? false
-            let shouldReportUnexpectedAbort = RecorderPanelLifecyclePolicy
-                .shouldReportUnexpectedStartupAbort(
-                    startTokenIsCurrent: startTokenIsCurrent,
-                    sessionStillOwnsMic: sessionStillOwnsMic,
-                    panelIsVisible: panelIsVisible,
-                    canceled: session.shouldCancel
-                )
-            guard startTokenIsCurrent,
-                  sessionStillOwnsMic,
-                  panelIsVisible,
-                  !session.shouldCancel else {
+            // A panel going away is not a Stop. Re-present it without
+            // activating the app, only for the owner of this exact start.
+            if RecorderPanelLifecyclePolicy.shouldReportUnexpectedStartupAbort(
+                startTokenIsCurrent: session.startID == startID,
+                sessionStillOwnsMic: self.activeRecordingSession === session,
+                panelIsVisible: self.recorderUIManager?.isRecorderPanelVisible == true,
+                canceled: session.shouldCancel
+            ) {
+                _ = self.recorderUIManager?.restoreRecordingPanel()
+            }
+            // Presentation can synchronously cause other lifecycle work.
+            // A superseded start never closes the shared microphone.
+            guard session.startID == startID, self.activeRecordingSession === session else {
                 activeModeTask.cancel()
-                let shouldKeepRecordingFile = session.shouldCancel
-                if shouldReportUnexpectedAbort {
-                    vippLog.fault("startNewSession: recorder start aborted because its panel disappeared tokenCurrent=\(startTokenIsCurrent, privacy: .public) sessionOwnsMic=\(sessionStillOwnsMic, privacy: .public) panelVisible=\(panelIsVisible, privacy: .public) canceled=\(session.shouldCancel, privacy: .public) sessionID=\(session.id.uuidString, privacy: .public)")
-                } else {
-                    // A rapid stop/cancel can settle while recorder startup is returning.
-                    // That path already owns its teardown and is not a recording failure.
-                    vippLog.info("startNewSession: recorder startup superseded by normal lifecycle tokenCurrent=\(startTokenIsCurrent, privacy: .public) sessionOwnsMic=\(sessionStillOwnsMic, privacy: .public) panelVisible=\(panelIsVisible, privacy: .public) canceled=\(session.shouldCancel, privacy: .public) sessionID=\(session.id.uuidString, privacy: .public)")
+                return
+            }
+            guard !session.shouldCancel, self.recorderUIManager?.isRecorderPanelVisible == true else {
+                activeModeTask.cancel()
+                if !session.shouldCancel {
+                    vippLog.fault("startNewSession: recorder panel recovery failed; retaining captured audio in History")
                 }
-                if session.startID == startID {
-                    await self.recorder.stopRecording()
-                    if !shouldKeepRecordingFile {
-                        self.discardUnusableRecordingAndJournal(for: session)
-                    }
-                    self.removeSession(session)
-                    self.activeRecordingDeliveryBarrier.endCapture(owner: session.id)
-                    self.reportUnresolvedPrimaryAutoSendIfQueueDrained()
-                }
-                if shouldReportUnexpectedAbort {
-                    NotificationManager.shared.showNotification(
-                        title: String(localized: "Recording stopped before startup completed"),
-                        type: .error
-                    )
-                }
+                // No invisible capture. A successful recorder start can already
+                // contain speech. Finalize and retain it as for the explicit X.
+                await self.cancelSession(session)
+                await self.recorderUIManager?.dismissRecorderPanel()
                 return
             }
 
@@ -2583,7 +2573,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
     // Per-card cancel entry point wired to the per-session "X" (engine.cancelSession(id:)).
     func cancelSession(id: UUID) async {
-        guard let session = sessions.first(where: { $0.id == id }) else { return }
+        guard let session = sessions.first(where: { $0.id == id }), !session.shouldCancel else { return }
         await cancelSession(session)
     }
 

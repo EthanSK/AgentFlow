@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import SwiftUI
+import SwiftData
 import os
 import Testing
 import Combine
@@ -12,6 +13,70 @@ import Combine
 /// shared Recorder, and a cooperative quit waits for a start that has no card yet.
 @Suite(.serialized)
 struct RecordingStopSafetyTests {
+    @Test @MainActor func oldCardCancellationNeverTargetsTheLiveRecording() async throws {
+        let schema = Schema([Transcription.self])
+        let container = try ModelContainer(for: schema, configurations:
+            ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let models = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let whisper = WhisperModelManager(modelsDirectory: models)
+        let engine = VoiceInkEngine(modelContext: ModelContext(container), whisperModelManager: whisper,
+            transcriptionModelManager: TranscriptionModelManager(whisperModelManager: whisper,
+                fluidAudioModelManager: FluidAudioModelManager()))
+        for state in [RecordingState.starting, .recording, .paused] {
+            let older = RecordingSession(phase: .transcribing)
+            let live = RecordingSession(phase: .recording)
+            live.liveRecordingState = state
+            let token = live.startID
+            engine.sessions = [older]
+            let target = try #require(engine.recorderCancelTargetID)
+            engine.sessions.append(live)
+            #expect(engine.recorderCancelTargetID == live.id)
+            await engine.cancelSession(id: target)
+            await engine.cancelSession(id: older.id) // delayed second mirror
+            await engine.cancelSession(id: UUID())  // already retired paste
+            #expect(older.shouldCancel)
+            #expect(engine.activeRecordingSession === live)
+            #expect(engine.sessions.count == 1)
+            #expect(live.startID == token && !live.shouldCancel)
+            #expect(live.liveRecordingState == state)
+        }
+        engine.sessions = []
+    }
+
+    @Test func dismissAndCancelUseSeparateRoutesInBothLayoutsAndShortcuts() throws {
+        let stack = try source("VoiceInk/Views/Recorder/RecorderStackView.swift")
+        #expect(stack.contains("onCancelTapped: { onCancelSession(session.id) }"))
+        #expect(stack.contains("onCancelTapped: { onCancelSession(pillSession.id) }"))
+        let ui = try source("VoiceInk/Transcription/Engine/RecorderUIManager.swift")
+        #expect(ui.components(separatedBy: "await self?.cancelRecorderCard(id: id)").count == 3)
+        let dismiss = try #require(ui.range(of: "func handleDismissRecorderPanelNotification()"))
+        let loss = try #require(ui.range(of: "func handleStopRecorderForAudioDeviceLossNotification()"))
+        let body = ui[dismiss.upperBound..<loss.lowerBound]
+        #expect(body.contains("await dismissRecorderPanel()"))
+        #expect(!body.contains("cancelRecording()"))
+        #expect(ui[loss.upperBound...].contains("engine.activeRecordingSession === session"))
+        #expect(ui[loss.upperBound...].contains("session.startID == startID"))
+        let shortcuts = try source("VoiceInk/AppIntents/AppShortcuts.swift")
+        for verb in ["Start", "Stop", "Cancel"] {
+            let phrase = try #require(shortcuts.range(of: "\"" + verb + " "))
+            let intent = try #require(shortcuts[..<phrase.lowerBound].range(of: "intent: ", options: .backwards))
+            #expect(shortcuts[intent.upperBound...].hasPrefix(verb + "AgentFlowRecordingIntent()"))
+        }
+        let intents = try source("VoiceInk/AppIntents/DismissMiniRecorderIntent.swift")
+        let cancel = try #require(intents.range(of: "struct CancelAgentFlowRecordingIntent"))
+        #expect(intents[..<cancel.lowerBound].contains("await recorder.dismissRecorderPanel()"))
+        #expect(!intents[..<cancel.lowerBound].contains("cancelRecording"))
+    }
+
+    @Test func startupPanelRecoveryRequiresOnlyTheUncanceledMicrophoneOwner() {
+        for flags in 0..<16 {
+            let recover = RecorderPanelLifecyclePolicy.shouldReportUnexpectedStartupAbort(
+                startTokenIsCurrent: flags & 1 != 0, sessionStillOwnsMic: flags & 2 != 0,
+                panelIsVisible: flags & 4 != 0, canceled: flags & 8 != 0)
+            #expect(recover == (flags == 3))
+        }
+    }
+
     @Test func recorderQueuesVoiceRestoreBeforeHardwareAndMeasuresTheRealCutoff() throws {
         let recorder = try source("VoiceInk/Recorder.swift")
         let stop = try #require(recorder.range(of: "    func stopRecording(\n"))

@@ -280,7 +280,7 @@ struct RecorderCloseButton: View {
 //     abort, and it's always adjacent to Stop while a recording/transcription is live.
 //
 // WIRING: the tap calls the `action` closure, which the panels route to
-// RecorderUIManager.cancelRecording() → VoiceInkEngine.cancelRecording(). That path:
+// RecorderUIManager.cancelRecorderCard(id:) → VoiceInkEngine.cancelSession(id:). That path:
 //   • stops/poisons any in-flight delivery so it is never pasted while retaining a
 //     completed result or realtime HUD draft in History,
 //   • stops audio capture via recorder.stopRecording(), which is the SAME stop path

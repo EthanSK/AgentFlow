@@ -2420,7 +2420,10 @@ final class RecordingShortcutModeHandler {
             return
         }
 
-        guard activeShortcutCanCancelAccidentalStart else { return }
+        // A different key (including Paste) may reject an unfinished chord.
+        // Once Start has committed, that key cannot dismiss the live recorder.
+        guard activeShortcutCanCancelAccidentalStart,
+              canCurrentShortcutPressCancelAccidentalStart else { return }
 
         reset()
         await cancelRecording()

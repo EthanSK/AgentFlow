@@ -76,9 +76,11 @@ struct PrimaryMousePressCoordinator {
         let context: Context
         let downTime: TimeInterval
         let startedOnDown: Bool
-        let isStartAnchor: Bool
     }
     private var cycles: [PrimaryMouseCommand.Source: Cycle] = [:]
+    // Keep the original Start edge through a fast release. A second down
+    // inside the duplicate window must not become Stop on its later up.
+    private var lastStart: (source: PrimaryMouseCommand.Source, time: TimeInterval)?
     private var lastEventTime: TimeInterval?
     private let startCompanionInterval: TimeInterval
     // A lost release must not turn an arbitrarily old hold into a new action.
@@ -92,6 +94,7 @@ struct PrimaryMousePressCoordinator {
     mutating func reset() {
         cycles.removeAll(keepingCapacity: true)
         lastEventTime = nil
+        lastStart = nil
     }
 
     mutating func receive(
@@ -113,7 +116,10 @@ struct PrimaryMousePressCoordinator {
             // finalize capture, contribute a Primary gesture or touch another
             // physical control's cycle. Mouse wire semantics remain down/up.
             guard command.source == .wand,
-                  cycles.removeValue(forKey: .wand) != nil else { return .ignored }
+                  let canceled = cycles.removeValue(forKey: .wand) else { return .ignored }
+            if lastStart?.source == .wand, lastStart?.time == canceled.downTime {
+                lastStart = nil
+            }
             return .canceled
         case .down:
             guard cycles[command.source] == nil else { return .ignored }
@@ -122,12 +128,11 @@ struct PrimaryMousePressCoordinator {
             // Start's down. Anchor duplicate protection on that accepted down,
             // not their later ups, or the second up would unexpectedly Stop.
             // A coalesced companion never extends the accepted anchor's window.
-            let companion = cycles.values.contains {
-                $0.isStartAnchor && eventTime - $0.downTime < startCompanionInterval
-            }
+            let companion = lastStart.map { eventTime - $0.time < startCompanionInterval } ?? false
+            if starts && !companion { lastStart = (command.source, eventTime) }
             cycles[command.source] = Cycle(
                 context: context, downTime: eventTime,
-                startedOnDown: starts || companion, isStartAnchor: starts && !companion
+                startedOnDown: starts || companion
             )
             if companion { return .coalescedStartDown }
             return starts ? .startOnDown : .armed

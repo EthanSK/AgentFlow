@@ -5922,7 +5922,7 @@ struct VoiceInkTests {
         ))
 
         let abortStart = try #require(engineSource.range(
-            of: "let startTokenIsCurrent = session.startID == startID"
+            of: "if RecorderPanelLifecyclePolicy.shouldReportUnexpectedStartupAbort("
         ))
         let abortEnd = try #require(engineSource.range(
             of: "            session.liveRecordingState = .recording",
@@ -5931,8 +5931,14 @@ struct VoiceInkTests {
         let abortBody = engineSource[
             abortStart.lowerBound..<abortEnd.lowerBound
         ]
-        #expect(abortBody.contains("startNewSession: recorder start aborted"))
-        #expect(abortBody.contains("Recording stopped before startup completed"))
+        let repair = try #require(abortBody.range(of: "self.recorderUIManager?.restoreRecordingPanel()"))
+        let recheck = try #require(abortBody.range(of: "guard session.startID == startID, self.activeRecordingSession === session"))
+        let retain = try #require(abortBody.range(of: "await self.cancelSession(session)"))
+        #expect(repair.lowerBound < recheck.lowerBound && recheck.lowerBound < retain.lowerBound)
+        #expect(abortBody.contains("vippLog.fault"))
+        #expect(!abortBody.contains("discardUnusableRecordingAndJournal"))
+        let manager = try repositorySource("VoiceInk/Transcription/Engine/RecorderUIManager.swift")
+        #expect(manager.contains("Recording stopped before startup completed"))
     }
 
     @Test func openAICompletedResponseSeparatesEmptyTextFromMalformedPayload() throws {

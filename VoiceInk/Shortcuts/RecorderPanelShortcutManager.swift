@@ -91,21 +91,24 @@ final class RecorderPanelShortcutManager: ObservableObject {
         visibleRecorderMonitor.start(
             shortcuts: shortcuts,
             onKeyDown: { [weak self] action, _ in
+                // ShortcutMonitor delivers here on the main queue. Bind Cancel
+                // now, before a deferred callback can see a replacement card.
+                let target = MainActor.assumeIsolated { self?.recorderUIManager.recorderCancelTargetID }
                 Task { @MainActor in
-                    await self?.handleRecorderPanelShortcut(action)
+                    await self?.handleRecorderPanelShortcut(action, target: target)
                 }
             },
             onKeyUp: { _, _ in }
         )
     }
 
-    private func handleRecorderPanelShortcut(_ action: ShortcutAction) async {
+    private func handleRecorderPanelShortcut(_ action: ShortcutAction, target: UUID?) async {
         guard recorderUIManager.isRecorderPanelVisible else { return }
 
         switch action {
         case .cancelRecorder:
-            guard ShortcutStore.shortcut(for: .cancelRecorder) != nil else { return }
-            await recorderUIManager.cancelRecording()
+            guard let target, ShortcutStore.shortcut(for: .cancelRecorder) != nil else { return }
+            await recorderUIManager.cancelRecorderCard(id: target)
         case .recorderPanelMode(let index):
             handleModeSelectionShortcut(index: index)
         default:

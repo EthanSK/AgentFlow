@@ -17,6 +17,31 @@ struct ToggleMiniRecorderIntent: AppIntent {
     }
 }
 
+// Only the explicit Toggle action may invert the current recording state.
+struct StartAgentFlowRecordingIntent: AppIntent {
+    static var title: LocalizedStringResource = "Start Agent Flow Recording"
+    static var openAppWhenRun: Bool = false
+    @Dependency private var recorder: RecorderUIManager
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await recorder.startRecordingFromIntent()
+        return .result()
+    }
+}
+
+struct StopAgentFlowRecordingIntent: AppIntent {
+    static var title: LocalizedStringResource = "Stop Agent Flow Recording"
+    static var openAppWhenRun: Bool = false
+    @Dependency private var recorder: RecorderUIManager
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        recorder.stopRecordingFromIntent()
+        return .result()
+    }
+}
+
 enum IntentError: Error, LocalizedError {
     case appNotAvailable
     case serviceNotAvailable

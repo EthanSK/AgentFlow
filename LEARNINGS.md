@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-12T21:01:41Z
+**Trigger:** A recording could end just after Start or while working with another card.
+**Symptom:** A second down 28 ms after Start arrived after the initiating up. Its up at 133 ms acted as Stop during microphone startup.
+**Root cause:** Start de-duplication depended on a held cycle. It expired at key-up. Separately, the main card X, a shortcut interruption and the Hide intent could reach global cancellation.
+**Fix:** Keep the bounded Start timestamp across release. Bind the X and configured Cancel key to a card, protect accepted starts from typing, and make Hide presentation-only. Re-present a lost startup panel for its owner and use recoverable History if that fails.
+**Commit:** See the build 615 recording protection change.
+**Guard:** Replay down/up/down/up across all three sources and test deliberate presses at the boundary. Exercise an older card retiring over a live session. Host replay establishes consumer behavior only, without identifying physical intent or proving the device.
+---
+
+---
 **Date:** 2026-12-12T19:41:15Z
 **Trigger:** Investigating a long wait after a Gemini Smart preview and an accepted Stop.
 **Symptom:** All chunks sent locally, then the Gemini live session ended without a final. Completed-file recovery began 8.803 seconds after the terminal error.

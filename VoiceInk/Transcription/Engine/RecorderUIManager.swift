@@ -27,6 +27,7 @@ enum RecorderPanelStyle: String, CaseIterable, Identifiable {
 @MainActor
 protocol RecorderPanelPresenting: AnyObject {
     func showTranscriptionRetryPanel()
+    func restoreRecordingPanel() -> Bool
     var isRecorderPanelVisible: Bool { get }
     func flushStartupPresentation(requestID: UUID) async
     func dismissRecorderPanel() async
@@ -325,24 +326,18 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
                             await self?.dismissRecorderPanel()
                         }
                     },
-                    // Exit ("X") button → stop with NO paste, retain original audio
-                    // plus any realtime HUD draft in History, then resume paused media.
-                    // Only History's explicit delete action permanently removes it.
+                    // Only the assistant-only placeholder has no card ID.
+                    // It cannot own a recording that appeared since rendering.
                     onCancelTapped: { [weak self] in
-                        Task { @MainActor in
-                            await self?.cancelRecording()
-                        }
+                        Task { @MainActor in await self?.dismissRecorderPanel() }
                     },
                     onAssistantFollowUp: { [weak engine] text in
                         Task { @MainActor in
                             await engine?.sendAssistantFollowUp(text)
                         }
                     },
-                    // Per-card cancel for a specific background transcribing session.
-                    onCancelSession: { [weak engine] id in
-                        Task { @MainActor in
-                            await engine?.cancelSession(id: id)
-                        }
+                    onCancelSession: { [weak self] id in
+                        Task { @MainActor in await self?.cancelRecorderCard(id: id) }
                     }
                 )
             }
@@ -368,23 +363,18 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
                             await self?.dismissRecorderPanel()
                         }
                     },
-                    // Exit ("X") button → stop with NO paste, save a recoverable local
-                    // draft, then resume paused media. Same path as the notch panel.
+                    // Only the assistant-only placeholder has no card ID.
+                    // It cannot own a recording that appeared since rendering.
                     onCancelTapped: { [weak self] in
-                        Task { @MainActor in
-                            await self?.cancelRecording()
-                        }
+                        Task { @MainActor in await self?.dismissRecorderPanel() }
                     },
                     onAssistantFollowUp: { [weak engine] text in
                         Task { @MainActor in
                             await engine?.sendAssistantFollowUp(text)
                         }
                     },
-                    // Per-card cancel for a specific background transcribing session.
-                    onCancelSession: { [weak engine] id in
-                        Task { @MainActor in
-                            await engine?.cancelSession(id: id)
-                        }
+                    onCancelSession: { [weak self] id in
+                        Task { @MainActor in await self?.cancelRecorderCard(id: id) }
                     }
                 )
             }
@@ -454,9 +444,14 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
         }
         guard reportedRecorderPresentationIssue.shouldReport(.failure) else { return }
         reportedRecorderPresentationIssue = .failure
-        let title = isRecorderPanelVisible
-            ? String(localized: "Recorder controls could not be restored. Agent Flow kept the current recorder state.")
-            : String(localized: "Recorder controls could not be shown. Recording did not start.")
+        let title: String
+        if isRecorderPanelVisible {
+            title = String(localized: "Recorder controls could not be restored. Agent Flow kept the current recorder state.")
+        } else if engine?.activeRecordingSession != nil {
+            title = String(localized: "Recording stopped before startup completed. Check History for the audio.")
+        } else {
+            title = String(localized: "Recorder controls could not be shown. Recording did not start.")
+        }
         NotificationManager.shared.showNotification(
             title: title,
             type: .error,
@@ -768,6 +763,46 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
         return await engine.finishActiveRecordingWithoutAutoSend(modeId: modeId)
     }
 
+    func restoreRecordingPanel() -> Bool {
+        guard showRecorderPanel(reason: "recover live recording") else { return false }
+        isRecorderPanelVisible = true
+        return true
+    }
+
+    var recorderCancelTargetID: UUID? {
+        isRecorderPanelVisible ? engine?.recorderCancelTargetID : nil
+    }
+
+    // The X belongs to the card that was tapped. Never resolve it again
+    // against a newer live recording when the main actor resumes.
+    func cancelRecorderCard(id: UUID) async {
+        await engine?.cancelSession(id: id)
+        await dismissRecorderPanel()
+    }
+
+    // Directional Shortcuts actions must never toggle a different session.
+    func startRecordingFromIntent() async {
+        await resetOnLaunch()
+        guard let engine, engine.newChatRecordingCapture == .idle,
+              let id = engine.reserveRecordingStart(committedVoice: true) else { return }
+        await toggleRecorderPanel(reservedStartRequestID: id)
+    }
+
+    func stopRecordingFromIntent() {
+        guard let engine, case .voice(let id) = engine.newChatRecordingCapture else { return }
+        engine.requestVoiceStop(startID: id, sentAt: Date().timeIntervalSince1970)
+    }
+
+    func cancelRecordingFromIntent() async {
+        guard let engine else { return }
+        if let session = engine.activeRecordingSession {
+            await cancelRecorderCard(id: session.id)
+        } else if let id = engine.primaryMouseCaptureStartID {
+            engine.cancelRecordingStartReservation(id)
+            await dismissRecorderPanel()
+        }
+    }
+
     func dismissRecorderPanel() async {
         guard let engine = engine else { return }
 
@@ -945,23 +980,17 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
     }
 
     @objc public func handleDismissRecorderPanelNotification() {
-        Task {
-            // VIPPDebug: explicit dismiss (Esc / DismissMiniRecorderIntent). This IS the
-            // intended cancel path for an in-flight transcription, so cancelling here is
-            // correct (unlike the re-entrant toggle path, which we now ignore).
-            vippLog.info("handleDismissRecorderPanelNotification: explicit dismiss (state=\(String(describing: self.engine?.recordingState), privacy: .public))")
-            switch engine?.recordingState {
-            case .starting, .recording, .paused, .transcribing, .enhancing:
-                await cancelRecording()
-            case .idle, .busy, nil:
-                await dismissRecorderPanel()
-            }
-        }
+        // Hide is presentation-only, just like a completed paste. The
+        // existing visibility guard protects pending, live and paused work.
+        Task { @MainActor in await dismissRecorderPanel() }
     }
 
     @objc public func handleStopRecorderForAudioDeviceLossNotification() {
+        guard let session = engine?.activeRecordingSession else { return }
+        let startID = session.startID
         Task { @MainActor in
-            guard let engine else { return }
+            guard let engine, engine.activeRecordingSession === session,
+                  session.startID == startID, !session.shouldCancel else { return }
             switch engine.recordingState {
             case .recording, .paused:
                 // Preserve the old device-loss contract: finish the captured audio as
@@ -973,7 +1002,7 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
             case .starting:
                 // No stable capture exists to finalize yet; safely retain/cancel any
                 // partial startup state rather than waiting forever for a vanished mic.
-                await cancelRecording()
+                await cancelRecorderCard(id: session.id)
             case .idle, .transcribing, .enhancing, .busy:
                 vippLog.info("audio device loss: explicit stop ignored because no live capture owns the microphone")
             }

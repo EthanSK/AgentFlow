@@ -160,6 +160,41 @@ struct PrimaryMouseInputTests {
         #expect(presses.receive(command(.down), eventTime: 11, context: .capture(UUID())) == .armed)
     }
 
+    @Test func fastStartReleaseCannotTurnACompanionIntoStop() {
+        // Recorded timings relative to Start. The duplicate comes in after
+        // the first up, and its own up arrives outside the duplicate window.
+        for first in PrimaryMouseCommand.Source.allCases {
+            for second in PrimaryMouseCommand.Source.allCases {
+                var presses = PrimaryMousePressCoordinator()
+                let active = PrimaryMousePressCoordinator.Context.capture(UUID())
+                #expect(presses.receive(command(.down, source: first), eventTime: 0, context: .idle) == .startOnDown)
+                #expect(presses.receive(command(.up, source: first), eventTime: 0.003, context: active) == .consumedStartRelease)
+                #expect(presses.receive(command(.down, source: second), eventTime: 0.028, context: active) == .coalescedStartDown)
+                #expect(presses.receive(command(.up, source: second), eventTime: 0.133, context: active) == .consumedStartRelease)
+                #expect(presses.receive(command(.down, source: second), eventTime: 0.140, context: active) == .armed)
+                #expect(presses.receive(command(.up, source: second), eventTime: 0.180, context: active) == .primaryOnRelease)
+            }
+        }
+    }
+
+    @Test func fastReleaseDoesNotExtendProtectionOrBlockReconnect() {
+        var presses = PrimaryMousePressCoordinator()
+        let active = PrimaryMousePressCoordinator.Context.capture(UUID())
+        #expect(presses.receive(command(.down), eventTime: 0, context: .idle) == .startOnDown)
+        #expect(presses.receive(command(.up), eventTime: 0.004, context: active) == .consumedStartRelease)
+        #expect(presses.receive(command(.down), eventTime: 0.078, context: active) == .coalescedStartDown)
+        #expect(presses.receive(command(.up), eventTime: 0.080, context: active) == .consumedStartRelease)
+        #expect(presses.receive(command(.down), eventTime: 0.090, context: active) == .armed)
+        #expect(presses.receive(command(.up), eventTime: 0.095, context: active) == .primaryOnRelease)
+        #expect(presses.receive(command(.down, source: .wand), eventTime: 1, context: .idle) == .startOnDown)
+        #expect(presses.receive(command(.cancel, source: .wand), eventTime: 1.01, context: active) == .canceled)
+        #expect(presses.receive(command(.down, source: .wand), eventTime: 1.02, context: active) == .armed)
+        presses.reset()
+        #expect(presses.receive(command(.down), eventTime: 2, context: .idle) == .startOnDown)
+        presses.reset()
+        #expect(presses.receive(command(.down), eventTime: 2.01, context: .idle) == .startOnDown)
+    }
+
     @Test func primaryMouseRecordingPausedAndPendingActionsRemainOnRelease() {
         for context in [
             PrimaryMousePressCoordinator.Context.capture(UUID()),
@@ -312,6 +347,24 @@ struct PrimaryMouseInputTests {
         await action.value
         #expect(starts == 0)
         #expect(canceled == 1)
+    }
+
+    @Test func pasteWhilePrimaryIsStillHeldCannotCancelAcceptedRecording() async {
+        for state in [RecordingState.starting, .recording, .paused] {
+            var current = RecordingState.idle
+            var cancels = 0
+            let handler = RecordingShortcutModeHandler(
+                canHandleShortcutAction: { true }, isRecorderVisible: { current != .idle },
+                recordingState: { current }, toggleRecorderPanel: { _, _ in },
+                cancelRecording: { cancels += 1 },
+                startReservedRecording: { _, _ in current = state }
+            )
+            await handler.handleKeyDown(action: .primaryRecording, eventTime: 10, mode: .toggle)
+            #expect(current == state)
+            await handler.handleInterruption(action: .primaryRecording)
+            await handler.handleKeyUp(action: .primaryRecording, eventTime: 10.1, mode: .toggle)
+            #expect(cancels == 0)
+        }
     }
 
     @Test func primaryMouseSharesNarrowDuplicateProtectionWithKeyboardPrimary() async {

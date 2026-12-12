@@ -1,5 +1,9 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-12 — Tie the duplicate Start window to a physical hold
+
+An early up can remove the hold before another down arrives. A release-time duplicate check then accepts the second up if it lands outside the window. On the prior code a 0/3/28/133 ms replay produced an unwanted second activation for all nine source pairs. Keep the initiating down time across up, consume the companion's own up, and never extend the window on repeats. Do not add a minimum recording length or delay an intentional Stop.
+
 ## 2026-12-08 — Infer a History Copy defect from an unready or missed synthetic click
 
 Full local603 gate20261208-212343 failed one collapsed plain-Copy assertion while the original setup subsequently passed the complete14-function window suite alone. The missed original click did not record row or native focus state. Its unrelated previous clipboard is not reproduction input and must never be logged by future failed comparisons. Keep the balanced single down/up and every exact content/independent-control assertion.

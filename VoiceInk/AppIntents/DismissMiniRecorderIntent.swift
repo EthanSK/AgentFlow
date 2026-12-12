@@ -1,18 +1,27 @@
 import AppIntents
-import Foundation
-import AppKit
 
 struct DismissMiniRecorderIntent: AppIntent {
     static var title: LocalizedStringResource = "Dismiss Agent Flow Recorder"
-    static var description = IntentDescription("Dismiss the Agent Flow recorder and cancel any active recording.")
-    
+    static var description = IntentDescription("Hide the recorder when it’s idle.")
     static var openAppWhenRun: Bool = false
-    
+    @Dependency private var recorder: RecorderUIManager
+
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        NotificationCenter.default.post(name: .dismissRecorderPanel, object: nil)
-        
-        let dialog: IntentDialog = "Agent Flow recorder dismissed"
-        return .result(dialog: dialog)
+    func perform() async throws -> some IntentResult {
+        await recorder.dismissRecorderPanel()
+        return .result()
+    }
+}
+
+struct CancelAgentFlowRecordingIntent: AppIntent {
+    static var title: LocalizedStringResource = "Cancel Agent Flow Recording"
+    static var description = IntentDescription("Stop recording without pasting. Keep the audio in History.")
+    static var openAppWhenRun: Bool = false
+    @Dependency private var recorder: RecorderUIManager
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await recorder.cancelRecordingFromIntent()
+        return .result()
     }
 }

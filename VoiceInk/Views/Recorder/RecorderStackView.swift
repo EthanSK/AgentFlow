@@ -301,7 +301,7 @@ struct MiniRecorderStackView: View {
                     engine?.finishFromRecorderButton(session)
                 },
                 onCloseTapped: onCloseTapped,
-                onCancelTapped: onCancelTapped,
+                onCancelTapped: { onCancelSession(session.id) },
                 onAssistantFollowUp: onAssistantFollowUp
             )
         } else {
@@ -431,7 +431,7 @@ struct NotchRecorderStackView: View {
                         engine?.finishFromRecorderButton(pillSession)
                     },
                     onCloseTapped: onCloseTapped,
-                    onCancelTapped: onCancelTapped,
+                    onCancelTapped: { onCancelSession(pillSession.id) },
                     onAssistantFollowUp: onAssistantFollowUp
                 )
             } else if showAssistantOnlyPill {
