@@ -9101,3 +9101,9 @@ It checks same-window tab changes and focus movement during discovery. The
 second checks adapter read counts before music discovery and actual pause.
 An extension file update needs a normal reload. Confirm the connected version
 in the Bridge log before attributing live pause timing to it.
+
+## 2026-12-12 — One voice recording across controls
+
+- Bind Stop to the engine's start ID before presentation, through permission and device startup, and after a card appears. The idle-looking reservation and the materialized starting card are two phases of one capture. Only the accepted voice start is eligible. An undecided pending-result gesture is still distinct.
+- A matching Stop waits for successful audio startup and uses the normal finish exactly once. Keep Escape, keyboard-only input and device loss separate. Refuse older commands on replacement and preserve both the startup identity and the active recording queue.
+- A repeated Start may confirm the same live recording without any new capture. Correlate shortcut receipt, accepted Stop, audio tail and actual audio close separately. Missing physical-event evidence cannot establish a mouse failure. The native fixtures cover both directions, replacement and the recorded control's click area at three scales.

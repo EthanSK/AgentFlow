@@ -544,6 +544,26 @@ UUID statuses remain for sixty seconds, at most 128 entries. Retrying a known UU
 status. Busy requests never replace the active operation. This is same-user local coordination,
 not an authenticated boundary against malicious code running as the user.
 
+**Shared voice controls.** H Chat uses this same request/result pair with a fresh UUID
+string as the object. Use `recordingStatus` with just `version:1`, `action` and `sentAt` for
+a read. For `startRecording` and `stopRecording` also pass the original `expiresAt` in
+Unix seconds, later than `sentAt` and at most five seconds from it. Check the same UUID,
+provider PID, version, action and terminal phase. Status advertises
+`recordingStartOnlyProtocol:1` and `recordingStopProtocol:1`. The corresponding bundle keys
+are `HChatRecordingStartProtocol` and `HChatRecordingStopProtocol`. Only a live provider
+reply establishes availability. `starting` and `recording` describe voice readiness.
+`stopping` means an accepted finish, including the pending microphone handshake or
+configured audio tail. A ready Stop acknowledges the request. It does not prove a paste,
+submission or completed transcription. Never substitute a toggle after a missing reply.
+
+The initiating control does not own the recording. A separate Primary press, either
+recorder's Stop, the menu and Shortcuts can finish a voice start. A deliberate Stop
+during committed startup waits for that same capture. The initial button's own release,
+the pending-result gesture decision and keyboard-only input keep their separate rules.
+Explicit Cancel remains available. Ordinary Stop preserves the selected microphone
+tail, existing transcription queue and Primary delivery. No host-specific target or
+new chat is inferred from the voice command.
+
 The native launcher owns app activation and new-empty-composer verification. `ready` means the
 chosen app and its fresh input really own focus; posting a shortcut alone is insufficient.
 The ten-second Agent Flow deadline, capture changes, lock or sleep cancel pending creation.

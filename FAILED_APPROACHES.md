@@ -3126,3 +3126,11 @@ Parallel window and tab requests still wait for the slowest response. The old
 worker failed the sole-video test with a suspended window reply. Do not restore
 that dependency unless window identity can change which player is chosen.
 Explicit media commands still require their own fresh attention evidence.
+
+## 2026-12-12 — Treating an early voice Stop as cancellation
+
+The idle branch during a committed reservation could ignore a second press, then the
+same press during microphone startup could cancel the session. A blind delayed toggle
+can instead start a replacement after Stop. Use the committed start ID and the audio
+startup completion, keeping deliberate Cancel separate. Reconsider cancellation only for
+an explicitly destructive gesture, never for an ordinary Stop.
