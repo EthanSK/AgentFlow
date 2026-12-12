@@ -109,6 +109,7 @@ struct RecorderRecordButton: View {
     let recordingState: RecordingState
     let action: () -> Void
     var finishRequested = false
+    var canStopDuringStartup = false
 
     private var visualState: VisualState {
         if finishRequested && recordingState.isRecordingOrPaused { return .finishing }
@@ -127,7 +128,9 @@ struct RecorderRecordButton: View {
         switch recordingState {
         case .idle, .recording, .paused:
             return false
-        case .starting, .transcribing, .enhancing, .busy:
+        case .starting:
+            return !canStopDuringStartup
+        case .transcribing, .enhancing, .busy:
             return true
         }
     }
@@ -203,9 +206,9 @@ struct RecorderRecordButton: View {
         switch recordingState {
         case .idle:
             return String(localized: "Start recording")
-        case .starting:
+        case .starting where !canStopDuringStartup:
             return String(localized: "Starting recording")
-        case .recording:
+        case .starting, .recording:
             return String(localized: "Stop recording")
         case .paused:
             return String(localized: "Stop paused recording")

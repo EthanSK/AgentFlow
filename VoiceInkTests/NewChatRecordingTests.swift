@@ -27,6 +27,28 @@ struct NewChatRecordingTests {
         var statuses: [NewChatRecordingStatus] = []
         var completions: [UUID: (Bool) -> Void] = [:]
         var starts = 0
+        var hasCompletedLaunchReset = true
+        var stopControl = RecordingStopControl()
+        var finished = [UUID]()
+        var audioReady = false
+        @discardableResult
+        func reserve() -> UUID {
+            let id = UUID()
+            state = .voice(id)
+            stopControl.begin(id, at: time)
+            return id
+        }
+        func stop(_ id: UUID, at sentAt: TimeInterval) -> Bool {
+            guard state == .voice(id) else { return false }
+            switch stopControl.request(id, sentAt: sentAt, ready: audioReady) {
+            case .refused: return false
+            case .alreadyRequested, .waitForAudio: return true
+            case .finish: finished.append(id); return true
+            }
+        }
+        func command(_ action: NewChatRecordingRequest.Action, sentAt: TimeInterval? = nil) -> NewChatRecordingRequest {
+            .init(id: UUID(), sentAt: sentAt ?? time, action: action, expiresAt: (sentAt ?? time) + 2)
+        }
         var startSucceeds = true
         var startGate: NewChatRecordingTestGate?
         let startEntered = NewChatRecordingTestGate()
@@ -39,16 +61,28 @@ struct NewChatRecordingTests {
                 launched.append((id, target)); completions[id] = completion
             },
             cancelLaunch: { [unowned self] in canceled.append($0) },
-            start: { [unowned self] isCurrent, didReserve in
+            reserveIfReady: { [unowned self] in hasCompletedLaunchReset ? reserve() : nil },
+            start: { [unowned self] reservation, isCurrent, didReserve in
                 starts += 1
-                guard isCurrent(), startSucceeds else { startEntered.open(); return false }
-                let startID = UUID()
-                state = .voice(startID)
-                didReserve(startID)
+                guard isCurrent(), startSucceeds else {
+                    if let reservation, state == .voice(reservation) {
+                        state = .idle
+                        stopControl.end(reservation)
+                    }
+                    startEntered.open()
+                    return false
+                }
+                if reservation == nil { didReserve(reserve()) }
                 startEntered.open()
                 await startGate?.wait()
                 return isCurrent()
             },
+            stop: { [unowned self] id, sentAt in stop(id, at: sentAt) },
+            hasRequestedStop: { [unowned self] in
+                guard case .voice(let id) = state else { return false }
+                return stopControl.isStopping(id)
+            },
+            lastStopAt: { [unowned self] in stopControl.lastStopAt },
             publish: { [unowned self] in statuses.append($0) },
             now: { [unowned self] in time },
             timeoutNanoseconds: timeout
@@ -237,12 +271,12 @@ struct NewChatRecordingTests {
         #expect(AppDelegate.shouldBlockTermination(hasInFlightSessions: false, hasPendingRecordingStart: true))
     }
     @Test func hchatRecordingWireUsesOnlyExplicitDirectionalActions() {
-        for action in [NewChatRecordingRequest.Action.startRecording, .recordingStatus] {
+        for action in [NewChatRecordingRequest.Action.startRecording, .stopRecording, .recordingStatus] {
             let id = UUID()
             var fields: [AnyHashable: Any] = ["version": 1, "action": action.rawValue, "sentAt": 100.0]
-            if action == .startRecording { fields["expiresAt"] = 101.0 }
+            if action != .recordingStatus { fields["expiresAt"] = 101.0 }
             let result = NewChatRecordingRequest.decode(object: id.uuidString, userInfo: fields)
-            #expect(result == .init(id: id, sentAt: 100, action: action, expiresAt: action == .startRecording ? 101 : nil))
+            #expect(result == .init(id: id, sentAt: 100, action: action, expiresAt: action != .recordingStatus ? 101 : nil))
         }
     }
 
@@ -327,4 +361,147 @@ struct NewChatRecordingTests {
         #expect(state["providerPid"] as? Int == 42)
     }
 
+
+    @Test func hchatStopNeedsOriginalDeadlineAndNoToggleOrDestination() {
+        let id = UUID().uuidString
+        var fields: [AnyHashable: Any] = ["version": 1, "action": "stopRecording", "sentAt": 100.0]
+        #expect(NewChatRecordingRequest.decode(object: id, userInfo: fields) == nil)
+        for expiry in [true as Any, 100.0, 105.001, Double.infinity] {
+            fields["expiresAt"] = expiry
+            #expect(NewChatRecordingRequest.decode(object: id, userInfo: fields) == nil)
+        }
+        fields["expiresAt"] = 101.0
+        #expect(NewChatRecordingRequest.decode(object: id, userInfo: fields)?.isFresh(at: 101) == false)
+        fields["target"] = "codex"
+        #expect(NewChatRecordingRequest.decode(object: id, userInfo: fields) == nil)
+    }
+
+    @Test func hchatStartAndPhysicalStopShareReservationBeforeFirstAwait() async throws {
+        let f = Fixture()
+        f.coordinator.receive(f.command(.startRecording))
+        guard case .voice(let id) = f.state else { Issue.record("Start did not reserve synchronously"); return }
+        f.coordinator.receive(f.command(.startRecording))
+        #expect(f.statuses.last?.phase == .ready)
+        #expect(f.stop(id, at: f.time))
+        f.coordinator.receive(f.command(.stopRecording))
+        await f.startEntered.wait()
+        #expect(f.starts == 1 && f.finished.isEmpty)
+        #expect(f.state == .voice(id) && f.stopControl.isStopping(id))
+        #expect(f.stopControl.request(id, sentAt: f.time, ready: true) == .alreadyRequested)
+        #expect(f.launched.isEmpty && f.canceled.isEmpty)
+    }
+
+    @Test func physicalStartAndVoiceStopNeverToggleAndCoalesceDuringTail() {
+        let f = Fixture()
+        let id = f.reserve()
+        f.audioReady = true
+        let stop = f.command(.stopRecording)
+        f.coordinator.receive(stop)
+        f.coordinator.receive(stop)
+        f.coordinator.receive(f.command(.stopRecording))
+        #expect(f.statuses.last?.phase == .ready)
+        f.time += 0.01
+        f.coordinator.receive(f.command(.startRecording))
+        #expect(f.statuses.last?.reason == .busy)
+        #expect(f.finished == [id] && f.starts == 0 && f.launched.isEmpty)
+        let receipt = f.statuses[0].replyFields(providerPID: 42, recording: true, starting: true, stopping: true)
+        #expect(receipt["recordingStopProtocol"] as? Int == 1)
+        #expect(receipt["recordingStartOnlyProtocol"] as? Int == 1)
+        #expect(receipt["action"] as? String == "stopRecording")
+        #expect(receipt["stopping"] as? Bool == true)
+        #expect(receipt["recording"] as? Bool == false && receipt["starting"] as? Bool == false)
+    }
+
+    @Test func repeatedIdleStopAndLateStartCannotCreateVoiceOrChat() {
+        let f = Fixture()
+        f.coordinator.receive(f.command(.stopRecording))
+        f.coordinator.receive(f.command(.stopRecording))
+        #expect(f.statuses.last?.phase == .ready && f.launched.isEmpty)
+        f.coordinator.receive(f.command(.startRecording, sentAt: 99.99))
+        #expect(f.statuses.last?.reason == .stale && f.state == .idle && f.starts == 0)
+    }
+
+    @Test func canceledOrReplacedStartCannotDonateItsEarlyStop() {
+        let f = Fixture()
+        let a = f.reserve()
+        let old = f.command(.stopRecording)
+        f.coordinator.receive(old)
+        #expect(f.stopControl.isStopping(a))
+        f.time += 0.4
+        let b = f.reserve()
+        f.stopControl.end(a)
+        f.audioReady = true
+        f.coordinator.receive(old)
+        f.coordinator.receive(f.command(.stopRecording, sentAt: 100.1))
+        #expect(f.statuses.last?.reason == .captureChanged)
+        #expect(f.finished.isEmpty && !f.stopControl.isStopping(b))
+        f.coordinator.receive(f.command(.stopRecording))
+        #expect(f.finished == [b])
+    }
+
+    @Test func voiceStopDuringLaunchCleanupPreventsLateReservation() async {
+        let f = Fixture()
+        f.hasCompletedLaunchReset = false
+        f.coordinator.receive(f.command(.startRecording))
+        f.coordinator.receive(f.command(.stopRecording))
+        await f.startEntered.wait()
+        #expect(f.state == .idle && f.finished.isEmpty && f.launched.isEmpty)
+        #expect(f.statuses.last?.action == .stopRecording && f.statuses.last?.phase == .ready)
+    }
+
+    @Test func unavailableTypingLockedExpiredStopCannotAct() {
+        let f = Fixture()
+        let id = f.reserve()
+        f.audioReady = true
+        f.allowed = false
+        f.coordinator.receive(f.command(.stopRecording))
+        #expect(f.statuses.last?.reason == .locked)
+        f.allowed = true
+        f.coordinator.receive(f.command(.stopRecording, sentAt: 98))
+        #expect(f.statuses.last?.reason == .stale)
+        f.state = .unavailable
+        f.coordinator.receive(f.command(.stopRecording))
+        #expect(f.statuses.last?.reason == .busy)
+        #expect(!f.stopControl.isStopping(id) && f.finished.isEmpty && f.launched.isEmpty)
+    }
+
+    @Test func mouseAndKeyboardToggleAfterVoiceReservationFinishSameStart() async throws {
+        for fromMouse in [true, false] {
+            let f = Fixture()
+            f.coordinator.receive(f.command(.startRecording))
+            guard case .voice(let id) = f.state else { Issue.record("Missing voice owner"); return }
+            let handler = RecordingShortcutModeHandler(
+                canHandleShortcutAction: { true }, isRecorderVisible: { false },
+                recordingState: { .starting },
+                toggleRecorderPanel: { _, route in
+                    #expect(route == .primaryCurrentInput)
+                    #expect(f.stop(id, at: f.time))
+                },
+                cancelRecording: { Issue.record("Stop canceled speech") },
+                startReservedRecording: { _, _ in Issue.record("Second start") }
+            )
+            if fromMouse {
+                await handler.handlePrimaryMouseActivation(eventTime: 10)
+            } else {
+                await handler.handleKeyDown(action: .primaryRecording, eventTime: 10, mode: .toggle)
+            }
+            await f.startEntered.wait()
+            #expect(f.stopControl.isStopping(id))
+            #expect(f.starts == 1 && f.state == .voice(id))
+            handler.reset()
+        }
+    }
+
+    @Test func physicalStopWhileStartingAcceptsOnlyCommittedOwner() {
+        var control = RecordingStopControl()
+        let id = UUID()
+        #expect(control.request(id, sentAt: 100, ready: false) == .refused)
+        control.begin(id, at: 100)
+        #expect(control.request(id, sentAt: 100, ready: false) == .waitForAudio)
+        control.begin(id, at: 101)
+        #expect(control.isStopping(id))
+        #expect(control.request(id, sentAt: 102, ready: true) == .alreadyRequested)
+        control.end(id)
+        #expect(!control.isStopping(id) && control.lastStopAt == 100)
+    }
 }

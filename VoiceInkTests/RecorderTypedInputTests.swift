@@ -1030,15 +1030,16 @@ struct RecorderTypedInputTests {
         // after the host resizes. No microphone or recorder lifecycle is started.
         // A larger click target must retain the gap and Cancel's own action. — GPT-6.1 Sol
         for scale: CGFloat in [0.5, 0.85, 1] {
-            let cases: [(RecordingState, Bool)] = [
-                (.recording, false), (.paused, false),
-                (.recording, true), (.paused, true), (.starting, false),
-                (.transcribing, false), (.enhancing, false), (.busy, false)
+            let cases: [(RecordingState, Bool, Bool)] = [
+                (.recording, false, false), (.paused, false, false),
+                (.recording, true, false), (.paused, true, false),
+                (.starting, false, false), (.starting, false, true), (.starting, true, true),
+                (.transcribing, false, false), (.enhancing, false, false), (.busy, false, false)
             ]
-            for (state, finishRequested) in cases {
+            for (state, finishRequested, canStopDuringStartup) in cases {
                 var stopped = 0
                 var cancelled = 0
-                let acceptsStop = state.isRecordingOrPaused && !finishRequested
+                let acceptsStop = (state.isRecordingOrPaused || canStopDuringStartup) && !finishRequested
                 let originalKeyWindow = NSApp.keyWindow
                 let panel = MiniRecorderPanel(contentRect: NSRect(x: 100, y: 100,
                     width: 90 * scale, height: 40 * scale))
@@ -1046,7 +1047,7 @@ struct RecorderTypedInputTests {
                 let host = ScaledRecorderHostingView(rootView: AnyView(
                     HStack(spacing: 6) {
                         RecorderRecordButton(recordingState: state, action: { stopped += 1 },
-                            finishRequested: finishRequested)
+                            finishRequested: finishRequested, canStopDuringStartup: canStopDuringStartup)
                             .frame(width: 31, height: 40)
                         RecorderCancelButton(action: { cancelled += 1 })
                     }

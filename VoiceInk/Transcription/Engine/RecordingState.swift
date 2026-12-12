@@ -20,3 +20,40 @@ enum RecordingState: Equatable {
         self == .transcribing || self == .enhancing
     }
 }
+
+/// Ethan's "one shared session" uses the engine's existing Start ID. Only a
+/// committed voice start can accept Stop. A still-undecided double-click or a
+/// typing reservation is not a recording. Keep the first Stop across the audio
+/// handshake and reject late commands for an earlier recording. — Codex
+struct RecordingStopControl {
+    enum Decision: Equatable { case refused, alreadyRequested, waitForAudio, finish }
+
+    private var startID: UUID?
+    private var startedAt: TimeInterval = 0
+    private var hasRequestedStop = false
+    private(set) var lastStopAt: TimeInterval?
+
+    mutating func begin(_ id: UUID, at time: TimeInterval) {
+        guard startID != id else { return }
+        startID = id
+        startedAt = time
+        hasRequestedStop = false
+    }
+
+    func owns(_ id: UUID) -> Bool { startID == id }
+    func isStopping(_ id: UUID) -> Bool { owns(id) && hasRequestedStop }
+
+    mutating func request(_ id: UUID, sentAt: TimeInterval, ready: Bool) -> Decision {
+        guard owns(id), sentAt >= startedAt else { return .refused }
+        guard !hasRequestedStop else { return .alreadyRequested }
+        hasRequestedStop = true
+        lastStopAt = sentAt
+        return ready ? .finish : .waitForAudio
+    }
+
+    mutating func end(_ id: UUID) {
+        guard owns(id) else { return }
+        startID = nil
+        hasRequestedStop = false
+    }
+}

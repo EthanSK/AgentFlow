@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CoreFoundation
+import os
 
 /// App-lifetime IPC glue. Agentic Mouse owns app automation; Agent Flow owns the
 /// selected harness and voice lifecycle. Neither side owns a new paste target.
@@ -16,6 +17,7 @@ final class NewChatRecordingService: ObservableObject {
     private weak var engine: VoiceInkEngine?
     private weak var recorderUI: RecorderUIManager?
     private let center: DistributedNotificationCenter
+    private let vippLog = Logger(subsystem: "com.ethansk.VoiceInkPlusPlus", category: "RecordingControl")
     private var distributedObservers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
     private var subscriptions: Set<AnyCancellable> = []
@@ -29,17 +31,38 @@ final class NewChatRecordingService: ObservableObject {
             self?.requestLaunch(id: id, target: target, completion: completion)
         },
         cancelLaunch: { [weak self] id in self?.cancelLaunch(id: id) },
-        start: { [weak self] isCurrent, didReserve in
+        reserveIfReady: { [weak self] in
+            guard let self, self.recorderUI?.hasCompletedLaunchReset == true,
+                  self.engine?.newChatRecordingCapture == .idle else { return nil }
+            return self.engine?.reserveRecordingStart(committedVoice: true)
+        },
+        start: { [weak self] reservation, isCurrent, didReserve in
             guard let self, let engine = self.engine, let recorderUI = self.recorderUI else { return false }
             await recorderUI.resetOnLaunch()
-            guard !Task.isCancelled, isCurrent(), engine.newChatRecordingCapture == .idle,
-                  let startID = engine.reserveRecordingStart() else { return false }
-            didReserve(startID)
+            guard !Task.isCancelled, isCurrent() else {
+                if let reservation { engine.cancelRecordingStartReservation(reservation) }
+                return false
+            }
+            let startID: UUID
+            if let reservation {
+                guard engine.newChatRecordingCapture == .voice(reservation) else { return false }
+                startID = reservation
+            } else {
+                guard engine.newChatRecordingCapture == .idle,
+                      let id = engine.reserveRecordingStart(committedVoice: true) else { return false }
+                startID = id
+                didReserve(id)
+            }
             // The reserved overload is deliberately start-only. A concurrent
             // ordinary Primary can never turn this delayed request into Stop.
             await recorderUI.toggleRecorderPanel(reservedStartRequestID: startID)
             return engine.newChatRecordingCapture == .voice(startID)
         },
+        stop: { [weak self] id, sentAt in
+            self?.engine?.requestVoiceStop(startID: id, sentAt: sentAt) ?? false
+        },
+        hasRequestedStop: { [weak self] in self?.engine?.hasRequestedRecordingStop == true },
+        lastStopAt: { [weak self] in self?.engine?.lastRecordingStopAt },
         publish: { [weak self] status in self?.publish(status) }
     )
 
@@ -113,9 +136,17 @@ final class NewChatRecordingService: ObservableObject {
         // A rejected concurrent request must not clear the real operation's quit
         // veto. This describes the coordinator, not the last emitted status.
         isCreatingChat = coordinator.isCreatingChat
+        let state = engine?.recordingControlState
+        let stopping = engine?.hasRequestedRecordingStop == true
+        let hasVoice: Bool
+        if case .voice = engine?.newChatRecordingCapture { hasVoice = true } else { hasVoice = false }
         let fields = status.replyFields(providerPID: getpid(),
-            recording: engine?.recordingState == .recording,
-            starting: engine?.recordingState == .starting || engine?.hasPendingRecordingStart == true)
+            recording: hasVoice && state == .recording,
+            starting: hasVoice && state == .starting, stopping: stopping)
+        if status.action != .recordingStatus {
+            // Lifecycle only. Never include prompt, app, clipboard or microphone contents.
+            vippLog.notice("Recording control action=\(status.action.rawValue, privacy: .public) phase=\(status.phase.rawValue, privacy: .public) reason=\(status.reason.rawValue, privacy: .public) stopping=\(stopping, privacy: .public)")
+        }
         center.postNotificationName(Self.resultName, object: status.id.uuidString, userInfo: fields, deliverImmediately: true)
     }
 }

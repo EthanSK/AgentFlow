@@ -195,6 +195,7 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
     }
 
     private var launchResetState: LaunchResetState = .pending
+    var hasCompletedLaunchReset: Bool { launchResetState == .complete }
     private var launchResetWaiters: [CheckedContinuation<Void, Never>] = []
 
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "RecorderUIManager")
@@ -586,6 +587,12 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
         // This confirms handler entry, not microphone closure. — GPT-6.1 Sol
         vippLog.notice("toggleRecorderPanel: enter panelVisible=\(self.isRecorderPanelVisible, privacy: .public) state=\(String(describing: engine.recordingState), privacy: .public) modeId=\(modeId?.uuidString ?? "nil", privacy: .public)")
 
+        if reservedStartRequestID == nil, engine.recordingControlState == .starting,
+           case .voice(let id) = engine.newChatRecordingCapture {
+            engine.requestVoiceStop(startID: id, sentAt: Date().timeIntervalSince1970)
+            return
+        }
+
         if let reservedStartRequestID,
            engine.recordingState != .idle {
             // This token came from an idle-only debounce. A different route won the
@@ -612,8 +619,7 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
                     stopPasteDestination: stopPasteDestination
                 )
             case .starting:
-                // Pre-recording: a re-press here genuinely cancels a not-yet-started
-                // session, so cancelling is correct.
+                // Keyboard-only startup has no voice to preserve.
                 vippLog.info("toggleRecorderPanel: .starting → cancelRecording")
                 await cancelRecording()
             case .transcribing, .enhancing:

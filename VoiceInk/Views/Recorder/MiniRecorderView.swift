@@ -107,7 +107,8 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                         RecorderRecordButton(
                             recordingState: stateProvider.recordingState,
                             action: onRecordButtonTapped,
-                            finishRequested: stateProvider.captureFinishRequested
+                            finishRequested: stateProvider.captureFinishRequested,
+                            canStopDuringStartup: !stateProvider.microphoneOff
                         )
                     }
                 }

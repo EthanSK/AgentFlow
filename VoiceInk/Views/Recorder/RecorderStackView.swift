@@ -296,7 +296,10 @@ struct MiniRecorderStackView: View {
                 recorder: recorder,
                 assistantSession: assistantSession,
                 transcriptionModelManager: engine.transcriptionModelManager,
-                onRecordButtonTapped: onRecordButtonTapped,
+                onRecordButtonTapped: { [weak engine, weak session] in
+                    guard let session else { return }
+                    engine?.finishFromRecorderButton(session)
+                },
                 onCloseTapped: onCloseTapped,
                 onCancelTapped: onCancelTapped,
                 onAssistantFollowUp: onAssistantFollowUp
@@ -423,7 +426,10 @@ struct NotchRecorderStackView: View {
                     liveTranscriptHeight: liveTranscriptHeight,
                     liveTranscriptWidth: liveTranscriptWidth,
                     maximumContextHeight: maximumContextHeight,
-                    onRecordButtonTapped: onRecordButtonTapped,
+                    onRecordButtonTapped: { [weak engine, weak pillSession] in
+                        guard let pillSession else { return }
+                        engine?.finishFromRecorderButton(pillSession)
+                    },
                     onCloseTapped: onCloseTapped,
                     onCancelTapped: onCancelTapped,
                     onAssistantFollowUp: onAssistantFollowUp

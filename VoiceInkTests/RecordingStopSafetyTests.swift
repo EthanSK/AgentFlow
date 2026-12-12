@@ -82,9 +82,10 @@ struct RecordingStopSafetyTests {
         let end = try #require(engine.range(of: "    func recordStartupPlaceholderDraw("))
         let body = engine[commit.upperBound..<end.lowerBound]
         let accept = try #require(body.range(of: "guard canCommitRecordingStartReservation(requestID)"))
-        let pause = try #require(body.range(
-            of: "if typingFocusStartID != requestID { recorder.recordingActivity.beginVideoPause(for: requestID) }"
-        ))
+        let voiceGuard = try #require(body.range(of: "if typingFocusStartID != requestID {"))
+        let pause = try #require(body.range(of: "recorder.recordingActivity.beginVideoPause(for: requestID)"))
+        #expect(voiceGuard.lowerBound < pause.lowerBound)
+        #expect(!body[voiceGuard.upperBound..<pause.lowerBound].contains("}"))
         let render = try #require(body.range(of: "startupPresentation.commit("))
         #expect(accept.lowerBound < pause.lowerBound)
         #expect(pause.lowerBound < render.lowerBound)

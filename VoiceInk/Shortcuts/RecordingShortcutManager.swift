@@ -153,13 +153,13 @@ class RecordingShortcutManager: ObservableObject {
         let shortcutModeHandler = RecordingShortcutModeHandler(
             canHandleShortcutAction: {
                 Self.canHandleShortcutAction(for: engine.recordingState)
-                    && engine.activeRecordingSession?.pendingStopDelay == nil
+                    && !engine.hasRequestedRecordingStop
             },
             isRecorderVisible: {
                 recorderUIManager.isRecorderPanelVisible
             },
             recordingState: {
-                engine.recordingState
+                engine.recordingControlState
             },
             toggleRecorderPanel: { modeId, stopPasteDestination in
                 await recorderUIManager.toggleRecorderPanel(

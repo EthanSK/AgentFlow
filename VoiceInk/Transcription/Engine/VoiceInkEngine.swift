@@ -254,6 +254,61 @@ class VoiceInkEngine: NSObject, ObservableObject {
     @Published private var recordingStartReservation = RecordingStartReservation()
     private var preparedRecordingStart: PreparedRecordingStart?
     private var typingFocusStartID: UUID?
+    private var voiceStop = RecordingStopControl()
+
+    var lastRecordingStopAt: TimeInterval? { voiceStop.lastStopAt }
+    var hasRequestedRecordingStop: Bool {
+        guard let id = primaryMouseCaptureStartID else { return false }
+        return voiceStop.isStopping(id) || activeRecordingSession?.pendingStopDelay != nil
+    }
+
+    // The published state still reflects actual microphone readiness. A button
+    // pressed during the committed reservation must not run the idle-start path.
+    var recordingControlState: RecordingState {
+        if let id = recordingStartReservation.pendingID, voiceStop.owns(id), typingFocusStartID != id {
+            return .starting
+        }
+        return recordingState
+    }
+
+    // Each mirrored HUD control belongs to the recording shown on its card.
+    // An old click after a handoff cannot toggle a new recording or start one.
+    func finishFromRecorderButton(_ session: RecordingSession) {
+        guard activeRecordingSession === session else { return }
+        if session.liveRecordingState == .starting {
+            requestVoiceStop(startID: session.startID, sentAt: Date().timeIntervalSince1970)
+            return
+        }
+        Task { @MainActor [weak self, weak session] in
+            guard let self, let session, self.activeRecordingSession === session,
+                  session.liveRecordingState.isRecordingOrPaused else { return }
+            await self.toggleRecord()
+        }
+    }
+
+    @discardableResult
+    func requestVoiceStop(startID: UUID, sentAt: TimeInterval) -> Bool {
+        guard newChatRecordingCapture == .voice(startID) else { return false }
+        let ready = activeRecordingSession?.liveRecordingState.isRecordingOrPaused == true
+        switch voiceStop.request(startID, sentAt: sentAt, ready: ready) {
+        case .refused: return false
+        case .alreadyRequested: return true
+        case .waitForAudio:
+            activeRecordingSession?.acknowledgeCaptureFinish()
+            vippLog.notice("Shared recording Stop queued for microphone startup")
+        case .finish:
+            Task { @MainActor [weak self] in await self?.finishRequestedVoiceStop(startID) }
+        }
+        return true
+    }
+
+    private func finishRequestedVoiceStop(_ id: UUID) async {
+        guard voiceStop.isStopping(id), let active = activeRecordingSession,
+              active.startID == id, !active.shouldCancel,
+              active.liveRecordingState.isRecordingOrPaused else { return }
+        await toggleRecord(finishingStartID: id)
+    }
+
 
     // HUD acknowledgement is deliberately independent of recordingState and the
     // reservation/barrier. It cannot own audio, a destination, Mode or delivery.
@@ -267,7 +322,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // Ethan wants the video paused on accepted Start, ahead of HUD
             // rendering, Mode selection and opening the microphone. A raw press
             // that can still become a completion gesture owns no browser action.
-            if typingFocusStartID != requestID { recorder.recordingActivity.beginVideoPause(for: requestID) }
+            if typingFocusStartID != requestID {
+                voiceStop.begin(requestID, at: preparedRecordingStart.activationTime.timeIntervalSince1970)
+                recorder.recordingActivity.beginVideoPause(for: requestID)
+            }
             startupPresentation.commit(requestID, activationUptime: preparedRecordingStart.activationUptime)
         }
         return true
@@ -284,6 +342,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// focus a newer session. A late Command in the same chord closes capture
     /// if the immediate Primary start has already passed the hardware boundary.
     func requestTypingFocus(forStart requestID: UUID) {
+        guard !voiceStop.isStopping(requestID) else { return }
         if let session = activeRecordingSession, session.startID == requestID {
             if session.canTypeInHUD {
                 session.typingFocus.requestInitialFocus()
@@ -311,6 +370,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// A microphone button is independent of the Primary multi-click classifier.
     /// Keyboard-only composing still uses normal Primary finish while its mic is off.
     func toggleSessionMicrophone(_ session: RecordingSession) async {
+        guard !voiceStop.isStopping(session.startID) else { return }
         guard activeRecordingSession === session, session.canTypeInHUD,
               session.liveRecordingState.isRecordingOrPaused,
               !session.microphoneTransitionPending, session.pendingStopDelay == nil else { return }
@@ -375,14 +435,14 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// first press. This is passive lifecycle identity, never a saved destination.
     var newChatRecordingCapture: NewChatRecordingCapture {
         if let session = activeRecordingSession {
-            guard !session.microphoneOff,
-                  session.liveRecordingState == .starting || session.liveRecordingState == .recording else {
+            guard !session.microphoneOff, !session.shouldCancel,
+                  session.liveRecordingState == .starting || session.liveRecordingState.isRecordingOrPaused else {
                 return .unavailable
             }
             return .voice(session.startID)
         }
         if let id = recordingStartReservation.pendingID {
-            return typingFocusStartID == id ? .unavailable : .voice(id)
+            return typingFocusStartID == id || !voiceStop.owns(id) ? .unavailable : .voice(id)
         }
         guard !hasActiveCaptureOwner, !assistantSession.isVisible, !isResettingRecordingSession else {
             return .unavailable
@@ -691,6 +751,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         let feedback = sessions.contains(where: { $0.id == session.id })
             ? session.noPasteFeedbackForRetirement() : nil
         startupPresentation.clear(session.startID)
+        voiceStop.end(session.startID)
         session.phase = .done
         session.endLiveSelectionCapture()
         session.clearContext()
@@ -926,7 +987,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// reserve lifecycle ownership without reading or saving the current composer.
     /// A matching second click cancels this token without showing UI, touching audio,
     /// pausing media, or posting the YouTube recording-start notification.
-    func reserveRecordingStart(microphoneOff: Bool = false) -> UUID? {
+    func reserveRecordingStart(microphoneOff: Bool = false, committedVoice: Bool = false) -> UUID? {
         assert(activeRecordingSession == nil, "one-active-recording invariant violated")
         guard !isResettingRecordingSession else {
             vippLog.notice("record start reservation ignored while a full recording reset is draining old jobs")
@@ -944,6 +1005,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         else { CodexSpeechPlaybackReceiver.shared.silenceBeforeRecording() }
         activeRecordingDeliveryBarrier.beginCapture(owner: requestID)
         let activationTime = Date()
+        if committedVoice && !microphoneOff { voiceStop.begin(requestID, at: activationTime.timeIntervalSince1970) }
         clearNoPasteOutlineFeedback(suppressBefore: activationTime)
         let captureStartedAt = ProcessInfo.processInfo.systemUptime
         let focusedInput: FocusLockService.Target?
@@ -976,6 +1038,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         if preparedRecordingStart?.requestID == requestID {
             preparedRecordingStart = nil
         }
+        voiceStop.end(requestID)
         recordingStartReservation.cancel(requestID)
         activeRecordingDeliveryBarrier.endCapture(owner: requestID)
         reportUnresolvedPrimaryAutoSendIfQueueDrained()
@@ -991,8 +1054,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     // The single entry point for the record shortcut / record button. Behaviour:
     //   • A session is actively RECORDING → STOP it (move to .transcribing + enqueue its
     //     pipeline on the serial queue, after any configured recording stop delay).
-    //   • The active session is mid-START handshake (.starting) → cancel that not-yet-
-    //     started session (re-press during the brief start window).
+    //   • Voice is starting → finish once audio is ready. Escape remains explicit cancel.
     //   • Otherwise (idle OR only background transcriptions running) → START a fresh
     //     active session.
     @discardableResult
@@ -1003,8 +1065,16 @@ class VoiceInkEngine: NSObject, ObservableObject {
         completionDisposition: RecordingCompletionDisposition = .normalDelivery,
         autoSendDisposition: RecordingAutoSendDisposition = .configured,
         stopPlaybackDisposition: RecordingStopPlaybackDisposition = .restoreOwnedPlayback,
-        reservedStartRequestID: UUID? = nil
+        reservedStartRequestID: UUID? = nil,
+        finishingStartID: UUID? = nil
     ) async -> Bool {
+        if let finishingStartID {
+            // A delayed Stop must never fall through to Start or a replacement owner.
+            guard activeRecordingSession?.startID == finishingStartID,
+                  voiceStop.isStopping(finishingStartID) else { return false }
+        } else if reservedStartRequestID == nil, hasRequestedRecordingStop {
+            return false
+        }
         if let reservedStartRequestID,
            activeRecordingSession != nil {
             // A delayed idle start may only create a new capture. If another route
@@ -1015,7 +1085,11 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return false
         }
 
-        // Mid-start re-press: the active session is still starting → cancel it.
+        if reservedStartRequestID == nil, recordingControlState == .starting,
+           case .voice(let id) = newChatRecordingCapture {
+            return requestVoiceStop(startID: id, sentAt: Date().timeIntervalSince1970)
+        }
+        // Preserve the separate keyboard-only startup cancellation contract.
         if let active = activeRecordingSession, active.liveRecordingState == .starting {
             await cancelSession(active)
             return true
@@ -1023,6 +1097,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         if let active = activeRecordingSession {
             guard !active.shouldCancel, active.pendingStopDelay == nil else { return false }
+            _ = voiceStop.request(active.startID, sentAt: Date().timeIntervalSince1970, ready: true)
             recorder.requestVoiceRestoration()
             // Release the exact browser video at the accepted Stop. AUHAL and
             // realtime still capture the full configured tail independently.
@@ -1411,6 +1486,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         }
         // Born .recording but we drive it through .starting → .recording during the handshake.
         session.liveRecordingState = .starting
+        if voiceStop.isStopping(startID) { session.acknowledgeCaptureFinish() }
         session.microphoneOff = typingFocusStartID == startID
         session.beganMicrophoneOff = session.microphoneOff
         session.hasCapturedAudio = !session.microphoneOff
@@ -1568,6 +1644,12 @@ class VoiceInkEngine: NSObject, ObservableObject {
             session.liveRecordingState = .recording
             session.phase = .recording
             recomputeDerivedState()
+            if voiceStop.isStopping(startID), !session.microphoneOff {
+                // Only after successful audio startup. Keep the real tail, normal
+                // queue, delivery policy and exactly one owned Voice restoration.
+                await finishRequestedVoiceStop(startID)
+                return
+            }
             session.dispatchPendingTypingSubmit()
             if typingFocusStartID == startID {
                 typingFocusStartID = nil
@@ -2600,6 +2682,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         if let activeRecordingSession {
             recorder.recordingActivity.finishVideoPause(for: activeRecordingSession.startID)
         }
+        voiceStop = RecordingStopControl()
         recordingStartReservation.invalidate()
         activeRecordingDeliveryBarrier.reset()
         primaryQueuedAutoSendTracker.reset()

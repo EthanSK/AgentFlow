@@ -26,7 +26,16 @@ struct NewChatRecordingRequest: Equatable {
     let sentAt: TimeInterval
     // H Chat's recording command reuses this start reservation without creating a chat or
     // changing the selected harness. Status is read-only; neither form is a toggle. — Codex
-    enum Action: String { case start, startRecording, recordingStatus }
+    enum Action: String {
+        case start, startRecording, stopRecording, recordingStatus
+
+        var requiresDeadline: Bool {
+            switch self {
+            case .startRecording, .stopRecording: true
+            case .start, .recordingStatus: false
+            }
+        }
+    }
     var action: Action = .start
     var expiresAt: TimeInterval? = nil
 
@@ -41,10 +50,10 @@ struct NewChatRecordingRequest: Equatable {
               let timestamp = fields["sentAt"] as? NSNumber,
               CFGetTypeID(timestamp) != CFBooleanGetTypeID(),
               timestamp.doubleValue.isFinite else { return nil }
-        let keys = action == .startRecording ? ["version", "action", "sentAt", "expiresAt"] : ["version", "action", "sentAt"]
+        let keys = action.requiresDeadline ? ["version", "action", "sentAt", "expiresAt"] : ["version", "action", "sentAt"]
         guard Set(fields.keys) == Set(keys.map(AnyHashable.init)) else { return nil }
         var expiresAt: TimeInterval?
-        if action == .startRecording {
+        if action.requiresDeadline {
             guard let n = fields["expiresAt"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
                   n.doubleValue.isFinite, n.doubleValue > timestamp.doubleValue,
                   n.doubleValue - timestamp.doubleValue <= Self.maximumAge else { return nil }
@@ -55,7 +64,7 @@ struct NewChatRecordingRequest: Equatable {
 
     func isFresh(at now: TimeInterval) -> Bool {
         guard now.isFinite, sentAt.isFinite, now - sentAt >= -1, now - sentAt <= Self.maximumAge else { return false }
-        if action == .startRecording {
+        if action.requiresDeadline {
             guard let expiresAt, expiresAt.isFinite, expiresAt > sentAt,
                   expiresAt - sentAt <= Self.maximumAge, now < expiresAt else { return false }
         }
@@ -77,15 +86,17 @@ struct NewChatRecordingStatus: Equatable {
 
     // Preserve the old Double Top response exactly. Only the explicitly typed recording-only
     // wire advertises state/capability fields; an orchestration receipt isn't audio proof. — Codex
-    func replyFields(providerPID: Int32, recording: Bool, starting: Bool) -> [String: Any] {
+    func replyFields(providerPID: Int32, recording: Bool, starting: Bool, stopping: Bool = false) -> [String: Any] {
         var fields: [String: Any] = ["version": 1, "phase": phase.rawValue, "reason": reason.rawValue]
         if let target { fields["target"] = target.rawValue }
         if action != .start {
             fields["action"] = action.rawValue
             fields["recordingStartOnlyProtocol"] = 1
             fields["providerPid"] = Int(providerPID)
-            fields["recording"] = recording
-            fields["starting"] = !recording && starting
+            fields["recordingStopProtocol"] = 1
+            fields["recording"] = !stopping && recording
+            fields["starting"] = !stopping && !recording && starting
+            fields["stopping"] = stopping
         }
         return fields
     }
@@ -99,6 +110,7 @@ struct NewChatRecordingStatus: Equatable {
 final class NewChatRecordingCoordinator {
     typealias Launch = (UUID, NewChatRecordingHarness, @escaping (Bool) -> Void) -> Void
     typealias Start = (
+        _ reservation: UUID?,
         _ isCurrent: @escaping @MainActor () -> Bool,
         _ didReserve: @escaping @MainActor (UUID) -> Void
     ) async -> Bool
@@ -111,6 +123,7 @@ final class NewChatRecordingCoordinator {
         let id: UUID
         let target: NewChatRecordingHarness?
         let expiresAt: TimeInterval?
+        let sentAt: TimeInterval
         var capture: NewChatRecordingCapture
         var startingCapture = false
     }
@@ -120,7 +133,12 @@ final class NewChatRecordingCoordinator {
     private let inputAllowed: () -> Bool
     private let launch: Launch
     private let cancelLaunch: (UUID) -> Void
+    private let reserveIfReady: () -> UUID?
     private let start: Start
+    private let stop: (UUID, TimeInterval) -> Bool
+    private let hasRequestedStop: () -> Bool
+    private let lastStopAt: () -> TimeInterval?
+    private var latestStopCommand: TimeInterval?
     private let publish: (NewChatRecordingStatus) -> Void
     private let now: () -> TimeInterval
     private let timeoutNanoseconds: UInt64
@@ -138,7 +156,11 @@ final class NewChatRecordingCoordinator {
         inputAllowed: @escaping () -> Bool,
         launch: @escaping Launch,
         cancelLaunch: @escaping (UUID) -> Void,
+        reserveIfReady: @escaping () -> UUID?,
         start: @escaping Start,
+        stop: @escaping (UUID, TimeInterval) -> Bool,
+        hasRequestedStop: @escaping () -> Bool,
+        lastStopAt: @escaping () -> TimeInterval?,
         publish: @escaping (NewChatRecordingStatus) -> Void,
         now: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 },
         timeoutNanoseconds: UInt64 = 10_000_000_000
@@ -148,7 +170,11 @@ final class NewChatRecordingCoordinator {
         self.inputAllowed = inputAllowed
         self.launch = launch
         self.cancelLaunch = cancelLaunch
+        self.reserveIfReady = reserveIfReady
         self.start = start
+        self.stop = stop
+        self.hasRequestedStop = hasRequestedStop
+        self.lastStopAt = lastStopAt
         self.publish = publish
         self.now = now
         self.timeoutNanoseconds = timeoutNanoseconds
@@ -167,6 +193,25 @@ final class NewChatRecordingCoordinator {
         }
         guard entries.count < Self.maximumEntries else { reject(request.id, .overloaded, action: request.action); return }
         guard inputAllowed() else { rememberFailure(request.id, .locked, at: time, action: request.action); return }
+        if request.action == .stopRecording {
+            receiveStop(request, at: time)
+            return
+        }
+        if request.action == .startRecording {
+            // A delayed Start from the preceding capture must not reopen the mic after Stop.
+            if request.sentAt <= max(latestStopCommand ?? -.infinity, lastStopAt() ?? -.infinity) {
+                rememberFailure(request.id, .stale, at: time, action: request.action)
+                return
+            }
+            guard !hasRequestedStop() else {
+                rememberFailure(request.id, .busy, at: time, action: request.action)
+                return
+            }
+            if case .voice = capture() {
+                acknowledge(request, at: time) // Adopt even while the first Start is presenting.
+                return
+            }
+        }
         guard operation == nil else { rememberFailure(request.id, .busy, at: time, action: request.action); return }
         let target = request.action == .startRecording ? nil : selectedHarness()
         guard request.action == .startRecording || target != nil else {
@@ -177,7 +222,7 @@ final class NewChatRecordingCoordinator {
 
         let status = NewChatRecordingStatus(id: request.id, target: target, phase: .creating, reason: .none, action: request.action)
         entries[request.id] = Entry(status: status, acceptedAt: time)
-        operation = Operation(id: request.id, target: target, expiresAt: request.expiresAt, capture: state)
+        operation = Operation(id: request.id, target: target, expiresAt: request.expiresAt, sentAt: request.sentAt, capture: state)
         // Record ownership before either callback: injectable/native launchers may
         // complete synchronously. A second request cannot create a second chat.
         publish(status)
@@ -193,6 +238,40 @@ final class NewChatRecordingCoordinator {
         } else {
             launcherCompleted(request.id, success: true) // Recording only: no chat/focus action.
         }
+    }
+
+    private func acknowledge(_ request: NewChatRecordingRequest, at time: TimeInterval) {
+        let status = NewChatRecordingStatus(id: request.id, target: nil, phase: .ready,
+                                            reason: .none, action: request.action)
+        entries[request.id] = Entry(status: status, acceptedAt: time)
+        publish(status)
+    }
+
+    // Ethan's explicit Stop always finishes the current voice owner, including a
+    // mouse/keyboard Start. Never synthesize a toggle or create a chat on idle.
+    private func receiveStop(_ request: NewChatRecordingRequest, at time: TimeInterval) {
+        switch capture() {
+        case .unavailable:
+            rememberFailure(request.id, .busy, at: time, action: request.action)
+            return
+        case .idle:
+            if let pending = operation, pending.capture == .idle {
+                // Only launch cleanup / a chat ACK can still precede reservation.
+                // There is no audio to finish until an owner exists.
+                guard request.sentAt >= pending.sentAt else {
+                    rememberFailure(request.id, .stale, at: time, action: request.action)
+                    return
+                }
+                fail(pending.id, reason: .canceled)
+            }
+        case .voice(let id):
+            guard stop(id, request.sentAt) else {
+                rememberFailure(request.id, .captureChanged, at: time, action: request.action)
+                return
+            }
+        }
+        latestStopCommand = max(latestStopCommand ?? -.infinity, request.sentAt)
+        acknowledge(request, at: time)
     }
 
     /// Called after actual capture/session changes and lock/sleep notifications.
@@ -211,7 +290,7 @@ final class NewChatRecordingCoordinator {
         guard let current = operation, current.id == id else { return }
         guard !current.startingCapture else { return }
         guard success else { fail(id, reason: .launcherFailed); return }
-        guard current.expiresAt.map({ now() <= $0 }) ?? true else { fail(id, reason: .stale); return }
+        guard current.expiresAt.map({ now() < $0 }) ?? true else { fail(id, reason: .stale); return }
         guard inputAllowed(), capture() == current.capture else {
             fail(id, reason: .captureChanged); return
         }
@@ -221,12 +300,16 @@ final class NewChatRecordingCoordinator {
         case .idle:
             // A duplicate native ACK must not start two asynchronous reservations.
             operation?.startingCapture = true
+            // Make the same owner visible synchronously to the next physical
+            // button, menu or voice command before yielding for presentation.
+            let reservation = reserveIfReady()
+            if let reservation { operation?.capture = .voice(reservation) }
             startTask = Task { [weak self] in
                 guard let self else { return }
-                let started = await self.start({ [weak self] in
+                let started = await self.start(reservation, { [weak self] in
                     guard let self, let current = self.operation else { return false }
                     return current.id == id && self.inputAllowed() && self.capture() == current.capture
-                        && (current.expiresAt.map { self.now() <= $0 } ?? true)
+                        && (current.expiresAt.map { self.now() < $0 } ?? true)
                 }, { [weak self] startID in
                     guard self?.operation?.id == id else { return }
                     self?.operation?.capture = .voice(startID)
