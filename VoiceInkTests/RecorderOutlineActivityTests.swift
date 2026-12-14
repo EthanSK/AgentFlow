@@ -21,6 +21,11 @@ struct RecorderOutlineActivityTests {
             #expect(abs(phaseBefore - activity.phase(at: date, crazyModeEnabled: false)) < 1e-12)
         }
         let last = start.addingTimeInterval(60)
+        // At the new ceiling the rainbow covers a quarter lap in 125 ms.
+        let quarterLap = RecorderCaptureOutlineTrace.wrapped(
+            activity.phase(at: last.addingTimeInterval(0.125), crazyModeEnabled: false)
+                - activity.phase(at: last, crazyModeEnabled: false))
+        #expect(abs(quarterLap - 0.25) < 1e-8)
         let interval = 0.001
         for offset in stride(from: 0.0, through: 15, by: 0.01) {
             let date = last.addingTimeInterval(offset)

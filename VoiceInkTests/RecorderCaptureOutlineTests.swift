@@ -468,7 +468,14 @@ struct RecorderCaptureOutlineTests {
                     : style.maximumCappedSpeed
                 #expect(abs(speed - expected) < 0.005)
             }
-            #expect(phase(2, crazyModeEnabled: false) != phase(2, crazyModeEnabled: true))
+            // From rest the original curve still fits below the cap at two seconds.
+            if activity == nil {
+                #expect(abs(phase(2, crazyModeEnabled: false) - phase(2, crazyModeEnabled: true)) < 1e-8)
+            }
+            let quarterLap = RecorderCaptureOutlineTrace.wrapped(
+                phase(3.125, crazyModeEnabled: false) - phase(3, crazyModeEnabled: false))
+            #expect(abs(quarterLap + 0.25) < 1e-8)
+            #expect(phase(3, crazyModeEnabled: false) != phase(3, crazyModeEnabled: true))
         }
     }
 

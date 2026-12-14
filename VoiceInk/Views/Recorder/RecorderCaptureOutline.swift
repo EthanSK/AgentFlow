@@ -319,7 +319,9 @@ enum RecorderCaptureOutlineStyle {
     /// on the outline's existing 30 Hz clock. — GPT-6.2 Sol
     static let initialProcessingSpeed = 2.0
     static let processingAccelerationGain = 1.5
-    static let maximumCappedSpeed = 6.0
+    // Ethan wanted a faster rainbow with Crazy Mode off. Two laps per second
+    // still give each lap 15 frames on the existing clock. — GPT-6.3 Astra
+    static let maximumCappedSpeed = 2.0 * lapDuration
 
     static func processingSpeed(elapsed: TimeInterval) -> Double {
         let seconds = max(0, elapsed)

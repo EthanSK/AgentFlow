@@ -439,6 +439,14 @@ shortcut dispatch and control readback. A posted key is not native audio
 confirmation. The final hardware timestamp and the Voice result can arrive
 in either order and still produce exactly one stopped record.
 
+## 2026-12-14 — Faster rainbow with Crazy Mode off
+
+The capped recorder outline now travels at most two laps per second in either
+direction. At the five-second baseline that is 10×. Loading from rest reaches
+that limit after about 2.31 seconds, so two seconds still falls on the original
+curve. Test the visible distance over 125 ms during sustained input and after
+reversing into transcription. Crazy Mode on still uses the original motion.
+
 ## 2026-12-06 — Crazy Mode preserves the original motion, with a separate speed limit
 
 Ethan named the uncapped recorder-outline animation Crazy Mode and asked to turn
