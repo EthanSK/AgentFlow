@@ -21,6 +21,10 @@ enum NewChatRecordingCapture: Equatable {
     case unavailable
 }
 
+/// “Send Agent Flow [new chat]” chooses a destination for one fresh recording.
+/// H Chat never supplies a thread ID, prompt, app path or focus instruction.
+enum CodexSendIntent: Sendable { case current, newChat }
+
 struct NewChatRecordingRequest: Equatable {
     let id: UUID
     let sentAt: TimeInterval
@@ -28,10 +32,19 @@ struct NewChatRecordingRequest: Equatable {
     // changing the selected harness. Status is read-only; neither form is a toggle. — Codex
     enum Action: String {
         case start, startRecording, stopRecording, recordingStatus
+        case sendToCurrentCodexChat, sendToNewCodexChat
+
+        var codexSend: CodexSendIntent? {
+            switch self {
+            case .sendToCurrentCodexChat: .current
+            case .sendToNewCodexChat: .newChat
+            default: nil
+            }
+        }
 
         var requiresDeadline: Bool {
             switch self {
-            case .startRecording, .stopRecording: true
+            case .startRecording, .stopRecording, .sendToCurrentCodexChat, .sendToNewCodexChat: true
             case .start, .recordingStatus: false
             }
         }
@@ -91,6 +104,9 @@ struct NewChatRecordingStatus: Equatable {
         if let target { fields["target"] = target.rawValue }
         if action != .start {
             fields["action"] = action.rawValue
+            if action == .recordingStatus || action.codexSend != nil {
+                fields["recordingCodexSendProtocol"] = 1
+            }
             fields["recordingStartOnlyProtocol"] = 1
             fields["providerPid"] = Int(providerPID)
             fields["recordingStopProtocol"] = 1
@@ -133,6 +149,8 @@ final class NewChatRecordingCoordinator {
     private let inputAllowed: () -> Bool
     private let launch: Launch
     private let cancelLaunch: (UUID) -> Void
+    private let reserveCodexSend: (CodexSendIntent, TimeInterval) -> UUID?
+    private let ownsCodexSend: () -> Bool
     private let reserveIfReady: () -> UUID?
     private let start: Start
     private let stop: (UUID, TimeInterval) -> Bool
@@ -157,6 +175,8 @@ final class NewChatRecordingCoordinator {
         launch: @escaping Launch,
         cancelLaunch: @escaping (UUID) -> Void,
         reserveIfReady: @escaping () -> UUID?,
+        reserveCodexSend: @escaping (CodexSendIntent, TimeInterval) -> UUID? = { _, _ in nil },
+        ownsCodexSend: @escaping () -> Bool = { false },
         start: @escaping Start,
         stop: @escaping (UUID, TimeInterval) -> Bool,
         hasRequestedStop: @escaping () -> Bool,
@@ -171,6 +191,8 @@ final class NewChatRecordingCoordinator {
         self.launch = launch
         self.cancelLaunch = cancelLaunch
         self.reserveIfReady = reserveIfReady
+        self.reserveCodexSend = reserveCodexSend
+        self.ownsCodexSend = ownsCodexSend
         self.start = start
         self.stop = stop
         self.hasRequestedStop = hasRequestedStop
@@ -197,7 +219,12 @@ final class NewChatRecordingCoordinator {
             receiveStop(request, at: time)
             return
         }
-        if request.action == .startRecording {
+        let boundSend = request.action.codexSend != nil
+        if request.action == .start && ownsCodexSend() {
+            rememberFailure(request.id, .busy, at: time, action: request.action)
+            return
+        }
+        if request.action == .startRecording || boundSend {
             // A delayed Start from the preceding capture must not reopen the mic after Stop.
             if request.sentAt <= max(latestStopCommand ?? -.infinity, lastStopAt() ?? -.infinity) {
                 rememberFailure(request.id, .stale, at: time, action: request.action)
@@ -207,14 +234,18 @@ final class NewChatRecordingCoordinator {
                 rememberFailure(request.id, .busy, at: time, action: request.action)
                 return
             }
-            if case .voice = capture() {
+            if boundSend && (capture() != .idle || ownsCodexSend()) {
+                rememberFailure(request.id, .busy, at: time, action: request.action)
+                return
+            }
+            if !boundSend, case .voice = capture() {
                 acknowledge(request, at: time) // Adopt even while the first Start is presenting.
                 return
             }
         }
         guard operation == nil else { rememberFailure(request.id, .busy, at: time, action: request.action); return }
-        let target = request.action == .startRecording ? nil : selectedHarness()
-        guard request.action == .startRecording || target != nil else {
+        let target = request.action == .start ? selectedHarness() : nil
+        guard request.action != .start || target != nil else {
             rememberFailure(request.id, .invalidHarness, at: time, action: request.action); return
         }
         let state = capture()
@@ -302,7 +333,18 @@ final class NewChatRecordingCoordinator {
             operation?.startingCapture = true
             // Make the same owner visible synchronously to the next physical
             // button, menu or voice command before yielding for presentation.
-            let reservation = reserveIfReady()
+            let reservation: UUID?
+            if let intent = entries[id]?.status.action.codexSend {
+                // A nil reservation normally defers an ordinary Start until launch reset.
+                // Never let an unresolved destination fall through to that path.
+                guard let expiry = current.expiresAt, let owner = reserveCodexSend(intent, expiry) else {
+                    fail(id, reason: .captureFailed)
+                    return
+                }
+                reservation = owner
+            } else {
+                reservation = reserveIfReady()
+            }
             if let reservation { operation?.capture = .voice(reservation) }
             startTask = Task { [weak self] in
                 guard let self else { return }

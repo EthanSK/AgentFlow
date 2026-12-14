@@ -4,6 +4,72 @@ import SQLite3
 @testable import VoiceInkPlusPlus
 
 struct CodexConversationContextTests {
+    @Test @MainActor func sendAgentFlowFreezesOnlyProvenPaneAndOneDestination() async {
+        let first = UUID(), second = UUID()
+        #expect(CodexRecordingCapture.pinnedID(.unknown, mainCandidates: [first]) == nil)
+        #expect(CodexRecordingCapture.pinnedID(.main, mainCandidates: [first, second]) == nil)
+        #expect(CodexRecordingCapture.pinnedID(.side(second), mainCandidates: [first]) == second)
+        #expect(CodexRecordingCapture.pinnedID(.main, mainCandidates: [first]) == first)
+        let target = CodexRecordingTarget(id: first, name: "A", executable: URL(fileURLWithPath: "/unused"))
+        let wrong = CodexRecordingTarget(id: second, name: "B", executable: target.executable)
+        let mode = ModeConfig(name: "Codex", isAIEnhancementEnabled: false, autoSendKey: .none)
+        let send = RecordingCodexSend(currentID: first)
+        let session = RecordingSession(phase: .recording)
+        session.bindCodexCapture(.init(mode: mode, lookup: Task { target }, send: send))
+        session.bindCodexCapture(.init(mode: mode, lookup: Task { wrong }))
+        session.phase = .transcribing
+        #expect(!session.retargetPaste(to: .init(destination: .focusedDuringTranscription, focusedInput: nil)))
+        #expect(await session.resolvedCodexRoute() == .chat(target))
+        #expect(send.destination(.chat(wrong)) == .unavailable)
+        #expect(send.destination(nil) == .unavailable)
+        #expect(send.destination(.newChat(second)) == .unavailable)
+        #expect(send.claim())
+        #expect(!send.claim())
+        let fresh = RecordingSession(phase: .recording)
+        let new = RecordingCodexSend(newChatID: second)
+        fresh.bindCodexCapture(.init(mode: mode, lookup: Task { nil }, send: new))
+        #expect(fresh.codexBanner == "Will send to a new Codex chat")
+        #expect(await fresh.resolvedCodexRoute() == .newChat(second))
+        #expect(new.destination(.chat(target)) == .unavailable)
+        #expect(new.destination(.newChat(first)) == .unavailable)
+        #expect(new.destination(nil) == .unavailable)
+    }
+
+    @Test @MainActor func sendAgentFlowNewChatUsesOnlyLocalCreateAndValidatesReceipt() throws {
+        let manager = FileManager.default
+        let home = manager.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try manager.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: home) }
+        let script = home.appendingPathComponent("fake-bridge")
+        let body = #"""
+        #!/usr/bin/python3
+        import json, os, sys
+        assert sys.argv[1:] == ["control", "local", "codex"]
+        r = json.load(sys.stdin)
+        a = r["arguments"]
+        assert r["operation"] == "create" and r["version"] == 1
+        assert set(a) == {"cwd", "sandbox", "prompt"} and a["cwd"] == os.getcwd()
+        assert a["sandbox"] == "workspace-write"
+        i = r["id"]
+        result = dict(alias="control-"+i, threadId="10000000-0000-4000-b000-010000000000",
+                      cwd=a["cwd"], queued=True, queueOnly=True, messageId="msg-"+i)
+        case = a["prompt"]
+        if case == "wrong-id": i = result["threadId"]
+        if case == "wrong-message": result["messageId"] = "other"
+        if case == "not-queued": result["queued"] = False
+        if case == "malformed": print("{"); sys.exit(0)
+        print(json.dumps(dict(version=1, id=i, state="unknown" if case=="unknown" else "accepted", result=result)))
+        """#
+        try body.write(to: script, atomically: true, encoding: .utf8)
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let id = UUID()
+        #expect(CodexNewChat.run(id: id, prompt: "fixture", executable: script, home: home))
+        #expect(!CodexNewChat.run(id: id, prompt: "fixture", executable: script, home: home))
+        for value in ["", "wrong-id", "unknown", "not-queued", "wrong-message", "malformed", String(repeating: "a", count: 48_001)] {
+            #expect(!CodexNewChat.run(id: UUID(), prompt: value, executable: script, home: home))
+        }
+    }
+
     @Test @MainActor func codexDeliveryCopiesTheExactPromptOnSuccessAndFailure() async {
         let prompt = "Two lines\nRead the [full prompt](/tmp/prompt.html)"
         let target = CodexRecordingTarget(id: UUID(), name: "A", executable: URL(fileURLWithPath: "/unused"))
@@ -11,11 +77,11 @@ struct CodexConversationContextTests {
             for queueSucceeds in [true, false] {
                 var clipboard: [String] = []
                 var sends = 0
-                let result = await route.deliver(prompt, copy: { clipboard.append($0); return true }) { actual, message in
+                let result = await route.deliver(prompt, copy: { clipboard.append($0); return true }, enqueue: { actual, message in
                     #expect(actual == target && clipboard == [message])
                     sends += 1
                     return queueSucceeds
-                }
+                })
                 #expect(clipboard == [prompt])
                 #expect(result.copied)
                 #expect(sends == (route == .chat(target) ? 1 : 0))

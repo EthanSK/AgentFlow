@@ -556,6 +556,28 @@ reply establishes availability. `starting` and `recording` describe voice readin
 configured audio tail. A ready Stop acknowledges the request. It does not prove a paste,
 submission or completed transcription. Never substitute a toggle after a missing reply.
 
+**Send Agent Flow.** H Chat resolves the optional “new chat” ending before issuing
+one fresh request. Require integer 1 for both the installed
+`HChatRecordingCodexSendProtocol` and live `recordingCodexSendProtocol`. Use the
+same Start wire, deadline, PID checks and reply matching with exactly one action,
+`sendToCurrentCodexChat` or `sendToNewCodexChat`. Neither accepts a supplied ID,
+workspace, prompt or harness. Both require a fresh voice owner. They never take
+over a pending start, typing input, recording or processing job. A ready reply
+acknowledges the Start only. Never retry a lost acknowledgement or fall back to
+ordinary Start or Double Top.
+
+Only this recording bypasses the global queue preference. The current-chat form
+pins the selected local Codex pane at admission, checks that same thread at the
+start time and queues to its UUID. An ambiguous selection or missing proof cannot
+be replaced by another chat. The new-chat form reserves a fresh identity and
+uses local Agent Bridge's Codex create operation with a private working directory
+under ~/Agent Workspace/Agent Flow only after the prompt is ready. Its receipt
+means queued, without promising an open window or a completed turn. Neither path
+uses the foreground field, edits drafts or changes the saved Mode. The normal
+stop controls remain available. Won’t paste, suppressing Send, personal notes,
+raw output and partial recovery remain local. Keep the completed prompt in
+History and on the clipboard without replaying an uncertain queue write.
+
 The initiating control does not own the recording. A separate Primary press, either
 recorder's Stop, the menu and Shortcuts can finish a voice start. A deliberate Stop
 during committed startup waits for that same capture. The initial button's own release,

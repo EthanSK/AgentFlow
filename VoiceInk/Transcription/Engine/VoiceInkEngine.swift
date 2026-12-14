@@ -36,6 +36,7 @@ final class FailedTranscriptionRetry {
     let realtimeDraft: String
     let liveContextReferences: [LiveSelectionReference]
     let pasteTarget: RecordingPasteTarget
+    private let codexSendCapture: CodexRecordingCapture?
     let context: RecordingContextSnapshot?
     let skipPostProcessing: Bool
     let autoSendDisposition: RecordingAutoSendDisposition
@@ -65,6 +66,7 @@ final class FailedTranscriptionRetry {
         // Retry keeps the original capture timing, never the later retry clock.
         liveContextReferences = session.liveSelectionReferencesForDelivery
         pasteTarget = session.pasteTarget
+        codexSendCapture = session.codexSendCapture
         context = session.retryContextSnapshot ?? session.contextStore?.snapshot
         skipPostProcessing = session.skipPostProcessing
         // Mixed-input failure may already have pasted a reviewable typed draft.
@@ -103,6 +105,9 @@ final class FailedTranscriptionRetry {
         session.recoverablePartialTranscript = realtimeDraft
         session.restoreLiveContextForRetry(liveContextReferences)
         session.pasteTarget = pasteTarget
+        // A failed transcription may be retried with a different model, but
+        // the original one-use destination travels with the saved recording.
+        session.bindCodexCapture(codexSendCapture)
         session.retryContextSnapshot = context
         session.skipPostProcessing = skipPostProcessing
         session.autoSendDisposition = autoSendDisposition
@@ -253,6 +258,21 @@ class VoiceInkEngine: NSObject, ObservableObject {
     // session before either scheduled MainActor task appends one, creating two mic owners.
     @Published private var recordingStartReservation = RecordingStartReservation()
     private var preparedRecordingStart: PreparedRecordingStart?
+    private var reservedCodexSendID: UUID?
+
+    var ownsCodexSend: Bool {
+        if let id = recordingStartReservation.pendingID, reservedCodexSendID == id { return true }
+        return sessions.contains { $0.codexSendCapture != nil }
+    }
+
+    func reserveCodexSend(_ intent: CodexSendIntent, expiresAt: TimeInterval) -> UUID? {
+        guard newChatRecordingCapture == .idle, sessions.isEmpty, HistoryAudioRetryState.shared.activeIDs.isEmpty,
+              let capture = CodexRecordingCapture.forSend(intent),
+              Date().timeIntervalSince1970 < expiresAt,
+              PrimaryMouseSessionGate.shared.readiness.isReady,
+              sessions.isEmpty, newChatRecordingCapture == .idle else { return nil }
+        return reserveRecordingStart(committedVoice: true, codexSend: capture)
+    }
     private var typingFocusStartID: UUID?
     private var voiceStop = RecordingStopControl()
 
@@ -991,7 +1011,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// reserve lifecycle ownership without reading or saving the current composer.
     /// A matching second click cancels this token without showing UI, touching audio,
     /// pausing media, or posting the YouTube recording-start notification.
-    func reserveRecordingStart(microphoneOff: Bool = false, committedVoice: Bool = false) -> UUID? {
+    func reserveRecordingStart(microphoneOff: Bool = false, committedVoice: Bool = false,
+                               codexSend: CodexRecordingCapture? = nil) -> UUID? {
         assert(activeRecordingSession == nil, "one-active-recording invariant violated")
         guard !isResettingRecordingSession else {
             vippLog.notice("record start reservation ignored while a full recording reset is draining old jobs")
@@ -1002,6 +1023,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return nil
         }
 
+        reservedCodexSendID = codexSend == nil ? nil : requestID
         // The four-key typing chord reserves delivery, not microphone capture.
         // Bind its intent before this boundary so starting typing neither kills
         // admitted speech nor makes the receiver mistake it for a voice start.
@@ -1027,7 +1049,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         preparedRecordingStart = PreparedRecordingStart(
             requestID: requestID,
             activationTime: activationTime,
-            codexCapture: CodexRecordingCapture.atStart(),
+            codexCapture: codexSend ?? CodexRecordingCapture.atStart(),
             activationUptime: captureStartedAt,
             focusedInput: focusedInput
         )
@@ -1342,7 +1364,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
             }
             self.preparedRecordingStart = nil
 
-            let canContinueAssistantSession = isAssistantFollowUp && assistantSession.canSendFollowUp
+            let canContinueAssistantSession = preparedRecordingStart.codexCapture?.send == nil
+                && isAssistantFollowUp && assistantSession.canSendFollowUp
             let useCase: RecordingSession.UseCase = canContinueAssistantSession ? .assistantFollowUp : .newSession
 
             if !useCase.isAssistantFollowUp {
@@ -1549,10 +1572,18 @@ class VoiceInkEngine: NSObject, ObservableObject {
             modelContext: self.modelContext
         )
 
-        let activeModeTask = ActiveWindowService.shared.beginApplyingConfiguration(modeId: modeId) { [weak self, weak session] in
-            guard let self, let session else { return false }
-            // Only keep applying config while THIS session is still the live start.
-            return session.startID == startID && !session.shouldCancel && self.sessions.contains(where: { $0.id == session.id })
+        let sendMode = session.codexSendCapture?.mode
+        let activeModeTask: Task<Void, Never>
+        if sendMode != nil {
+            // Never switch the global Mode or consult a different foreground app
+            // for this recording-only destination.
+            activeModeTask = Task {}
+        } else {
+            activeModeTask = ActiveWindowService.shared.beginApplyingConfiguration(modeId: modeId) { [weak self, weak session] in
+                guard let self, let session else { return false }
+                // Only keep applying config while THIS session is still the live start.
+                return session.startID == startID && !session.shouldCancel && self.sessions.contains(where: { $0.id == session.id })
+            }
         }
 
         // The app/default Mode is applied synchronously before beginApplyingConfiguration
@@ -1561,7 +1592,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         // owns its own model/language/prompt rather than falling back later to session B's
         // globally current Mode.
         session.transcriptionConfiguration = ModeRuntimeResolver.transcriptionConfiguration(
-            transcriptionModelManager: self.transcriptionModelManager,
+            mode: sendMode, transcriptionModelManager: self.transcriptionModelManager,
             requestInputSnapshotCache: requestInputSnapshotCache
         )
         session.showsRealtimeTranscriptHUD =
@@ -1682,12 +1713,12 @@ class VoiceInkEngine: NSObject, ObservableObject {
             }
 
             // Begin app/window context capture for AI enhancement.
-            self.startRecordingContextCapture(for: session)
+            if sendMode == nil { self.startRecordingContextCapture(for: session) }
 
             // Final per-recording freeze. Still ahead of `streamingSession.prepare`, so the
             // provider socket is opened with this snapshot and never with a later one.
             guard let transcriptionConfiguration = ModeRuntimeResolver.transcriptionConfiguration(
-                transcriptionModelManager: self.transcriptionModelManager,
+                mode: sendMode, transcriptionModelManager: self.transcriptionModelManager,
                 requestInputSnapshotCache: requestInputSnapshotCache
             ) else {
                 NotificationManager.shared.showNotification(title: String(localized: "No AI Model Selected"), type: .error)
@@ -2356,6 +2387,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 return await session.resolvePasteTargetForDelivery()
             },
             codexRoute: { [weak session] in await session?.resolvedCodexRoute() },
+            explicitCodexSend: session.codexSendCapture?.send,
             outputConfiguration: { [weak session] in
                 let resolved = ModeRuntimeResolver.pasteTargetOutputConfiguration(
                     mode: session?.postProcessingMode

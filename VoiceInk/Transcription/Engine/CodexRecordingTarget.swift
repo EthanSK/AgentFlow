@@ -42,21 +42,78 @@ struct CodexRecordingTarget: Equatable, Sendable {
 enum CodexRecordingRoute: Equatable {
     case detecting, unavailable
     case chat(CodexRecordingTarget)
+    case newChat(UUID)
 
     /// Codex mode keeps the same finished prompt on the clipboard for manual paste.
     /// Copy once, before waiting on the queue, including when detection was inconclusive.
     @MainActor func deliver(_ prompt: String, copy: (String) -> Bool,
+                            create: (UUID, String) async -> Bool = { await CodexNewChat.create(id: $0, prompt: $1) },
                             enqueue: (CodexRecordingTarget, String) async -> Bool = { await $0.enqueue($1) })
         async -> (copied: Bool, queued: Bool) {
         let copied = copy(prompt)
-        guard case .chat(let target) = self else { return (copied, false) }
-        return (copied, await enqueue(target, prompt))
+        switch self {
+        case .chat(let target): return (copied, await enqueue(target, prompt))
+        case .newChat(let id): return (copied, await create(id, prompt))
+        case .detecting, .unavailable: return (copied, false)
+        }
     }
 }
 
 struct CodexRecordingCapture {
     let mode: ModeConfig
     let lookup: Task<CodexRecordingTarget?, Never>
+    var send: RecordingCodexSend?
+
+    /// Freeze the chosen window, pane and UUID synchronously. After this point
+    /// the only permitted lookup checks that same ID at the original instant.
+    /// In particular a later focus/title change cannot donate a destination.
+    @MainActor static func forSend(_ intent: CodexSendIntent) -> Self? {
+        var mode = ModeRuntimeResolver.modeSnapshot(forPasteTargetBundleIdentifier: "com.openai.codex")
+            .flatMap { $0.isEnabled && $0.outputMode == .paste ? $0 : nil }
+            ?? ModeConfig(name: "Codex", isAIEnhancementEnabled: false)
+        mode.customCommand = nil
+        if intent == .newChat {
+            guard CodexNewChat.executable != nil else { return nil }
+            return Self(mode: mode, lookup: Task { nil }, send: RecordingCodexSend(newChatID: UUID()))
+        }
+
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex")
+            .filter { !$0.isTerminated && CodexConversationContextReader.isSupportedCodexApplication($0, fileManager: .default) }
+        guard apps.count == 1, let app = apps.first, let bundle = app.bundleURL,
+              let cli = CodexRecordingTarget.executable(in: bundle) else { return nil }
+        let pid = app.processIdentifier
+        let launch = app.launchDate
+        let ax = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(ax, 0.10)
+        guard let window = element(ax, kAXFocusedWindowAttribute),
+              let title = value(window, kAXTitleAttribute) as? String, !title.isEmpty,
+              let focused = element(ax, kAXFocusedUIElementAttribute) else { return nil }
+        let pane = conversation(in: window, focused: focused, requireFocus: true)
+        let candidates = pane == .main ? localIDs(named: title) : []
+        guard let id = pinnedID(pane, mainCandidates: candidates) else { return nil }
+        let name: String
+        if case .side = pane {
+            guard let side = CodexSelectionThreadTitleReader.title(for: id.uuidString.lowercased()) else { return nil }
+            name = side
+        } else { name = title }
+        guard !app.isTerminated, let stillFocused = element(ax, kAXFocusedUIElementAttribute),
+              CFEqual(focused, stillFocused), let stillSelected = element(ax, kAXFocusedWindowAttribute),
+              CFEqual(window, stillSelected), value(window, kAXTitleAttribute) as? String == title else { return nil }
+        let instant = Date()
+        return Self(mode: mode, lookup: Task.detached(priority: .userInitiated) {
+            guard CodexConversationContextReader.localChatActivity(id, pid: pid, launchedAt: launch, at: instant) == true
+                else { return nil }
+            return CodexRecordingTarget(id: id, name: name, executable: cli)
+        }, send: RecordingCodexSend(currentID: id))
+    }
+
+    static func pinnedID(_ pane: Pane, mainCandidates: [UUID]) -> UUID? {
+        switch pane {
+        case .main: mainCandidates.count == 1 ? mainCandidates.first : nil
+        case .side(let id): id
+        case .unknown: nil
+        }
+    }
 
     @MainActor static func atStart(frontmost app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication) -> Self? {
         guard UserDefaults.standard.bool(forKey: CodexRecordingTarget.preferenceKey),
@@ -149,7 +206,7 @@ struct CodexRecordingCapture {
             && (value(node, "AXDOMClassList") as? [String])?.contains("thread-scroll-container") == true
     }
 
-    private static func conversation(in window: AXUIElement, focused: AXUIElement?) -> Pane {
+    private static func conversation(in window: AXUIElement, focused: AXUIElement?, requireFocus: Bool = false) -> Pane {
         var node = focused
         var inConversation = false
         var pane = Pane.unknown
@@ -174,6 +231,7 @@ struct CodexRecordingCapture {
             if isCodexConversation(current) { inConversation = true }
             node = element(current, kAXParentAttribute)
         }
+        guard !requireFocus else { return .unknown }
         var pending = [(window, false)]
         var seen = 0
         var found = false
@@ -232,5 +290,110 @@ struct CodexRecordingCapture {
             }
             return status == SQLITE_DONE ? ids : []
         }
+    }
+}
+
+/// A single-use delivery right belongs to the fresh recording, never a preference,
+/// a retry in History, the currently focused field or the next capture.
+@MainActor
+final class RecordingCodexSend {
+    private let currentID: UUID?
+    let newChatID: UUID?
+    private var claimed = false
+
+    init(currentID: UUID) { self.currentID = currentID; newChatID = nil }
+    init(newChatID: UUID) { currentID = nil; self.newChatID = newChatID }
+
+    func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
+    }
+
+    func destination(_ candidate: CodexRecordingRoute?) -> CodexRecordingRoute {
+        if let newChatID { return candidate == .newChat(newChatID) ? .newChat(newChatID) : .unavailable }
+        guard case .chat(let chat) = candidate, chat.id == currentID else { return .unavailable }
+        return .chat(chat)
+    }
+}
+
+/// Agent Bridge creates one local, persistent Codex thread and queues its first
+/// turn by ID. Never open a composer, press Return, or retry an uncertain result.
+enum CodexNewChat {
+    static var executable: URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return [home.appendingPathComponent("Applications"), URL(fileURLWithPath: "/Applications")]
+            .map { $0.appendingPathComponent("Agent Bridge.app/Contents/Resources/bin/agent-bridge") }
+            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    struct Receipt: Decodable {
+        struct Result: Decodable {
+            let threadId: UUID
+            let queued: Bool
+            let queueOnly: Bool
+            let messageId: String
+            let alias: String
+            let cwd: String
+        }
+        let version: Int
+        let id: UUID
+        let state: String
+        let result: Result
+    }
+
+    static func create(id: UUID, prompt: String) async -> Bool {
+        guard let executable else { return false }
+        return await Task.detached(priority: .userInitiated) {
+            run(id: id, prompt: prompt, executable: executable, home: FileManager.default.homeDirectoryForCurrentUser)
+        }.value
+    }
+
+    static func run(id: UUID, prompt: String, executable: URL, home: URL) -> Bool {
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.utf16.count <= 48_000
+            else { return false }
+        let token = id.uuidString.lowercased()
+        let workspace = home.appendingPathComponent("Agent Workspace/Agent Flow/" + token, isDirectory: true)
+        let request: [String: Any] = [
+            "version": 1, "id": token, "operation": "create", "expiresAt": Date().timeIntervalSince1970 + 45,
+            "arguments": ["cwd": workspace.path, "sandbox": "workspace-write", "prompt": prompt]
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: request), data.count <= 65_536 else { return false }
+        let process = Process(), input = Pipe(), output = Pipe()
+        process.executableURL = executable
+        process.arguments = ["control", "local", "codex"]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = [home.appendingPathComponent("bin").path, home.appendingPathComponent(".local/bin").path,
+                       "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":")
+        process.environment = env
+        do {
+            let manager = FileManager.default
+            let parent = workspace.deletingLastPathComponent()
+            let permissions: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+            try manager.createDirectory(at: parent, withIntermediateDirectories: true, attributes: permissions)
+            guard parent.resolvingSymlinksInPath().path == parent.path else { return false }
+            // A fresh leaf also refuses duplicate invocation for this recording.
+            try manager.createDirectory(at: workspace, withIntermediateDirectories: false, attributes: permissions)
+            process.currentDirectoryURL = workspace
+            try process.run()
+            let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 50, execute: timeout)
+            defer { timeout.cancel() }
+            do { try input.fileHandleForWriting.write(contentsOf: data) }
+            catch { try? input.fileHandleForWriting.close(); return false }
+            try input.fileHandleForWriting.close()
+            let bytes = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationReason == .exit, process.terminationStatus == 0,
+                  bytes.count <= 524_288, let reply = try? JSONDecoder().decode(Receipt.self, from: bytes),
+                  reply.version == 1, reply.id == id, reply.state == "accepted",
+                  reply.result.queued, reply.result.queueOnly, reply.result.cwd == workspace.path,
+                  reply.result.alias == "control-" + token, reply.result.messageId == "msg-" + token
+                else { return false }
+            return true
+        } catch { return false }
     }
 }

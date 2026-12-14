@@ -951,11 +951,19 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     /// result is processed and delivered. An explicit trigger-word Mode remains the
     /// intentional higher-priority override for either policy.
     private var codexCapture: CodexRecordingCapture?
+    var codexSendCapture: CodexRecordingCapture? { codexCapture?.send == nil ? nil : codexCapture }
     @Published private(set) var codexRoute: CodexRecordingRoute?
 
     func bindCodexCapture(_ capture: CodexRecordingCapture?) {
-        guard let capture else { return }
+        guard let capture, codexCapture == nil else { return }
         codexCapture = capture
+        if let send = capture.send {
+            acceptsPasteRetargeting = false
+            if let id = send.newChatID {
+                codexRoute = .newChat(id)
+                return
+            }
+        }
         codexRoute = .detecting
         Task { [weak self] in
             let target = await capture.lookup.value
@@ -971,10 +979,11 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
 
     var codexBanner: String? {
         guard codexRoute != nil, usesRecordingStartChat, let mode = postProcessingMode,
-              mode.outputMode == .paste, mode.autoSendKey != .none else { return nil }
+              mode.outputMode == .paste, codexSendCapture != nil || mode.autoSendKey != .none else { return nil }
         switch codexRoute {
         case .chat(let target):
             return recordingState.isProcessing ? "Will send to " + target.name : "Chat detected · " + target.name
+        case .newChat: return "Will send to a new Codex chat"
         case .detecting: return "Detecting Codex chat…"
         case .unavailable: return "Chat unclear · will copy prompt"
         case nil: return nil
@@ -983,10 +992,12 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
 
     func resolvedCodexRoute() async -> CodexRecordingRoute? {
         guard usesRecordingStartChat, let capture = codexCapture else { return nil }
+        if let id = capture.send?.newChatID { return .newChat(id) }
         return await capture.lookup.value.map(CodexRecordingRoute.chat) ?? .unavailable
     }
 
     var postProcessingMode: ModeConfig? {
+        if let capture = codexSendCapture { return capture.mode }
         if usesRecordingStartChat, let capture = codexCapture { return triggerWordModeOverride ?? capture.mode }
         return Self.resolvePostProcessingMode(
             triggerWordModeOverride: triggerWordModeOverride,

@@ -157,6 +157,9 @@ class TranscriptionPipeline {
         liveSelectionReferences: @escaping () -> [LiveSelectionReference] = { [] },
         pasteTarget resolvePasteTarget: @escaping () async -> RecordingPasteTarget,
         codexRoute: @escaping () async -> CodexRecordingRoute? = { nil },
+        explicitCodexSend: RecordingCodexSend? = nil,
+        deliverCodex: @MainActor (CodexRecordingRoute, String, (String) -> Bool) async -> (copied: Bool, queued: Bool)
+            = { await $0.deliver($1, copy: $2) },
         outputConfiguration: @escaping () -> OutputRuntimeConfiguration,
         // ── VIPP (skip-mode-processing feature) — EXPLICIT bypass flag ──
         // Resolved at pipeline-run time from the owning RecordingSession's one-shot
@@ -600,7 +603,7 @@ class TranscriptionPipeline {
             // no text mutation. So skip it entirely when the bypass is on. (Codex review
             // finding #2: skip must also avoid the pre-delivery text/mode mutations.)
             let triggerWordStarted = ContinuousClock.now
-            if !assistant.isFollowUp,
+            if explicitCodexSend == nil, !assistant.isFollowUp,
                !skipPostProcessingNow,
                let processedText = triggerWordModeSelection(text) {
                 text = processedText
@@ -1031,6 +1034,13 @@ class TranscriptionPipeline {
 
         // A late Shift may arrive after the Primary policy froze while archiving
         // or formatting. Already-selected clipboard results need no target/lease.
+        // “Send Agent Flow” owns the only allowed delivery. All no-send
+        // gestures (including a raw note) and partial failures keep the result
+        // for recovery, never a fallback paste into an unrelated field.
+        if explicitCodexSend != nil && (skipPostProcessingNow
+            || autoSendDispositionNow == .suppressOnce || recoversTypedDraft || assistant.isFollowUp) {
+            completionDispositionNow = .clipboardOnly
+        }
         if completionDispositionNow == .clipboardOnly || pendingTypingClipboardOnly() {
             _ = await commitTypingCompletion()
             if shouldCancel() {
@@ -1097,7 +1107,7 @@ class TranscriptionPipeline {
                 ? .styledMath
                 : .plain
         let deliveryLeasePolicy: TranscriptionDeliveryLeasePolicy =
-            pasteTargetForDelivery.destination == .primaryCurrentInput
+            explicitCodexSend == nil && pasteTargetForDelivery.destination == .primaryCurrentInput
                 && outputForPasteTarget.outputMode == .paste
                 && !skipPostProcessingNow
                 && !assistant.isFollowUp
@@ -1163,10 +1173,15 @@ class TranscriptionPipeline {
         let presentationStarted = ContinuousClock.now
         // Resolve only after the session's cancellation, retarget, and no-send
         // choices have settled. The Codex queue owns the final delivery exclusively.
-        let directCodex = !skipPostProcessingNow && !assistant.isFollowUp && !recoversTypedDraft
-            && outputForPasteTarget.outputMode == .paste && outputForPasteTarget.autoSendKey != .none
-            && pasteTargetForDelivery.destination != .focusedDuringTranscription
-            ? await codexRoute() : nil
+        let directCodex: CodexRecordingRoute?
+        if let explicitCodexSend {
+            directCodex = explicitCodexSend.destination(await codexRoute())
+        } else {
+            directCodex = !skipPostProcessingNow && !assistant.isFollowUp && !recoversTypedDraft
+                && outputForPasteTarget.outputMode == .paste && outputForPasteTarget.autoSendKey != .none
+                && pasteTargetForDelivery.destination != .focusedDuringTranscription
+                ? await codexRoute() : nil
+        }
         let recipient = currentPromptRecipient()
         let includesSourceContext = directCodex != nil || outputForPasteTarget.outputMode == .paste
             && LiveContextPastePolicy.includesSourceContext(
@@ -1174,8 +1189,9 @@ class TranscriptionPipeline {
                 currentApplicationBundleIdentifier: recipient.bundleID,
                 savedTargetBundleIdentifier: pasteTargetForDelivery.focusedInput?.bundleIdentifier
             )
-        let presentationRecipient = pasteTargetForDelivery.destination.usesBaseCurrentInputDelivery
-            ? recipient.bundleID : pasteTargetForDelivery.focusedInput?.bundleIdentifier
+        let presentationRecipient = explicitCodexSend != nil ? "com.openai.codex"
+            : (pasteTargetForDelivery.destination.usesBaseCurrentInputDelivery
+                ? recipient.bundleID : pasteTargetForDelivery.focusedInput?.bundleIdentifier)
         // Claude Chat/Cloud/SSH cannot read this Mac's archive. The bounded worker
         // reads only this pane's visible Environment card, never transcript text,
         // and grants no insertion/Send authority. No startup scan or polling.
@@ -1230,9 +1246,13 @@ class TranscriptionPipeline {
                 await finishCanceledTranscription(recoveredText: finalText)
                 return
             }
-            let result = await directCodex.deliver(compactPromptText, copy: copyCompletedText)
-            let identified: Bool
-            if case .chat = directCodex { identified = true } else { identified = false }
+            guard explicitCodexSend?.claim() != false else {
+                saveTranscriptionAndPostCompletion()
+                await onDismiss()
+                return
+            }
+            let result = await deliverCodex(directCodex, compactPromptText, copyCompletedText)
+            let identified = directCodex != .unavailable && directCodex != .detecting
             vippLog.info("Codex delivery identified=\(identified, privacy: .public) queued=\(result.queued, privacy: .public) copied=\(result.copied, privacy: .public) \(jobIdentity.logDescription, privacy: .public)")
             if !result.queued {
                 transcription.preservesOriginalAudioForRecovery = true

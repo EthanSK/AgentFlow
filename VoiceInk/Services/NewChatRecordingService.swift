@@ -4,7 +4,8 @@ import CoreFoundation
 import os
 
 /// App-lifetime IPC glue. Agentic Mouse owns app automation; Agent Flow owns the
-/// selected harness and voice lifecycle. Neither side owns a new paste target.
+/// selected harness and voice lifecycle. Only an explicit H Chat Send reserves a
+/// private Codex queue route. No caller can supply a paste target.
 @MainActor
 final class NewChatRecordingService: ObservableObject {
     @Published private(set) var isCreatingChat = false
@@ -36,6 +37,11 @@ final class NewChatRecordingService: ObservableObject {
                   self.engine?.newChatRecordingCapture == .idle else { return nil }
             return self.engine?.reserveRecordingStart(committedVoice: true)
         },
+        reserveCodexSend: { [weak self] intent, expiry in
+            guard let self, self.recorderUI?.hasCompletedLaunchReset == true else { return nil }
+            return self.engine?.reserveCodexSend(intent, expiresAt: expiry)
+        },
+        ownsCodexSend: { [weak self] in self?.engine?.ownsCodexSend == true },
         start: { [weak self] reservation, isCurrent, didReserve in
             guard let self, let engine = self.engine, let recorderUI = self.recorderUI else { return false }
             await recorderUI.resetOnLaunch()

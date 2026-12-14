@@ -6,6 +6,65 @@ import Testing
 @testable import VoiceInkPlusPlus
 
 struct RecorderTypedInputTests {
+    @Test @MainActor func sendAgentFlowPipelineCannotLeakIntoNewFocusOrReplay() async throws {
+        let schema = Schema([Transcription.self, WordReplacement.self, SessionMetric.self])
+        let container = try ModelContainer(for: schema,
+            configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let registry = TranscriptionServiceRegistry(modelProvider: TypingTestModelProvider(),
+            modelsDirectory: URL(fileURLWithPath: "/tmp"), modelContext: context)
+        let target = CodexRecordingTarget(id: UUID(), name: "Pinned", executable: URL(fileURLWithPath: "/unused"))
+        let send = RecordingCodexSend(currentID: target.id)
+        let id = UUID()
+        let output = TypingTestDelivery()
+        var attempts: [CodexRecordingRoute] = [], copies: [String] = []
+        let pipeline = TranscriptionPipeline(modelContext: context, serviceRegistry: registry,
+            enhancementService: nil, delivery: output, archivePrompt: { _, _ in
+                .init(url: URL(fileURLWithPath: "/tmp/fixture-only.html"), rainbowStartIndex: 0)
+            }, currentPromptRecipient: {
+                .init(bundleID: "com.apple.TextEdit", bundleURL: nil)
+            }, copyCompletedText: { copies.append($0); return true })
+        for scenario in ["current", "repeat", "new", "raw", "suppressed", "clipboard", "note"] {
+            let audio = TypingTestAudioSession()
+            audio.completedText = scenario == "note" ? "Note to self, fixture" : "Fixture words"
+            let record = Transcription(text: "", duration: 0)
+            context.insert(record)
+            let url = URL(fileURLWithPath: "/tmp/fixture-\(UUID()).wav")
+            let model = NativeAppleModel(name: "unused", displayName: "Unused audio provider",
+                description: "Test only", isMultilingualModel: false, supportedLanguages: [:])
+            let request: RecordingCodexSend
+            switch scenario {
+            case "current", "repeat": request = send
+            case "new": request = RecordingCodexSend(newChatID: id)
+            default: request = RecordingCodexSend(currentID: target.id)
+            }
+            await pipeline.run(transcription: record, audioURL: url,
+                transcriptionConfiguration: .init(mode: nil, model: model, language: "en",
+                    isRealtimeEnabled: false, requestContext: .init(language: "en", prompt: nil)),
+                jobIdentity: .init(generation: 1, enqueueSequence: 1, recordingSessionID: UUID(),
+                    transcriptionID: record.id, audioURL: url),
+                formattingConfiguration: { .init(mode: nil, isTextFormattingEnabled: false) },
+                session: audio, triggerWordModeSelection: { _ in Issue.record("Mode changed"); return nil },
+                enhancementConfiguration: { nil },
+                pasteTarget: { .init(destination: .primaryCurrentInput, focusedInput: nil) },
+                codexRoute: { scenario == "new" ? .newChat(id) : .chat(target) },
+                explicitCodexSend: request,
+                deliverCodex: { route, prompt, copy in
+                    attempts.append(route)
+                    return (copy(prompt), true)
+                },
+                outputConfiguration: { .init(mode: nil, outputMode: .paste, autoSendKey: .none, customCommand: nil) },
+                skipPostProcessing: { scenario == "raw" },
+                completionPolicy: { .init(completionDisposition: scenario == "clipboard" ? .clipboardOnly : .normalDelivery,
+                                          autoSendDisposition: scenario == "suppressed" ? .suppressOnce : .configured) },
+                onStateChange: { _ in }, shouldCancel: { false }, isDeliveryAuthorized: { true },
+                onCancel: {}, onDismiss: {}, onTranscriptionFailure: { _ in Issue.record("Unexpected failure") })
+            #expect(output.messages.isEmpty)
+        }
+        #expect(attempts == [.chat(target), .newChat(id)])
+        #expect(copies.count == 6)
+    }
+
     @Test @MainActor func contextColorsWaitForRecognizedSpeechNotTypingOrCaptureIntent() throws {
         let session = RecordingSession()
         session.showsRealtimeTranscriptHUD = true

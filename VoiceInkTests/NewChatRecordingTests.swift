@@ -27,6 +27,8 @@ struct NewChatRecordingTests {
         var statuses: [NewChatRecordingStatus] = []
         var completions: [UUID: (Bool) -> Void] = [:]
         var starts = 0
+        var intents = [CodexSendIntent]()
+        var canPin = true
         var hasCompletedLaunchReset = true
         var stopControl = RecordingStopControl()
         var finished = [UUID]()
@@ -62,6 +64,12 @@ struct NewChatRecordingTests {
             },
             cancelLaunch: { [unowned self] in canceled.append($0) },
             reserveIfReady: { [unowned self] in hasCompletedLaunchReset ? reserve() : nil },
+            reserveCodexSend: { [unowned self] intent, expiry in
+                guard canPin, time < expiry, state == .idle else { return nil }
+                intents.append(intent)
+                return reserve()
+            },
+            ownsCodexSend: { [unowned self] in !intents.isEmpty && state != .idle },
             start: { [unowned self] reservation, isCurrent, didReserve in
                 starts += 1
                 guard isCurrent(), startSucceeds else {
@@ -89,6 +97,78 @@ struct NewChatRecordingTests {
         )
         func request(_ id: UUID = UUID()) -> NewChatRecordingRequest { .init(id: id, sentAt: time) }
         func finish(_ id: UUID, success: Bool = true) { completions[id]?(success) }
+    }
+
+    @Test func sendAgentFlowProtocolRequiresDeadlineAndRejectsCallerTargets() throws {
+        let f = Fixture()
+        f.coordinator.receive(.init(id: UUID(), sentAt: f.time, action: .recordingStatus))
+        let status = try #require(f.statuses.last)
+        let fields = status.replyFields(providerPID: 99, recording: false, starting: false)
+        #expect(fields["recordingCodexSendProtocol"] as? Int == 1)
+        #expect(f.intents.isEmpty && f.launched.isEmpty && f.starts == 0)
+        for action in ["sendToCurrentCodexChat", "sendToNewCodexChat"] {
+            let id = UUID().uuidString
+            var request: [AnyHashable: Any] = ["version": 1, "sentAt": 100.0, "action": action]
+            #expect(NewChatRecordingRequest.decode(object: id, userInfo: request) == nil)
+            request["expiresAt"] = 101.0
+            let decoded = try #require(NewChatRecordingRequest.decode(object: id, userInfo: request))
+            #expect(decoded.action.rawValue == action)
+            for extra in ["threadId", "prompt", "cwd", "target"] {
+                var bad = request
+                bad[extra] = "untrusted"
+                #expect(NewChatRecordingRequest.decode(object: id, userInfo: bad) == nil)
+            }
+        }
+    }
+
+    @Test func sendAgentFlowReservesOnlyFreshVoiceAndNeverLaunchesOrAdopts() async throws {
+        for action in [NewChatRecordingRequest.Action.sendToCurrentCodexChat, .sendToNewCodexChat] {
+            let f = Fixture()
+            f.target = .claudeCode
+            let request = f.command(action)
+            f.coordinator.receive(request)
+            let owner = f.state
+            #expect(owner != .idle)
+            #expect(f.intents == [action.codexSend!])
+            f.coordinator.receive(request)
+            await f.startEntered.wait()
+            for _ in 0..<20 where f.coordinator.isCreatingChat { await Task.yield() }
+            f.coordinator.receive(request)
+            #expect(f.statuses.last?.phase == .ready)
+            #expect(f.statuses.last?.action == action)
+            #expect(f.statuses.last?.target == nil)
+            f.coordinator.receive(f.request())
+            #expect(f.statuses.last?.reason == .busy)
+            f.coordinator.receive(f.command(.sendToNewCodexChat))
+            #expect(f.statuses.last?.reason == .busy)
+            #expect(f.state == owner && f.starts == 1 && f.intents.count == 1 && f.launched.isEmpty)
+            f.audioReady = true
+            f.coordinator.receive(f.command(.stopRecording))
+            #expect(f.finished.count == 1)
+        }
+    }
+
+    @Test func sendAgentFlowCannotInheritBusyExpiredOrUnpinnedDestination() async {
+        for state in [NewChatRecordingCapture.voice(UUID()), .unavailable, .idle] {
+            let f = Fixture()
+            f.state = state
+            f.canPin = false
+            let old = f.command(.sendToCurrentCodexChat)
+            f.coordinator.receive(old)
+            #expect(f.statuses.last?.phase == .failed)
+            #expect(f.state == state)
+            f.state = .idle
+            f.canPin = true
+            f.coordinator.receive(old)
+            #expect(f.statuses.last?.phase == .failed)
+            f.coordinator.receive(f.command(.stopRecording))
+            f.coordinator.receive(f.command(.sendToNewCodexChat, sentAt: 99.9))
+            #expect(f.statuses.last?.reason == .stale)
+            f.coordinator.receive(f.command(.sendToCurrentCodexChat, sentAt: 90))
+            #expect(f.statuses.last?.reason == .stale)
+            await Task.yield()
+            #expect(f.starts == 0 && f.state == .idle && f.launched.isEmpty && f.intents.isEmpty)
+        }
     }
 
     @Test func wireRequestRejectsMalformedExpandedAndBooleanFields() {
