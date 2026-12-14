@@ -35,6 +35,28 @@ struct CodexConversationContextTests {
         #expect(new.destination(nil) == .unavailable)
     }
 
+    @Test @MainActor func sendAgentFlowRetryKeepsTheSameSingleUseDestination() async throws {
+        let original = RecordingSession(phase: .transcribing)
+        original.audioURL = URL(fileURLWithPath: "/tmp/fixture-only-original.wav")
+        let mode = ModeConfig(name: "Codex", isAIEnhancementEnabled: false)
+        let configuration = TranscriptionRuntimeConfiguration(mode: mode,
+            model: NativeAppleModel(name: "unused", displayName: "unused", description: "test",
+                isMultilingualModel: false, supportedLanguages: [:]), language: "en",
+            isRealtimeEnabled: false, requestContext: .init(language: "en", prompt: nil))
+        original.transcriptionConfiguration = configuration
+        let send = RecordingCodexSend(newChatID: UUID())
+        original.bindCodexCapture(.init(mode: mode, lookup: Task { nil }, send: send))
+        let record = Transcription(text: "", duration: 1,
+            audioFileURL: original.audioURL?.absoluteString, transcriptionStatus: .failed)
+        let retry = try #require(FailedTranscriptionRetry(generation: 1, session: original, transcription: record))
+        let restored = retry.makeSession(audioURL: URL(fileURLWithPath: "/tmp/fixture-only-retry.wav"), using: configuration)
+        let same = try #require(restored.codexSendCapture?.send)
+        #expect(same === send)
+        #expect(!restored.acceptsPasteRetargeting)
+        #expect(same.claim())
+        #expect(!send.claim())
+    }
+
     @Test @MainActor func sendAgentFlowNewChatUsesOnlyLocalCreateAndValidatesReceipt() throws {
         let manager = FileManager.default
         let home = manager.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
@@ -48,7 +70,7 @@ struct CodexConversationContextTests {
         r = json.load(sys.stdin)
         a = r["arguments"]
         assert r["operation"] == "create" and r["version"] == 1
-        assert set(a) == {"cwd", "sandbox", "prompt"} and a["cwd"] == os.getcwd()
+        assert set(a) == {"cwd", "sandbox", "prompt"} and os.path.samefile(a["cwd"], os.getcwd())
         assert a["sandbox"] == "workspace-write"
         i = r["id"]
         result = dict(alias="control-"+i, threadId="10000000-0000-4000-b000-010000000000",
