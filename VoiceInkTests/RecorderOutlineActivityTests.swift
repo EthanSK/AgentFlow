@@ -34,7 +34,11 @@ struct RecorderOutlineActivityTests {
                     - activity.phase(at: date, crazyModeEnabled: false)
             )
             let renderedSpeed = delta * style.lapDuration / interval
-            let expectedSpeed = min(style.maximumCappedSpeed, activity.speed(at: date))
+            // Travel gives the average over this interval. Sample the middle so
+            // braking during that millisecond does not look like a speed error.
+            let midpoint = date.addingTimeInterval(interval / 2)
+            let expectedSpeed = min(style.maximumCappedSpeed, activity.speed(at: midpoint))
+            #expect(renderedSpeed <= style.maximumCappedSpeed + 1e-7)
             #expect(abs(renderedSpeed - expectedSpeed) < 0.01)
         }
         #expect(activity.speed(at: last) > style.maximumCappedSpeed)
