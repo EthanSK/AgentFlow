@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-15T18:41:54Z
+**Trigger:** Testing the last recorder card on a busy app host.
+**Symptom:** The Mini recorder fade test missed its required intermediate window opacity despite a visible initial bitmap.
+**Root cause:** The bitmap establishes content but not scheduling. In the controlled burst the test observed 1 and then 0 after 343 ms. The cause of the original 106 ms sampling gap was not established.
+**Fix:** Wait for one well-sampled interval before retiring the synthetic session. At the two-second limit run the strict test anyway. Keep the production fade, pixel comparison and completion checks unchanged.
+**Commit:** 6269617e2ca25085c6734f313b420e95acd8c984
+**Guard:** Both isolated runs passed with a single delay outside the measurement. Under identical bursts only the settled fixture passed all seven functions, observing 47.5% opacity and retained Mini content.
+---
+
+
+---
 **Date:** 2026-12-15T18:03:24Z
 **Trigger:** Changing the main sidebar heading, its icon or the preview control.
 **Symptom:** The app icon and preview button fit but the visible sidebar title read “Ag…” in both appearances. Navigation and animation checks passed.
