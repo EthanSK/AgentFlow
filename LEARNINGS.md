@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-15T15:56:26Z
+**Trigger:** The recorder resized, but the pointer appeared unchanged over its border.
+**Symptom:** On an isolated desktop with another app active the system kept its arrow over all eight resize regions.
+**Root cause:** A background NSCursor.current reported the requested shape even though macOS was displaying another app’s cursor.
+**Fix:** Keep AppKit cursor updates for the active app and show a temporary directional handle on hover in the background. Preserve keyboard focus and the existing drag geometry.
+**Commit:** 7de02117edd275515e8f294b0eea12af06c7971a
+**Guard:** Move the test panel under a stationary pointer. Compare the actual foreground cursor and rendered background handle at all edges and corners. Require exactly one hint, no intercepted clicks and cleanup on exit and drag.
+---
+
+
+---
 **Date:** 2026-12-12T21:01:41Z
 **Trigger:** A recording could end just after Start or while working with another card.
 **Symptom:** A second down 28 ms after Start arrived after the initiating up. Its up at 133 ms acted as Stop during microphone startup.

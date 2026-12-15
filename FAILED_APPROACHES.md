@@ -3138,3 +3138,12 @@ same press during microphone startup could cancel the session. A blind delayed t
 can instead start a replacement after Stop. Use the committed start ID and the audio
 startup completion, keeping deliberate Cancel separate. Reconsider cancellation only for
 an explicitly destructive gesture, never for an ordinary Stop.
+
+## 2026-12-15 — A cursor callback does not prove visible resize feedback
+
+Calling mouseEntered and checking NSCursor.current proved the app's choice
+on 621 but missed the system arrow when another application was active.
+Testing standard resizable panels in the same background condition also
+left the arrow unchanged. Do not activate the recorder on hover. Only
+remove the in-panel feedback if the displayed cursor itself is verified
+across all directions with the destination still active. — GPT-6.3 Astra

@@ -974,6 +974,15 @@ keep rerunning until green. User-requested prevention — 2026-12-10.
    `quick_validate.py` belongs to the system `skill-creator`; it is not duplicated inside this repository skill.
 6. If no durable verified lesson emerged, do not add noise.
 
+## Floating recorder hover
+
+Check which cursor the system displays with Agent Flow active and with
+the destination app active. On an isolated desktop, move the test card
+beneath a stationary pointer. Check each edge and corner, departure, click
+handling and retained focus. Self-improved — 2026-12-15: calling the
+handler and reading the app's current cursor missed the arrow that stayed
+on screen. See the recorder cursor entry in LEARNINGS.md.
+
 ## Recorder outline changes
 
 Ethan's latest 2026-11-26 context clarification: the blue/magenta part should go
