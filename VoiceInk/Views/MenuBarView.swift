@@ -27,7 +27,15 @@ struct MenuBarView: View {
         VStack {
             if let runtimeVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                 Button(action: menuBarManager.focusMainWindow) {
-                    Text(verbatim: "Agent Flow \(runtimeVersion)")
+                    Label {
+                        Text(verbatim: "Agent Flow \(runtimeVersion)")
+                    } icon: {
+                        Image("menuBarIcon")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
+                    }
                 }
             }
 

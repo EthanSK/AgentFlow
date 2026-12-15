@@ -115,7 +115,7 @@ struct ModeView: View {
                                             VStack(spacing: 16) {
                                                 Image(systemName: "square.grid.2x2.fill")
                                                     .font(.system(size: 48, weight: .regular))
-                                                    .foregroundColor(.secondary.opacity(0.6))
+                                                    .foregroundStyle(AppTheme.Surf.lagoon)
                                                 
                                                 VStack(spacing: 8) {
                                                     Text("No Modes Yet")

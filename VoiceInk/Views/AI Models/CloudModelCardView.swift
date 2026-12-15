@@ -137,7 +137,7 @@ struct CloudModelCardView: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(AppTheme.Accent.primary)
+                            .fill(AppTheme.Action.primaryFill)
                             .shadow(color: AppTheme.Accent.shadow, radius: 2, x: 0, y: 1)
                     )
                 }

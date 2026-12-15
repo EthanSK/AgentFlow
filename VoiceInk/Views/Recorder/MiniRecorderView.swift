@@ -204,7 +204,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     width: liveTranscriptWidth,
                     dragsWindow: true
                 )
-                Divider().background(Color.white.opacity(0.15))
+                Divider().background(AppTheme.Surf.foam.opacity(0.35))
             }
         }
     }
@@ -218,7 +218,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     onSend: onAssistantFollowUp,
                     height: min(MiniRecorderLayoutMetrics.assistantPanelHeight, maximumContextHeight)
                 )
-                Divider().background(Color.white.opacity(0.15))
+                Divider().background(AppTheme.Surf.foam.opacity(0.35))
             } else {
                 transcriptSection
             }

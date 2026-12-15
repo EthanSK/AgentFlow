@@ -19,7 +19,7 @@ struct AppSidebar: View {
     private var sidebarContent: some View {
         VStack(spacing: 0) {
             sidebarSection(ViewType.primaryItems)
-                .padding(.top, 10)
+                .padding(.top, 18)
 
             Spacer(minLength: 16)
 
@@ -30,8 +30,15 @@ struct AppSidebar: View {
     }
 
     private var sidebarBackground: some View {
-        VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
-            .ignoresSafeArea(.container, edges: .top)
+        ZStack(alignment: .bottom) {
+            LinearGradient(colors: [AppTheme.Surf.mist, AppTheme.Surface.window, AppTheme.Surf.sand],
+                           startPoint: .top, endPoint: .bottom)
+            SurfScene(selection: selectedView)
+                .frame(width: 220, height: 324)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     private var sidebarDivider: some View {
@@ -42,7 +49,7 @@ struct AppSidebar: View {
     }
 
     private func sidebarSection(_ items: [ViewType]) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 6) {
             ForEach(items) { viewType in
                 SidebarItemButton(
                     viewType: viewType,
@@ -79,7 +86,7 @@ extension ViewType {
     }
 }
 
-private extension ViewType {
+extension ViewType {
     var title: LocalizedStringKey {
         switch self {
         case .transcribeAudio:
@@ -101,7 +108,9 @@ private extension ViewType {
         case .settings: return "gearshape.fill"
         }
     }
+}
 
+private extension ViewType {
     var sidebarIconStyle: SidebarIconStyle {
         switch self {
         case .dashboard:
@@ -111,7 +120,7 @@ private extension ViewType {
         case .models:
             return .init(background: AppTheme.Sidebar.models)
         case .audio:
-            return .init(background: AppTheme.Sidebar.fallback)
+            return .init(background: AppTheme.Surf.ocean)
         case .vocabulary:
             return .init(background: AppTheme.Sidebar.dictionary)
         case .history:
@@ -133,6 +142,9 @@ private struct SidebarItemButton: View {
     let viewType: ViewType
     let isSelected: Bool
     let action: () -> Void
+    @State private var hovering = false
+
+    private var onWater: Bool { viewType == .settings }
 
     var body: some View {
         Button(action: action) {
@@ -147,8 +159,14 @@ private struct SidebarItemButton: View {
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
+
+                Image(systemName: "water.waves")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppTheme.Surf.foam)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(true)
             }
-            .foregroundStyle(isSelected ? selectedForegroundColor : Color.primary)
+            .foregroundStyle(isSelected || onWater ? Color.white : Color.primary)
             .padding(.leading, 8)
             .padding(.trailing, 10)
             .frame(height: 38)
@@ -160,32 +178,24 @@ private struct SidebarItemButton: View {
         .help(viewType.title)
         .accessibilityLabel(viewType.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .animation(.easeInOut(duration: 0.12), value: isSelected)
+        .onHover { hovering = $0 }
     }
 
     private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(rowBackgroundColor)
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(rowBorderColor, lineWidth: 1)
+        let outline = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return ZStack(alignment: .bottom) {
+            if isSelected {
+                outline.fill(AppTheme.Surf.horizon)
+                SurfWash().frame(height: 11).opacity(0.44)
+                outline.strokeBorder(AppTheme.Surf.foam.opacity(0.55), lineWidth: 1)
+            } else if onWater {
+                outline.fill(Color.white.opacity(hovering ? 0.21 : 0.11))
+            } else if hovering {
+                outline.fill(AppTheme.Selection.fill)
             }
-    }
-
-    private var rowBackgroundColor: Color {
-        if isSelected {
-            return Color(nsColor: .selectedContentBackgroundColor)
         }
-
-        return .clear
-    }
-
-    private var rowBorderColor: Color {
-        isSelected ? selectedForegroundColor.opacity(0.18) : .clear
-    }
-
-    private var selectedForegroundColor: Color {
-        Color(nsColor: .alternateSelectedControlTextColor)
+        .clipShape(outline)
+        .allowsHitTesting(false)
     }
 }
 

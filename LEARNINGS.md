@@ -9136,3 +9136,21 @@ in the Bridge log before attributing live pause timing to it.
 - Bind Stop to the engine's start ID before presentation, through permission and device startup, and after a card appears. The idle-looking reservation and the materialized starting card are two phases of one capture. Only the accepted voice start is eligible. An undecided pending-result gesture is still distinct.
 - A matching Stop waits for successful audio startup and uses the normal finish exactly once. Keep Escape, keyboard-only input and device loss separate. Refuse older commands on replacement and preserve both the startup identity and the active recording queue.
 - A repeated Start may confirm the same live recording without any new capture. Correlate shortcut receipt, accepted Stop, audio tail and actual audio close separately. Missing physical-event evidence cannot establish a mouse failure. The native fixtures cover both directions, replacement and the recorded control's click area at three scales.
+
+## 2026-12-15 — Surf motion and recording delivery tests
+
+A window can remain attached to its hosting view after AppKit orders it out.
+In a disposable window the original sidebar still had its tide animation
+150 ms after hiding. Check visibility alongside occlusion, ancestor visibility
+and Reduce Motion. After two real show/hide cycles, each shown window had
+motion and each hidden window had neither a tide nor a turn. Check switching
+while a turn is active and compare warm samples using the same seeded history.
+
+The new-chat test in run 49422158462 failed its expected acceptance after
+passing the full local release preflight. The original Python stand-in hid
+whether a rejected request had ever reached the child. An invalid Python
+environment reproduced this symptom in isolation, but the hosted logs do
+not establish why that child failed. The fixture now captures the arguments
+and JSON in the requested working directory for every valid and invalid
+receipt. The real transport, exact receipt requirements and no-retry policy
+stay in effect. — GPT-6.3 Astra

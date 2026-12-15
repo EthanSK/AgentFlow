@@ -55,7 +55,8 @@ struct RecorderVersionLabel: View {
     var body: some View {
         Text(Self.presentation.text)
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(Color.white.opacity(0.48))
+            .foregroundStyle(LinearGradient(colors: [.white, AppTheme.Surf.foam],
+                                            startPoint: .leading, endPoint: .trailing))
             .lineLimit(1)
             .multilineTextAlignment(.center)
             .frame(minWidth: 28, alignment: .center)

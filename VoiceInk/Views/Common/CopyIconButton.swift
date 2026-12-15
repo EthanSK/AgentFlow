@@ -20,10 +20,10 @@ struct CopyIconButton: View {
                 .padding(.horizontal, title == nil ? 0 : 10)
                 .fixedSize(horizontal: true, vertical: false)
                 .background(
-                    RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                    Capsule()
                         .fill(AppTheme.Surface.window.opacity(0.92))
                         .overlay {
-                            RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                            Capsule()
                                 .strokeBorder(AppTheme.Border.card, lineWidth: 1)
                         }
                 )

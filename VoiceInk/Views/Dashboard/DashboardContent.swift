@@ -242,7 +242,7 @@ struct DashboardContent: View {
                     VStack(spacing: 20) {
                         Image(systemName: "waveform")
                             .font(.system(size: 56, weight: .semibold))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(AppTheme.Surf.lagoon)
                         Text("No Recorder Sessions Yet")
                             .font(.title3.weight(.semibold))
                         Text("Start your first recording to unlock value insights.")
@@ -304,10 +304,13 @@ struct DashboardContent: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(heroGradient)
-        )
+        .background(alignment: .bottom) {
+            AppTheme.Surf.horizon
+                .overlay(alignment: .bottom) {
+                    SurfWash().frame(height: 34).opacity(0.66)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
@@ -420,18 +423,6 @@ struct DashboardContent: View {
 
         let wordsText = Formatters.formattedNumber(totalWords)
         return String(localized: "Dictated \(wordsText) words across \(totalCount) sessions.")
-    }
-    
-    private var heroGradient: LinearGradient {
-        LinearGradient(
-            gradient: Gradient(colors: [
-                AppTheme.Accent.primary,
-                AppTheme.Accent.strong,
-                AppTheme.Accent.foreground
-            ]),
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
     }
     
     // MARK: - Computed Metrics

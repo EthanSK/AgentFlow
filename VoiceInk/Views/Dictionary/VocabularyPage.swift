@@ -11,11 +11,7 @@ struct VocabularyPage: View {
             ScrollView(.vertical) {
                 VocabularyView()
                     .padding(16)
-                    .background(AppTheme.Surface.card, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(AppTheme.Border.control.opacity(0.16), lineWidth: 1)
-                    }
+                    .background(AppCardBackground())
                     .padding(.horizontal, 24)
                     .padding(.vertical, 18)
             }

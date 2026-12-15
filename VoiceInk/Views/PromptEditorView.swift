@@ -91,6 +91,7 @@ struct PromptEditorView: View {
 
             footer
         }
+        .background(SurfBackdrop())
         .confirmationDialog(
             "Delete Prompt?",
             isPresented: $showDeleteConfirmation,

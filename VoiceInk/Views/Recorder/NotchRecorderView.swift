@@ -301,7 +301,7 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     private var liveTextPanel: some View {
         VStack(spacing: 0) {
             if displayState == .liveText {
-                Divider().background(Color.white.opacity(0.15))
+                Divider().background(AppTheme.Surf.foam.opacity(0.35))
                 LiveTranscriptView(
                     text: stateProvider.partialTranscript,
                     potentialTTSActive: stateProvider.potentialTTSActive,
@@ -332,7 +332,7 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     private var assistantPanel: some View {
         VStack(spacing: 0) {
             if displayState == .assistant {
-                Divider().background(Color.white.opacity(0.15))
+                Divider().background(AppTheme.Surf.foam.opacity(0.35))
                 AssistantPanelView(
                     session: assistantSession,
                     liveFollowUpText: liveAssistantFollowUpText,

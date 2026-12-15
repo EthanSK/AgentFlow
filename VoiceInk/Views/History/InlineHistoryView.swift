@@ -86,7 +86,7 @@ struct InlineHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            Divider()
+                .overlay(alignment: .bottom) { SurfWash().frame(height: 7).opacity(0.48) }
 
             if displayedTranscriptions.isEmpty && !isLoading {
                 emptyStateView
@@ -159,6 +159,7 @@ struct InlineHistoryView: View {
             .background(
                 Capsule()
                     .fill(AppTheme.Surface.card)
+                    .overlay(Capsule().strokeBorder(AppTheme.Border.card))
             )
             .frame(maxWidth: .infinity)
         }
@@ -233,7 +234,7 @@ struct InlineHistoryView: View {
             Spacer()
             Image(systemName: "doc.text.magnifyingglass")
                 .font(.system(size: 40))
-                .foregroundColor(.secondary)
+                .foregroundStyle(AppTheme.Surf.lagoon)
             Text(searchText.isEmpty ? "No transcriptions yet" : "No results found")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundColor(.secondary)
@@ -467,10 +468,7 @@ extension View {
         self
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                    .fill(AppTheme.Surface.card)
-            )
+            .background(AppCardBackground(cornerRadius: AppTheme.Radius.card))
     }
 }
 

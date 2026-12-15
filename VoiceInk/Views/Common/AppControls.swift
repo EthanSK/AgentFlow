@@ -69,7 +69,9 @@ struct AppPanelHeader: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .overlay(Divider().opacity(0.5), alignment: .bottom)
+        .overlay(alignment: .bottom) {
+            SurfWash().frame(height: 9).opacity(0.58)
+        }
         .zIndex(1)
     }
 }
@@ -84,7 +86,7 @@ struct AppScreenHeader<Trailing: View>: View {
         HStack {
             HStack(spacing: 8) {
                 Text(title)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
                     .foregroundColor(.primary)
 
                 if let infoMessage {
@@ -105,6 +107,9 @@ struct AppScreenHeader<Trailing: View>: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) {
+            SurfWash().frame(height: 11).opacity(0.42)
+        }
     }
 }
 

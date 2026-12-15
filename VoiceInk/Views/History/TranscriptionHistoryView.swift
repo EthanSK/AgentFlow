@@ -170,11 +170,9 @@ struct TranscriptionHistoryView: View {
     }
 
     private var sidebarMaterialBackground: some View {
-        VisualEffectView(
-            material: .sidebar,
-            blendingMode: .behindWindow
-        )
-        .ignoresSafeArea(.container, edges: .top)
+        LinearGradient(colors: [AppTheme.Surf.mist, AppTheme.Surface.window],
+                       startPoint: .topLeading, endPoint: .bottom)
+            .ignoresSafeArea(.container, edges: .top)
     }
 
     private var detailMaterialBackground: some View {

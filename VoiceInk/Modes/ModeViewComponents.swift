@@ -14,7 +14,7 @@ struct VoiceInkButton: View {
                 .padding(.vertical, 12)
                 .background(
                     RoundedRectangle(cornerRadius: 10)
-                        .fill(isDisabled ? AppTheme.Accent.disabled : AppTheme.Accent.primary)
+                        .fill(isDisabled ? AppTheme.Accent.disabled : AppTheme.Action.primaryFill)
                 )
         }
         .buttonStyle(.plain)

@@ -2,11 +2,8 @@ import SwiftUI
 
 struct OnboardingBackground: View {
     var body: some View {
-        VisualEffectView(
-            material: .sidebar,
-            blendingMode: .behindWindow
-        )
-        .ignoresSafeArea()
+        SurfBackdrop(showsWaves: true)
+            .ignoresSafeArea()
     }
 }
 
@@ -26,16 +23,17 @@ struct OnboardingHeroHeader: View {
         VStack(spacing: 16) {
             Image(systemName: systemImage)
                 .font(.system(size: 24, weight: .semibold))
-                .foregroundColor(AppTheme.Text.primary)
+                .foregroundStyle(.white)
                 .frame(width: 56, height: 56)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(AppTheme.Surface.controlActive)
-                )
+                .background {
+                    AppTheme.Surf.horizon
+                        .overlay(alignment: .bottom) { SurfWash().frame(height: 15) }
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
 
             VStack(spacing: 8) {
                 Text(LocalizedStringKey(title))
-                    .font(.system(size: 30, weight: .bold))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
                     .foregroundColor(AppTheme.Text.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)

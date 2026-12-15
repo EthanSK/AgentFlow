@@ -63,7 +63,7 @@ struct ModePopover: View {
         .frame(width: 180)
         .frame(maxHeight: 340)
         .padding(.vertical, 8)
-        .background(Color.black)
+        .background(AppTheme.Surf.recorder)
         .environment(\.colorScheme, .dark)
     }
 }
@@ -97,7 +97,7 @@ struct ModeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(isSelected ? Color.white.opacity(0.1) : Color.clear)
+        .background(isSelected ? AppTheme.Surf.foam.opacity(0.18) : Color.clear)
         .cornerRadius(4)
     }
 } 

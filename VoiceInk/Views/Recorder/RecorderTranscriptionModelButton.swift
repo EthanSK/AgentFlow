@@ -121,6 +121,7 @@ struct RecorderTranscriptionModelButton: View {
                 }
             }
             .padding(14).frame(width: 300)
+            .background(SurfBackdrop())
         }
     }
 

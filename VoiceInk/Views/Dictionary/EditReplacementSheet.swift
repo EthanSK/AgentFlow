@@ -28,6 +28,7 @@ struct EditReplacementSheet: View {
             formContent
         }
         .frame(width: 460, height: 560)
+        .background(SurfBackdrop())
         .alert("Word Replacement", isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
         } message: {

@@ -27,7 +27,6 @@ enum ViewType: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "ContentView")
-    private static let detailBackgroundTintOpacity = 0.50
     @State private var selectedView: ViewType = .openingDestination()
 
     var body: some View {
@@ -36,6 +35,7 @@ struct ContentView: View {
 
             detailContent
         }
+        .tint(AppTheme.Accent.primary)
         .frame(width: 950)
         .frame(minHeight: 730)
         .onAppear {
@@ -61,16 +61,8 @@ struct ContentView: View {
     }
 
     private var detailBackground: some View {
-        ZStack {
-            VisualEffectView(
-                material: .sidebar,
-                blendingMode: .behindWindow
-            )
-
-            AppTheme.Surface.window
-                .opacity(Self.detailBackgroundTintOpacity)
-        }
-        .ignoresSafeArea(.container, edges: .top)
+        SurfBackdrop(showsWaves: selectedView != .audio && selectedView != .settings)
+            .ignoresSafeArea(.container, edges: .top)
     }
     
     @ViewBuilder

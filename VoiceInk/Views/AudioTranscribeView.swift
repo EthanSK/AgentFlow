@@ -56,20 +56,24 @@ struct AudioTranscribeView: View {
 
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(AppTheme.Surface.window.opacity(0.4))
+                    .fill(AppTheme.Surface.card)
+                    .overlay(alignment: .bottom) {
+                        SurfWash().frame(height: 35).opacity(isDropTargeted ? 0.68 : 0.24)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
                             .strokeBorder(
                                 style: StrokeStyle(lineWidth: 2, dash: [8])
                             )
-                            .foregroundColor(isDropTargeted ? AppTheme.Accent.primary : .gray.opacity(0.5))
+                            .foregroundColor(isDropTargeted ? AppTheme.Accent.primary : AppTheme.Surf.lagoon.opacity(0.52))
                     )
                     .animation(.easeInOut(duration: 0.15), value: isDropTargeted)
 
                 VStack(spacing: 14) {
                     Image(systemName: "arrow.down.doc")
                         .font(.system(size: 32))
-                        .foregroundColor(isDropTargeted ? AppTheme.Accent.primary : .gray)
+                        .foregroundColor(isDropTargeted ? AppTheme.Accent.primary : AppTheme.Surf.lagoon)
 
                     Text("Drop audio or video files here")
                         .font(.headline)
@@ -101,7 +105,7 @@ struct AudioTranscribeView: View {
     private var queueFormView: some View {
         VStack(spacing: 0) {
             topBar
-            Divider()
+                .overlay(alignment: .bottom) { SurfWash().frame(height: 7).opacity(0.48) }
 
             Form {
                 ForEach(transcriptionManager.queue) { item in
@@ -208,7 +212,7 @@ struct AudioTranscribeView: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(AppTheme.Accent.primary)
+                            .fill(AppTheme.Action.primaryFill)
                             .shadow(color: AppTheme.Accent.shadow, radius: 2, x: 0, y: 1)
                     )
                 }
