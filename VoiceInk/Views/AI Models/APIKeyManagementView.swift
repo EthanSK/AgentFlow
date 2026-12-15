@@ -272,7 +272,7 @@ struct APIKeyManagementView: View {
                                     .background(AppTheme.Status.infoStrong.opacity(0.10))
                                     .cornerRadius(6)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(SurfActionStyle())
                             }
 
                             Spacer()

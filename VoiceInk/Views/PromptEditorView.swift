@@ -115,10 +115,10 @@ struct PromptEditorView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.secondary)
                     .frame(width: 28, height: 28)
-                    .background(AppTheme.Surface.card)
+                    .background(AppTheme.Surface.cardFill)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .keyboardShortcut(.escape, modifiers: [])
             .help("Back")
 
@@ -164,7 +164,7 @@ struct PromptEditorView: View {
                 .foregroundColor(.secondary)
         }
         .menuStyle(.borderlessButton)
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Start with a template")
     }
 
@@ -205,7 +205,7 @@ struct PromptEditorView: View {
                     dismissPanel()
                 }
                 .keyboardShortcut(.escape, modifiers: [])
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .foregroundColor(.secondary)
             }
 

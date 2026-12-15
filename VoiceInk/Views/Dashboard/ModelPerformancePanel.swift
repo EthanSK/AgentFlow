@@ -71,10 +71,10 @@ struct ModelPerformancePanel: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(6)
-                    .background(AppTheme.Surface.card)
+                    .background(AppTheme.Surface.cardFill)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
         }
     }
 }

@@ -62,7 +62,7 @@ private struct ModelSettingsTabBar: View {
                     )
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
             }
         }
         .padding(.horizontal, 20)

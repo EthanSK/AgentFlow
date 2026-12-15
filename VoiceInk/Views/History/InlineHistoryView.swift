@@ -158,7 +158,7 @@ struct InlineHistoryView: View {
             .padding(.vertical, 6)
             .background(
                 Capsule()
-                    .fill(AppTheme.Surface.card)
+                    .fill(AppTheme.Surface.cardFill)
                     .overlay(Capsule().strokeBorder(AppTheme.Border.card))
             )
             .frame(maxWidth: .infinity)
@@ -181,7 +181,7 @@ struct InlineHistoryView: View {
                 Label("Analyze", systemImage: "chart.bar.xaxis")
                     .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .foregroundColor(.secondary)
 
             Button(action: {
@@ -190,14 +190,14 @@ struct InlineHistoryView: View {
                 Label("Export", systemImage: "square.and.arrow.up")
                     .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .foregroundColor(.secondary)
 
             Button(action: { showDeleteConfirmation = true }) {
                 Label("Delete", systemImage: "trash")
                     .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .foregroundColor(AppTheme.Status.error.opacity(0.80))
 
             Divider()
@@ -208,14 +208,14 @@ struct InlineHistoryView: View {
                     selectedTranscriptions.removeAll()
                 }
                 .font(.system(size: 12, weight: .medium))
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .foregroundColor(.secondary)
             } else {
                 Button("Select All") {
                     Task { await selectAllTranscriptions() }
                 }
                 .font(.system(size: 12, weight: .medium))
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .foregroundColor(.secondary)
             }
         }
@@ -286,7 +286,7 @@ struct InlineHistoryView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .disabled(isLoading)
                 .historyCardSurface()
             }
@@ -479,6 +479,7 @@ extension View {
 // MARK: - History Card Row
 
 struct HistoryCardRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let transcription: Transcription
     let isExpanded: Bool
     let isChecked: Bool
@@ -529,11 +530,14 @@ struct HistoryCardRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .accessibilityIdentifier("history-preview-\(transcription.id)")
                 .padding(.top, 4)
             }
         }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.21), value: isExpanded)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: isChecked)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.17), value: selectedTab)
     }
 
     private var header: some View {
@@ -555,7 +559,7 @@ struct HistoryCardRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
 
             // Copy stays available while collapsed and uses the same complete
             // selected-tab payload as the expanded entry, never listPreview.
@@ -568,9 +572,9 @@ struct HistoryCardRow: View {
                     .font(.caption2.weight(.semibold))
                     .foregroundColor(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeInOut(duration: 0.2), value: isExpanded)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isExpanded)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
         }
     }
 
@@ -605,7 +609,7 @@ struct HistoryCardRow: View {
                                         .fill(selectedTab == tab ? AppTheme.Surface.controlActive : Color.clear)
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SurfActionStyle())
                     }
                     Spacer()
                 }
@@ -631,7 +635,7 @@ struct HistoryCardRow: View {
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfActionStyle())
                     .help("View details")
                 }
             }

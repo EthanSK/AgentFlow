@@ -75,7 +75,7 @@ struct SettingsView: View {
                                 Image(systemName: "minus.circle.fill")
                                     .foregroundColor(.secondary)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(SurfActionStyle())
                         }
                     }
                 }
@@ -159,7 +159,7 @@ struct SettingsView: View {
                                     .frame(width: 26, height: 26)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(SurfActionStyle())
                             .accessibilityLabel("Clear Cancel Recording shortcut")
                             .help("Clear shortcut")
                         }

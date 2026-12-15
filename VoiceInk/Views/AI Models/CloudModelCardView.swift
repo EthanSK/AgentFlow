@@ -137,11 +137,11 @@ struct CloudModelCardView: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(AppTheme.Action.primaryFill)
+                            .fill(AppTheme.Action.primaryFillStyle)
                             .shadow(color: AppTheme.Accent.shadow, radius: 2, x: 0, y: 1)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
             }
             
             if isConfigured {
@@ -202,7 +202,7 @@ struct CloudModelCardView: View {
                             .fill(verificationStatus == .success ? AppTheme.Status.positive : AppTheme.Accent.primary)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .disabled(apiKey.isEmpty || isVerifying)
             }
             

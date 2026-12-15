@@ -316,7 +316,7 @@ private struct LocalProviderDisclosureRow<Content: View>: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
 
             if isExpanded {
                 Divider()

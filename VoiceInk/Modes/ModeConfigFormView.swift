@@ -94,7 +94,7 @@ struct ModeConfigFormView: View {
                         AppCardBackground(isSelected: false, cornerRadius: 18)
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .popover(isPresented: $isShowingIconPicker, arrowEdge: .bottom) {
                 ModeIconPickerView(
                     selectedIcon: $draft.icon,
@@ -114,10 +114,10 @@ struct ModeConfigFormView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(6)
-                    .background(AppTheme.Surface.card)
+                    .background(AppTheme.Surface.cardFill)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .help("Close")
         }
         .padding(.horizontal, 20)
@@ -457,7 +457,7 @@ struct ModeConfigFormView: View {
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .help("Edit prompt")
             }
 
@@ -610,7 +610,7 @@ struct ModeConfigFormView: View {
                 } else {
                     Button("Cancel") { onDismiss() }
                         .keyboardShortcut(.escape, modifiers: [])
-                        .buttonStyle(.plain)
+                        .buttonStyle(SurfActionStyle())
                         .foregroundColor(.secondary)
                 }
 

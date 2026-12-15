@@ -207,7 +207,7 @@ private struct ConfiguredCloudTranscriptionModelRow: View {
             .padding(16)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .background(AppMaterialCardBackground())
         .help(String(format: String(localized: "Manage %@"), providerKey))
     }
@@ -730,10 +730,10 @@ private struct CustomModelEditorHeader: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(6)
-                    .background(AppTheme.Surface.card)
+                    .background(AppTheme.Surface.cardFill)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .help("Close")
         }
         .padding(.horizontal, 20)

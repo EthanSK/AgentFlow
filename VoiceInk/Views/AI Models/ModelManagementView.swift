@@ -227,7 +227,7 @@ struct ModelManagementView: View {
                             AppMaterialCardBackground(isSelected: selectedFilter == filter, cornerRadius: 22)
                         )
                 }
-                .buttonStyle(PlainButtonStyle())
+                .buttonStyle(SurfActionStyle())
             }
         }
         .padding(.bottom, 8)
@@ -287,7 +287,7 @@ struct ModelManagementView: View {
                 .padding(16)
                 .background(AppMaterialCardBackground(cornerRadius: 10))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
 
             InfoTip(
                 "Add a custom fine-tuned Whisper model to use with Agent Flow. Select the downloaded .bin file.",
@@ -326,7 +326,7 @@ struct ModelManagementView: View {
                 .background(AppTheme.Status.warningStrong.opacity(0.12))
                 .cornerRadius(6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

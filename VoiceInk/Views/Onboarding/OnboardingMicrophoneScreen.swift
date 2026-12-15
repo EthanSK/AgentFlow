@@ -102,7 +102,7 @@ struct OnboardingMicrophoneScreen: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 
     private var emptyState: some View {
@@ -144,7 +144,7 @@ struct OnboardingMicrophoneScreen: View {
             }
             .foregroundColor(AppTheme.Text.secondary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Refresh Microphones")
     }
 

@@ -35,9 +35,7 @@ final class AstraSurf: SurfRendering {
         art.position = CGPoint(x: -475, y: -580)
         sky.colors = skyColors
         drawSunset()
-        drawWave()
-        drawShoreBreak()
-        drawRun()
+        drawSets()
         layout(extraSky: 0)
     }
 
@@ -65,6 +63,18 @@ final class AstraSurf: SurfRendering {
     func start() {
         guard !isAnimating else { return }
         shiftLight()
+        // Scale around the waterline, not the top of the window. The
+        // silhouette always extends past both edges of the viewport.
+        let intervals: [(CGFloat, CGFloat, CGFloat)] = [
+            (0, 1, 1), (35, 1.06, 1.09), (18, 1.05, 1.04), (-31, 1.08, 0.95),
+            (-16, 1.04, 1.01), (47, 1.10, 1.14), (22, 1.06, 1.07),
+            (-23, 1.03, 1.01), (0, 1, 1)
+        ]
+        let tide = intervals.map { x, width, height in
+            let t = CGAffineTransform(translationX: x + 475 * (1 - width), y: 720 * (1 - height))
+            return NSValue(caTransform3D: CATransform3DMakeAffineTransform(t.scaledBy(x: width, y: height)))
+        }
+        animate(ride, key: "sets", path: "transform", values: tide, duration: 12.8)
         animate(swell, key: "tide", path: "position",
                 values: positions([(0, 0), (-9, -8), (-14, 1), (1, 7), (9, -3), (0, 0)]), duration: 4.3)
         animate(shoreBreak, key: "wash", path: "position",
@@ -100,7 +110,7 @@ final class AstraSurf: SurfRendering {
 
     func stop() {
         guard isAnimating || isCarving else { return }
-        for layer in [camera, sky, swell, reflection, silver, shoreBreak, lace, gulls] {
+        for layer in [camera, sky, ride, swell, reflection, silver, shoreBreak, lace, gulls] {
             layer.removeAllAnimations()
         }
         for (layer, key, _) in sequence { layer.removeAnimation(forKey: key) }
@@ -197,8 +207,85 @@ final class AstraSurf: SurfRendering {
         }
     }
 
+    // Ethan’s “waves ... move along and change over time”. Carry the rider,
+    // spray and breaking faces together. The two longer swells travel *through*
+    // the water at different speeds, independent of each turn. — GPT-6.3 Astra
+    private func drawSets() {
+        // Each path has the same cubic topology. Match values AND velocities
+        // across the join by sampling only whole cycles of the three components.
+        func train(_ layer: CALayer, baseline: CGFloat, height: CGFloat,
+                   period: CFTimeInterval, spacing: CGFloat, color: UInt32) {
+            let y0 = baseline
+            let frames = 96
+            var faces = [CGPath]()
+            var tips = [CGPath]()
+            var trails = [CGPath]()
+            for frame in 0...frames {
+                let angle = 2 * CGFloat.pi * CGFloat(frame % frames) / CGFloat(frames)
+                func sea(_ x: CGFloat) -> CGFloat {
+                    let wave = x / spacing * 2 * .pi
+                    let phase = wave + angle * 3 + 0.42 * sin(0.61 * wave + angle)
+                    let energy = 0.79 + 0.21 * cos(0.37 * wave + angle * 2)
+                    let roll = sin(phase) + 0.28 * cos(phase * 2 + 0.55)
+                    return y0 + height * (energy * roll + 0.25 * sin(wave * 1.46 + angle * 4))
+                }
+                let lip = CGMutablePath()
+                let width = CGFloat(14)
+                lip.move(to: CGPoint(x: -70, y: sea(-70)))
+                for i in -5..<73 {
+                    let x = CGFloat(i) * width
+                    let y = lip.currentPoint.y
+                    let next = sea(x + width)
+                    let before = sea(x - width)
+                    let after = sea(x + width * 2)
+                    lip.addCurve(to: CGPoint(x: x + width, y: next),
+                                 control1: CGPoint(x: x + width / 3, y: y + (next - before) / 6),
+                                 control2: CGPoint(x: x + width * 2 / 3, y: next - (after - y) / 6))
+                }
+                tips.append(lip.copy()!)
+                let wake = CGMutablePath()
+                for i in 0..<7 {
+                    let x = CGFloat(i) * spacing * 0.54 - 37 + 21 * sin(angle + CGFloat(i))
+                    let y = sea(x) + height * 0.32 + 2
+                    wake.move(to: CGPoint(x: x, y: y))
+                    wake.addQuadCurve(to: CGPoint(x: x + 72, y: sea(x + 72) + 6),
+                                      control: CGPoint(x: x + 26, y: sea(x + 26) + 5))
+                }
+                trails.append(wake)
+                lip.addLine(to: CGPoint(x: lip.currentPoint.x, y: 810))
+                lip.addLine(to: CGPoint(x: -70, y: 810))
+                lip.closeSubpath()
+                faces.append(lip)
+            }
+            func band(_ paths: [CGPath], ink: CGColor, stroke: CGFloat = 0) {
+                let shape = CAShapeLayer()
+                shape.path = paths.first
+                shape.fillColor = stroke > 0 ? nil : ink
+                shape.strokeColor = stroke > 0 ? ink : nil
+                shape.lineWidth = stroke
+                shape.lineCap = .round
+                layer.addSublayer(shape)
+                let animation = CAKeyframeAnimation(keyPath: "path")
+                animation.values = paths
+                animation.duration = period
+                animation.repeatCount = .infinity
+                sequence.append((shape, "rollingWave", animation))
+            }
+            band(faces, ink: surfPigment(color, 0.57))
+            band(tips, ink: surfPigment(0x8AFFEC, 0.45), stroke: height * 0.33)
+            band(tips, ink: surfPigment(0xFDFFEF, 0.84), stroke: 1.5)
+            band(trails, ink: surfPigment(0xB0FFEC, 0.62), stroke: 1.2)
+        }
+        train(art, baseline: 613, height: 16, period: 13.7, spacing: 286, color: 0x1758A0)
+        art.addSublayer(ride)
+        drawWave()
+        drawShoreBreak()
+        train(ride, baseline: 767, height: 23, period: 9.1, spacing: 382, color: 0x081B67)
+        drawRun()
+    }
+
     private func drawWave() {
-        art.addSublayer(swell)
+        ride.addSublayer(swell)
         let rim = curve(-56, 555, (31, 402, 160, 365, 252, 444),
                         (297, 484, 277, 523, 255, 534), (260, 490, 217, 467, 182, 478),
                         (101, 503, 84, 596, 168, 626), (320, 681, 444, 605, 584, 621),
@@ -287,7 +374,7 @@ final class AstraSurf: SurfRendering {
     }
 
     private func drawShoreBreak() {
-        art.addSublayer(shoreBreak)
+        ride.addSublayer(shoreBreak)
         let lip = curve(-57, 678, (127, 718, 296, 757, 507, 697),
                         (685, 647, 758, 535, 900, 560), (944, 567, 962, 549, 1010, 538))
         paint(shoreBreak, in: CGRect(x: -46, y: 493, width: 1042, height: 311)) { p in
@@ -353,7 +440,7 @@ final class AstraSurf: SurfRendering {
         let count = 114
         let frames = (0...count).map { RideFrame(CGFloat($0) / CGFloat(count)) }
         let poster = frames[0]
-        art.addSublayer(rider)
+        ride.addSublayer(rider)
         rider.position = poster.center
         cycle(rider, "line", "position", frames.map { NSValue(point: $0.center) })
 
@@ -410,7 +497,7 @@ final class AstraSurf: SurfRendering {
                 let anchor = CGPoint(x: point.x, y: point.y + 5)
                 fan.position = anchor
                 fan.opacity = 0
-                art.insertSublayer(fan, below: rider)
+                ride.insertSublayer(fan, below: rider)
                 let reach: CGFloat = impact == 2 ? 0.56 : 1
                 let seed = 104*i + 67*plane
                 paint(fan, in: CGRect(x: -244, y: -193, width: 488, height: 222)) { p in

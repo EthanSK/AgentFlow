@@ -71,7 +71,7 @@ struct NativeAppleLanguageAssetControl: View {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.system(size: 14, weight: .semibold))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .controlSize(.small)
             .frame(width: 28, height: 24)
         case .downloading:
@@ -96,7 +96,7 @@ struct NativeAppleLanguageAssetControl: View {
                     Image(systemName: "exclamationmark.circle")
                         .font(.system(size: 14, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .controlSize(.small)
                 .frame(width: 28, height: 24)
                 .popover(isPresented: $showReservationLimitPopover) {
@@ -113,7 +113,7 @@ struct NativeAppleLanguageAssetControl: View {
                 Image(systemName: "arrow.clockwise.circle.fill")
                     .font(.system(size: 14, weight: .semibold))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .controlSize(.small)
             .frame(width: 28, height: 24)
         }
@@ -195,7 +195,7 @@ struct NativeAppleLanguageAssetControl: View {
             .padding(.horizontal, 7)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help(String(format: String(localized: "Remove %@ from reserved Apple Speech languages."), languageDisplayName(for: identifier)))
     }
 

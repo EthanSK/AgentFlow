@@ -71,7 +71,7 @@ struct VocabularyView: View {
                                 .foregroundColor(.secondary)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfActionStyle())
                     .help("Sort alphabetically")
 
                     FlowLayout(spacing: 8) {

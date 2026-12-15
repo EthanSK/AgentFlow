@@ -17,7 +17,7 @@ struct VoiceInkButton: View {
                         .fill(isDisabled ? AppTheme.Accent.disabled : AppTheme.Action.primaryFill)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(isDisabled)
     }
 }
@@ -86,7 +86,7 @@ struct DefaultModeIndicator: View {
         .frame(height: 24)
         .background {
             Capsule()
-                .fill(AppTheme.Surface.card)
+                .fill(AppTheme.Surface.cardFill)
         }
         .overlay {
             Capsule()
@@ -182,7 +182,7 @@ struct ConfigurationRow: View {
                         .stroke(AppTheme.Border.control, lineWidth: 0.5)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Edit mode")
         .accessibilityLabel("Edit mode")
     }
@@ -257,7 +257,7 @@ struct ConfigurationRow: View {
             .padding(.vertical, 12)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppMaterialCardBackground.fill)
+            .background(AppTheme.Surface.cardFill)
             
             if hasVisibleMetadata {
                 Divider()
@@ -380,7 +380,7 @@ struct ConfigurationRow: View {
                 }
                 .padding(.vertical, 6)
                 .padding(.horizontal, 16)
-                .background(AppTheme.Surface.card)
+                .background(AppTheme.Surface.cardFill)
             }
     }
     .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -459,6 +459,6 @@ struct AppGridItem: View {
                     .stroke(isSelected ? AppTheme.Accent.primary : Color.clear, lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 }

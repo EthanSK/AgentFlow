@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 struct OnboardingView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var hasCompletedOnboardingV2: Bool
     @EnvironmentObject var fluidAudioModelManager: FluidAudioModelManager
     @EnvironmentObject var aiService: AIService
@@ -186,8 +187,9 @@ struct OnboardingView: View {
             }
         }
         .frame(minWidth: 820, minHeight: 680)
-        .animation(.easeInOut(duration: 0.22), value: coordinator.stage)
-        .animation(.easeInOut(duration: 0.18), value: shouldShowSkipOnboardingButton)
+        .surfWindowStyle()
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: coordinator.stage)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: shouldShowSkipOnboardingButton)
         .alert("Skip onboarding?", isPresented: $isShowingSkipOnboardingConfirmation) {
             Button("Continue", role: .cancel) { }
             Button("Skip Onboarding", role: .destructive) {
@@ -256,7 +258,7 @@ struct OnboardingView: View {
                         .fill(AppTheme.Surface.control.opacity(0.55))
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Skip onboarding")
     }
 }

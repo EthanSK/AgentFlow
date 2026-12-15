@@ -26,10 +26,10 @@ struct InfoTip: View {
                 .padding(5)
                 .contentShape(Rectangle())
         }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .popover(isPresented: $isShowingTip) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let url = learnMoreLink {
+                    if learnMoreLink != nil {
                         (
                             message
                                 .foregroundColor(.secondary)

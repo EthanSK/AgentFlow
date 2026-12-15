@@ -105,17 +105,24 @@ final class RecorderControlsHostingView: NSHostingView<AnyView> {
 /// Transcript instances live inside the scroll document so wheel/trackpad input
 /// can still reach that exact scroll view without a global mouse monitor.
 struct RecorderPanelDragSurface: NSViewRepresentable {
+    var resetsPlacementOnDoubleClick = false
     var onClick: (() -> Void)? = nil
     func makeNSView(context: Context) -> RecorderPanelDragView {
         let view = RecorderPanelDragView()
-        view.onClick = onClick
+        updateNSView(view, context: context)
         return view
     }
-    func updateNSView(_ view: RecorderPanelDragView, context: Context) { view.onClick = onClick }
+    func updateNSView(_ view: RecorderPanelDragView, context: Context) {
+        view.onClick = onClick
+        view.resetsPlacementOnDoubleClick = resetsPlacementOnDoubleClick
+    }
 }
 
 final class RecorderPanelDragView: NSView {
     var onClick: (() -> Void)?
+    var resetsPlacementOnDoubleClick = false
+    private weak var firstClickPanel: MiniRecorderPanel?
+    private var resetOnRelease = false
     private var pointerStart: NSPoint?
     private var windowStart: NSPoint?
     private var hasDragged = false
@@ -124,6 +131,11 @@ final class RecorderPanelDragView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let panel = window as? MiniRecorderPanel else { return }
+        // Ethan’s “double-click the normal text area” uses AppKit’s click
+        // count. The first click still works immediately. A second press
+        // may become a drag, so decide on mouse-up. — GPT-6.3 Astra
+        resetOnRelease = resetsPlacementOnDoubleClick && event.clickCount == 2 && firstClickPanel === panel
+        firstClickPanel = nil
         pointerStart = panel.convertPoint(toScreen: event.locationInWindow)
         windowStart = panel.frame.origin
         hasDragged = false
@@ -154,7 +166,17 @@ final class RecorderPanelDragView: NSView {
         pointerStart = nil
         windowStart = nil
         hasDragged = false
-        if clicked { onClick?() }
+        let shouldReset = resetOnRelease
+        resetOnRelease = false
+        guard clicked else { return }
+        if shouldReset, let placement = (window as? MiniRecorderPanel)?.placement {
+            placement.reset()
+        } else {
+            if resetsPlacementOnDoubleClick && event.clickCount == 1 {
+                firstClickPanel = window as? MiniRecorderPanel
+            }
+            onClick?()
+        }
     }
 
     override func scrollWheel(with event: NSEvent) {

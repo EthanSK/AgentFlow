@@ -28,7 +28,7 @@ struct ModeSettingsQuickSwitchTip: View {
                     .background(AppTheme.Surface.control)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .help("Dismiss")
             .accessibilityLabel("Dismiss shortcut tip")
         }

@@ -14,7 +14,7 @@ struct AddIconButton: View {
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(isDisabled ? .tertiary : .secondary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help(helpText)
         .accessibilityLabel(helpText)
         .disabled(isDisabled)

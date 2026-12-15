@@ -442,11 +442,11 @@ struct RecorderTypedInputTests {
             #expect(host.hitTest(point) === drag)
             var clicks = 0
             drag.onClick = { clicks += 1 }
-            func mouse(_ type: NSEvent.EventType, offset: CGFloat = 0) throws -> NSEvent {
+            func mouse(_ type: NSEvent.EventType, offset: CGFloat = 0, count: Int = 1) throws -> NSEvent {
                 try #require(NSEvent.mouseEvent(with: type,
                     location: NSPoint(x: point.x + offset, y: point.y), modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                    context: nil, eventNumber: 1, clickCount: count, pressure: 1))
             }
             NSApp.sendEvent(try mouse(.leftMouseDown))
             NSApp.sendEvent(try mouse(.leftMouseUp))
@@ -489,6 +489,53 @@ struct RecorderTypedInputTests {
             #expect(scroll.contentView.bounds.origin.y != before,
                 "scale=\(scale) window=\(event.windowNumber) location=\(event.locationInWindow) scrollFrame=\(scroll.convert(scroll.bounds, to: nil)) flags=\(event.modifierFlags.rawValue) deltaY=\(event.scrollingDeltaY) deltaX=\(event.scrollingDeltaX) phase=\(event.phase.rawValue) documentHeight=\(scroll.documentView?.frame.height ?? 0)")
             #expect(panel.frame.origin.x == 130 && clicks == 1)
+
+            // Keep the native double click local to the very same read-only
+            // area. Neither a drag followed by a click nor a double-click
+            // drag may clear a saved position. — GPT-6.3 Astra
+            let bounds = CGRect(x: 0, y: 0, width: 1600, height: 950)
+            let placement = MiniRecorderPlacement(screenFrame: bounds, visibleFrame: bounds, display: nil)
+            panel.placement = placement
+            placement.panel = panel
+            placement.move(to: panel.frame.origin)
+            func press(_ count: Int, moving: Bool = false) throws {
+                NSApp.sendEvent(try mouse(.leftMouseDown, count: count))
+                if moving { NSApp.sendEvent(try mouse(.leftMouseDragged, offset: 14, count: count)) }
+                NSApp.sendEvent(try mouse(.leftMouseUp, count: count))
+            }
+            try press(2)
+            #expect(placement.choice != nil)
+            try press(1)
+            try press(2, moving: true)
+            #expect(placement.choice != nil)
+            try press(1)
+            #expect(placement.choice != nil)
+            let beforeReset = clicks
+            try press(2)
+            #expect(placement.choice == nil)
+            #expect(clicks == beforeReset)
+            #expect(NSApp.keyWindow === originalKeyWindow)
+
+            // A tall panel with one short line still has a draggable, resettable
+            // read-only area below that line. — GPT-6.3 Astra
+            panel.setFrame(NSRect(x: 100, y: 100, width: 320 * scale, height: 140 * scale), display: true)
+            let short = ScaledRecorderHostingView(rootView: AnyView(LiveTranscriptView(
+                text: "Short preview.", selectionReferences: [], height: 140, width: 320, dragsWindow: true
+            ).frame(width: 320, height: 140)), scale: scale)
+            panel.contentView = short
+            short.layoutSubtreeIfNeeded()
+            try await waitForCompletion {
+                guard let area = dragView(in: short) else { return false }
+                return short.hitTest(point) === area
+            }
+            let area = try #require(dragView(in: short))
+            #expect(short.hitTest(point) === area)
+            placement.move(to: panel.frame.origin)
+            try press(1)
+            #expect(placement.choice != nil)
+            try press(2)
+            #expect(placement.choice == nil)
+            #expect(NSApp.keyWindow === originalKeyWindow)
         }
     }
 

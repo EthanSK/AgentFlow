@@ -65,7 +65,7 @@ struct TranscriptionDetailView: View {
                         .padding(.vertical, 6)
                         .background(
                             RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                                .fill(AppTheme.Surface.materialCard)
+                                .fill(AppTheme.Surface.cardFill)
                                 .overlay {
                                     RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
                                         .strokeBorder(AppTheme.Border.card, lineWidth: 1)
@@ -120,7 +120,7 @@ private struct MessageBubble: View {
                             }
                     } else {
                         RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                            .fill(AppTheme.Surface.materialCard)
+                            .fill(AppTheme.Surface.cardFill)
                             .overlay(
                                 RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
                                     .strokeBorder(AppTheme.Border.subtle, lineWidth: 1)

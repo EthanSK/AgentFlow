@@ -47,7 +47,7 @@ struct RecorderTranscriptionModelButton: View {
             modelIcon(displayedModel, size: buttonSize)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .accessibilityLabel(modelHelp)
         .accessibilityIdentifier("recorder.transcriptionModel")
         .help(modelHelp)
@@ -96,7 +96,7 @@ struct RecorderTranscriptionModelButton: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(SurfActionStyle())
                             .accessibilityIdentifier("recorder.transcriptionModel." + model.name)
                         }
                     }

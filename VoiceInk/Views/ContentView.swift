@@ -30,6 +30,7 @@ struct ContentView: View {
     @State private var selectedView: ViewType = .openingDestination()
 
     @AppStorage(SurfStyle.key) private var surfStyle = SurfStyle.astra
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingSurf = false
 
     var body: some View {
@@ -38,12 +39,12 @@ struct ContentView: View {
 
             detailContent
         }
-        .tint(AppTheme.Accent.primary)
         .frame(width: 950)
         .frame(minHeight: 730)
         // A full History can cover the ride. Keep its search, selection and
         // scroll position mounted while comparing the two cuts. — GPT-6.3 Astra
         .opacity(showingSurf ? 0 : 1)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: showingSurf)
         .disabled(showingSurf)
         .allowsHitTesting(!showingSurf)
         .accessibilityHidden(showingSurf)
@@ -58,6 +59,9 @@ struct ContentView: View {
         .overlay(alignment: .topLeading) {
             surfControls
         }
+        .modifier(FableRootChrome())
+        .environment(\.surfStyle, surfStyle)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: surfStyle)
         .onAppear {
             logger.notice("ContentView appeared")
         }
@@ -76,8 +80,24 @@ struct ContentView: View {
     }
 
     private var surfControls: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                if surfStyle == .astra {
+                    AstraWordmark().transition(.opacity)
+                } else {
+                    FableWordmark().transition(.opacity)
+                }
+            }
+            .frame(width: 196, height: 36)
+            .padding(.top, 4)
+            selector
+        }
+        .frame(width: 220)
+    }
+
+    private var selector: some View {
         HStack(spacing: 8) {
-            Picker("Surf animation", selection: $surfStyle) {
+            Picker("Appearance", selection: $surfStyle) {
                 ForEach(SurfStyle.allCases, id: \.self) { style in
                     Text(verbatim: style.rawValue).tag(style)
                 }
@@ -110,15 +130,24 @@ struct ContentView: View {
                 .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
+        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: showingSurf)
         .accessibilityLabel(showingSurf ? "Close preview" : "Preview animation")
         .accessibilityIdentifier("surf-preview")
     }
 
     @ViewBuilder
     private var detailContent: some View {
-        detailView(for: selectedView)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Only a destination change replaces the page. Switching artists
+        // should not clear an in-progress search or draft. — GPT-6.3 Astra
+        ZStack {
+            detailView(for: selectedView)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .id(selectedView)
+                // Limit the fade to the entering and departing pages. Don't
+                // animate every field layout during a page switch. — GPT-6.3 Astra
+                .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.18)))
+        }
     }
 
     @ViewBuilder

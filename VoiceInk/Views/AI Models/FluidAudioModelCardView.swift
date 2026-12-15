@@ -137,9 +137,9 @@ struct FluidAudioModelCardView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(AppTheme.Action.primaryFill))
+                    .background(Capsule().fill(AppTheme.Action.primaryFillStyle))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .disabled(isDownloading)
             }
 

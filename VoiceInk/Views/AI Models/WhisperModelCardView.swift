@@ -121,11 +121,11 @@ struct WhisperModelCardView: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(AppTheme.Action.primaryFill)
+                            .fill(AppTheme.Action.primaryFillStyle)
                             .shadow(color: AppTheme.Accent.shadow, radius: 2, x: 0, y: 1)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .disabled(isDownloading)
             }
             
@@ -250,6 +250,6 @@ func modelStatusPill(_ text: String, systemImage: String) -> some View {
         .foregroundColor(Color(.secondaryLabelColor))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(AppTheme.Surface.card)
+        .background(AppTheme.Surface.cardFill)
         .clipShape(Capsule())
 }

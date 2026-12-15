@@ -241,7 +241,7 @@ struct TranscriptionHistoryView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(SurfActionStyle())
                                 .disabled(isLoading)
                             }
                         }
@@ -328,14 +328,14 @@ struct TranscriptionHistoryView: View {
                 Button("Deselect All") {
                     selectedTranscriptions.removeAll()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
             } else {
                 Button("Select All") {
                     Task { await selectAllTranscriptions() }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
             }
@@ -351,7 +351,7 @@ struct TranscriptionHistoryView: View {
                         .font(.system(size: 14, weight: .regular))
                         .foregroundColor(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .help("Analyze")
 
                 Button(action: {
@@ -361,7 +361,7 @@ struct TranscriptionHistoryView: View {
                         .font(.system(size: 14, weight: .regular))
                         .foregroundColor(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .help("Export")
 
                 Button(action: { showDeleteConfirmation = true }) {
@@ -369,7 +369,7 @@ struct TranscriptionHistoryView: View {
                         .font(.system(size: 14, weight: .regular))
                         .foregroundColor(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .help("Delete")
             }
 

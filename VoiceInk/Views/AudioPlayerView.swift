@@ -300,7 +300,7 @@ private struct CircleIconButton: View {
                         .foregroundStyle(.primary)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 }
 
@@ -332,7 +332,7 @@ private struct AsyncCircleButton: View {
                     }
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 }
 
@@ -417,7 +417,7 @@ struct AudioPlayerView: View {
                                     .foregroundStyle(.primary)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfActionStyle())
                     .help("Playback speed")
 
                     modeSelectorButton
@@ -509,7 +509,7 @@ struct AudioPlayerView: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .opacity(selectedMode == nil ? 0.4 : 1.0)
         .help(selectedMode.map { "Mode: \($0.name)" } ?? "Select mode")
         .popover(isPresented: $showModePopover, arrowEdge: .bottom) {

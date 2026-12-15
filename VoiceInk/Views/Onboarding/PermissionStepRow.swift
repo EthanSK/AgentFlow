@@ -88,7 +88,7 @@ struct PermissionStepRow: View {
                         .fill(AppTheme.Action.primaryFill)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 
     private var statusBadge: some View {
@@ -121,7 +121,7 @@ struct PermissionStepRow: View {
                 onQuit()
             }
             .font(.system(size: 12, weight: .semibold))
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .foregroundColor(AppTheme.Action.secondaryForeground)
         }
     }

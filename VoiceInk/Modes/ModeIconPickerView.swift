@@ -218,7 +218,7 @@ private struct ModeIconButton: View {
                             .strokeBorder(isSelected ? AppTheme.Accent.primary : Color.gray.opacity(0.25), lineWidth: isSelected ? 2 : 1)
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
 
             if isRemovable {
                 Button(action: removeAction) {
@@ -250,7 +250,7 @@ private struct AddEmojiButton: View {
                         .strokeBorder(Color.gray.opacity(0.25), lineWidth: 1)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Add custom emoji")
     }
 }

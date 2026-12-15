@@ -145,7 +145,7 @@ struct TriggerPickerPopover: View {
                         .foregroundColor(.secondary)
                         .font(.system(size: 12))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
             }
         }
         .padding(.horizontal, 12)
@@ -276,9 +276,9 @@ struct TriggerPickerPopover: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.Surface.card))
+            .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.Surface.cardFill))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(isUnavailable)
     }
 
@@ -325,7 +325,7 @@ struct TriggerPickerPopover: View {
             .contentShape(Rectangle())
             .background(RoundedRectangle(cornerRadius: 8).fill(isSelected ? Color(nsColor: .unemphasizedSelectedContentBackgroundColor) : Color.clear))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(claimedBy != nil)
     }
 

@@ -46,7 +46,7 @@ struct ShortcutRecorder: View {
                     isRecording: recorder.isRecording
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .accessibilityLabel(accessibilityLabel)
             .help(accessibilityLabel)
 

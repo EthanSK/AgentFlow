@@ -40,6 +40,7 @@ struct RecorderVersionPresentation: Equatable {
 /// The build increments for every installed release; keep the whole identifier
 /// in one unwrapped label in both recorder layouts.
 struct RecorderVersionLabel: View {
+    @Environment(\.surfStyle) private var surfStyle
     private static let marketingVersion = Bundle.main.object(
         forInfoDictionaryKey: "CFBundleShortVersionString"
     ) as? String
@@ -55,7 +56,7 @@ struct RecorderVersionLabel: View {
     var body: some View {
         Text(Self.presentation.text)
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(LinearGradient(colors: [.white, AppTheme.Surf.foam],
+            .foregroundStyle(LinearGradient(colors: [.white, surfStyle.recorderAccent],
                                             startPoint: .leading, endPoint: .trailing))
             .lineLimit(1)
             .multilineTextAlignment(.center)
@@ -99,7 +100,7 @@ struct RecorderToggleButton: View {
             }
             .foregroundColor(disabled ? .white.opacity(0.3) : (isEnabled ? .white : .white.opacity(0.6)))
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(SurfActionStyle())
         .disabled(disabled)
     }
 }
@@ -140,7 +141,7 @@ struct RecorderRecordButton: View {
         Button(action: action) {
             buttonFace
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(isDisabled)
         .help(accessibilityLabel)
         .accessibilityLabel(Text(accessibilityLabel))
@@ -260,7 +261,7 @@ struct RecorderCloseButton: View {
             .frame(width: 21, height: 21)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Close")
     }
 }
@@ -315,7 +316,7 @@ struct RecorderCancelButton: View {
             .frame(width: 21, height: 21)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Stop and save draft (no paste)")
         .accessibilityLabel(Text("Stop and save recording draft"))
     }
@@ -532,12 +533,16 @@ struct LiveTranscriptView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
+                    // Keep the entire draggable transcript active after the
+                    // user stretches a short preview. Its editable line and
+                    // control bar remain separate. — GPT-6.3 Astra
+                    .frame(minHeight: dragsWindow ? max(0, height - editorHeight) : nil, alignment: .topLeading)
                     .overlay {
                         if dragsWindow {
                             // The read-only preview is a drag handle, not the
                             // editable NSTextView below. Keep this INSIDE the
                             // scroll document so wheel input still scrolls it.
-                            RecorderPanelDragSurface(onClick: {
+                            RecorderPanelDragSurface(resetsPlacementOnDoubleClick: true, onClick: {
                                 if typedInput != nil { typingFocusRequest = UUID() }
                             })
                         }
@@ -607,7 +612,7 @@ struct RecorderPauseButton<S: RecorderStateProvider & ObservableObject>: View {
                 .foregroundStyle(stateProvider.recordingState == .paused ? .white : .white.opacity(0.75))
                 .frame(width: 24, height: 24)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(stateProvider.microphoneTransitionPending || !stateProvider.recordingState.isRecordingOrPaused)
         .help(actionTitle)
         .accessibilityLabel(actionTitle)
@@ -625,7 +630,7 @@ struct RecorderMicrophoneButton<S: RecorderStateProvider & ObservableObject>: Vi
                 .foregroundStyle(stateProvider.microphoneOff ? .orange : .white.opacity(0.75))
                 .frame(width: 24, height: 24)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(stateProvider.microphoneTransitionPending || stateProvider.recordingState == .starting)
         .help(stateProvider.microphoneOff ? String(localized: "Turn microphone on") : String(localized: "Turn microphone off"))
         .accessibilityLabel(stateProvider.microphoneOff ? String(localized: "Turn microphone on") : String(localized: "Turn microphone off"))
@@ -1165,7 +1170,7 @@ struct AssistantPanelView: View {
                     .background(canSendDraft ? Color.white.opacity(0.88) : Color.white.opacity(0.10))
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .disabled(!canSendDraft)
             .help("Send follow up")
         }

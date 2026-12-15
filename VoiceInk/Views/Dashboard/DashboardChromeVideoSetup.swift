@@ -20,7 +20,7 @@ struct DashboardChromeVideoSetup: View {
                     Text("Set Up").font(.system(size: 20, weight: .bold, design: .rounded))
                     Spacer()
                     Button("Not Now", action: onHide)
-                        .buttonStyle(.plain)
+                        .buttonStyle(SurfActionStyle())
                         .foregroundStyle(.secondary)
                         .help("Reopen Chrome Video Setup from Help & Resources.")
                 }

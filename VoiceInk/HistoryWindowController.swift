@@ -31,6 +31,7 @@ class HistoryWindowController: NSObject, NSWindowDelegate {
 
     private func createHistoryWindow(modelContainer: ModelContainer, engine: VoiceInkEngine) -> NSWindow {
         let historyView = TranscriptionHistoryView()
+            .surfWindowStyle()
             .modelContainer(modelContainer)
             .environmentObject(engine)
             .environmentObject(engine.enhancementService!)

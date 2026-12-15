@@ -33,7 +33,7 @@ struct TranscriptionListItem: View {
                         .padding(.vertical, 3)
                         .background(
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(AppTheme.Surface.card)
+                                .fill(AppTheme.Surface.cardFill)
                         )
                         .foregroundColor(.secondary)
                 }
@@ -83,6 +83,6 @@ struct CircularCheckboxStyle: ToggleStyle {
                 .foregroundColor(configuration.isOn ? AppTheme.Selection.foreground : .secondary)
                 .font(.system(size: 18))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 }

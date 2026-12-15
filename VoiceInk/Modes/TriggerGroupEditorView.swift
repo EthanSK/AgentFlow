@@ -73,7 +73,7 @@ struct TriggerGroupEditorView: View {
                             .foregroundStyle(.secondary)
                             .font(.system(size: 12))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfActionStyle())
                 }
             }
             .padding(.horizontal, 12)
@@ -112,7 +112,7 @@ struct TriggerGroupEditorView: View {
                         .padding(.vertical, 5)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfActionStyle())
                 }
             }
         }
@@ -131,9 +131,9 @@ struct TriggerGroupEditorView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.Surface.card))
+            .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.Surface.cardFill))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 
     private func groupAppRow(_ appConfig: AppConfig) -> some View {

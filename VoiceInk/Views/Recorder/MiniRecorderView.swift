@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
+    @Environment(\.surfStyle) private var surfStyle
     @ObservedObject var stateProvider: S
     let liveTranscriptHeight: CGFloat
     var liveTranscriptWidth: CGFloat = MiniRecorderLayoutMetrics.liveTranscriptWidth
@@ -175,7 +176,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                             .frame(width: 26, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfActionStyle())
                     .help("Reset the recorder’s size and position on this display")
                     .accessibilityLabel("Reset recorder size and position")
                     .accessibilityIdentifier("reset-recorder-frame")
@@ -220,7 +221,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     width: liveTranscriptWidth,
                     dragsWindow: true
                 )
-                Divider().background(AppTheme.Surf.foam.opacity(0.35))
+                Divider().background(surfStyle.recorderAccent.opacity(0.35))
             }
         }
     }
@@ -234,7 +235,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     onSend: onAssistantFollowUp,
                     height: min(MiniRecorderLayoutMetrics.assistantPanelHeight, maximumContextHeight)
                 )
-                Divider().background(AppTheme.Surf.foam.opacity(0.35))
+                Divider().background(surfStyle.recorderAccent.opacity(0.35))
             } else {
                 transcriptSection
             }

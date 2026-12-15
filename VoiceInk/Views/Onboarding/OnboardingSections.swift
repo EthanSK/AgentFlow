@@ -119,7 +119,7 @@ struct OnboardingBottomBar: View {
                     .frame(width: Metrics.controlButtonWidth, height: Metrics.buttonHeight)
                     .background(AppMaterialCardBackground(cornerRadius: AppTheme.Radius.control))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
         } else {
             AppTheme.Surface.clear
                 .frame(width: Metrics.controlButtonWidth, height: Metrics.buttonHeight)
@@ -136,10 +136,10 @@ struct OnboardingBottomBar: View {
                 .frame(minWidth: Metrics.controlButtonWidth, minHeight: Metrics.buttonHeight)
                 .background(
                     RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                        .fill(isPrimaryEnabled ? AppTheme.Action.primaryFill : AppTheme.Surface.window)
+                        .fill(isPrimaryEnabled ? AnyShapeStyle(AppTheme.Action.primaryFillStyle) : AnyShapeStyle(AppTheme.Surface.window))
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(!isPrimaryEnabled)
     }
 }
@@ -262,7 +262,7 @@ private struct SegmentedProgressRing: View {
                 .foregroundColor(AppTheme.Text.primary)
         }
         .frame(width: 46, height: 46)
-        .background(Circle().fill(AppTheme.Surface.card))
+        .background(Circle().fill(AppTheme.Surface.cardFill))
     }
 
     private func segmentStart(_ index: Int) -> CGFloat {

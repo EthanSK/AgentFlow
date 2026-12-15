@@ -2,6 +2,7 @@ import SwiftUI
 
 // Enhancement Prompt Popover for recorder views
 struct EnhancementPromptPopover: View {
+    @Environment(\.surfStyle) private var surfStyle
     @EnvironmentObject var enhancementService: AIEnhancementService
     @ObservedObject private var modeManager = ModeManager.shared
     @State private var selectedPrompt: CustomPrompt?
@@ -66,7 +67,7 @@ struct EnhancementPromptPopover: View {
         .frame(width: 200)
         .frame(maxHeight: 340)
         .padding(.vertical, 8)
-        .background(AppTheme.Surf.recorder)
+        .background(surfStyle.recorderMenu)
         .environment(\.colorScheme, .dark)
         .onAppear {
             refreshSelectedPrompt()
@@ -87,6 +88,7 @@ struct EnhancementPromptPopover: View {
 
 // Row view for each enhancement prompt in the popover
 struct EnhancementPromptRow: View {
+    @Environment(\.surfStyle) private var surfStyle
     let prompt: CustomPrompt
     let isSelected: Bool
     let isDisabled: Bool
@@ -112,8 +114,8 @@ struct EnhancementPromptRow: View {
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .background(isSelected ? AppTheme.Surf.foam.opacity(0.18) : Color.clear)
+        .buttonStyle(SurfActionStyle())
+        .background(isSelected ? surfStyle.recorderAccent.opacity(0.18) : Color.clear)
         .cornerRadius(4)
     }
 }

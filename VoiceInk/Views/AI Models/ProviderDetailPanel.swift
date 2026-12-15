@@ -73,10 +73,10 @@ struct ProviderDetailPanel: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(.secondary)
                     .padding(6)
-                    .background(AppTheme.Surface.card)
+                    .background(AppTheme.Surface.cardFill)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .help("Close")
         }
         .padding(.horizontal, 20)
@@ -223,7 +223,7 @@ struct ProviderDetailPanel: View {
                     .padding(.vertical, 8)
                     .background(neutralLinkButtonBackground)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .help(String(format: String(localized: "Open %@ API key page"), descriptor.displayName))
             }
         }

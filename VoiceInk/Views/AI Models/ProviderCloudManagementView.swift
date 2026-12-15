@@ -262,7 +262,7 @@ private struct ProviderListRow: View {
             .contentShape(Rectangle())
             .padding(14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .background(ProviderSurface(isActive: isSelected, cornerRadius: 10))
     }
 

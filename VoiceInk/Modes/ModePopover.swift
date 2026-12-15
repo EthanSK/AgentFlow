@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ModePopover: View {
+    @Environment(\.surfStyle) private var surfStyle
     @ObservedObject var modeManager = ModeManager.shared
     let selectedModeId: UUID?
     let onSelect: ((ModeConfig) -> Void)?
@@ -63,12 +64,13 @@ struct ModePopover: View {
         .frame(width: 180)
         .frame(maxHeight: 340)
         .padding(.vertical, 8)
-        .background(AppTheme.Surf.recorder)
+        .background(surfStyle.recorderMenu)
         .environment(\.colorScheme, .dark)
     }
 }
 
 struct ModeRow: View {
+    @Environment(\.surfStyle) private var surfStyle
     let config: ModeConfig
     let isSelected: Bool
     let action: () -> Void
@@ -96,8 +98,8 @@ struct ModeRow: View {
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .background(isSelected ? AppTheme.Surf.foam.opacity(0.18) : Color.clear)
+        .buttonStyle(SurfActionStyle())
+        .background(isSelected ? surfStyle.recorderAccent.opacity(0.18) : Color.clear)
         .cornerRadius(4)
     }
 } 

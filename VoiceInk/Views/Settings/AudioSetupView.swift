@@ -182,7 +182,7 @@ struct AudioSetupView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 
     private func priorityDeviceRow(for prioritizedDevice: PrioritizedDevice) -> some View {

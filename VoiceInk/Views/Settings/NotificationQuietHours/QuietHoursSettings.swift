@@ -16,6 +16,7 @@ final class QuietHoursStore: ObservableObject {
     private let worker = DispatchQueue(label: "com.ethansk.codex-speech-settings.quiet-hours")
     private var pendingSave: DispatchWorkItem?
     private var edits = 0
+    private var unsaved = Set<QuietHoursChoice.Edit>()
 
     init(python: URL, script: URL, environment: [String: String] = [:]) {
         self.python = python
@@ -50,7 +51,7 @@ final class QuietHoursStore: ObservableObject {
         switch result {
         case .snapshot(let shown):
             snapshot = shown
-            if pendingSave == nil && (problem == nil || choice == nil) {
+            if unsaved.isEmpty && pendingSave == nil && (problem == nil || choice == nil) {
                 choice = QuietHoursChoice(shown)
                 problem = nil
             }
@@ -62,11 +63,12 @@ final class QuietHoursStore: ObservableObject {
     // MARK: Saving
 
     /// Apply one control's change; switches save at once, times after a pause. — Claude Opus 5.5
-    func update(debounce: Bool = false, _ change: (inout QuietHoursChoice) -> Void) {
+    func update(debounce: Bool = false, field: QuietHoursChoice.Edit = .schedule, _ change: (inout QuietHoursChoice) -> Void) {
         guard var next = choice else { return }
         change(&next)
         guard next != choice else { return }
         choice = next
+        unsaved.insert(field)
         edits += 1
         pendingSave?.cancel()
         let edit = edits
@@ -81,7 +83,8 @@ final class QuietHoursStore: ObservableObject {
         if let save = pendingSave, let choice {
             save.cancel()
             pendingSave = nil
-            let result = worker.sync { run(choice.setArguments) }
+            let arguments = choice.setArguments(for: unsaved)
+            let result = worker.sync { run(arguments) }
             finish(result, saved: choice, edit: edits)
         } else {
             worker.sync {}  // Finish an in-flight save before this process exits.
@@ -90,8 +93,9 @@ final class QuietHoursStore: ObservableObject {
 
     private func save(_ choice: QuietHoursChoice, edit: Int) {
         pendingSave = nil
+        let arguments = choice.setArguments(for: unsaved)
         worker.async { [self] in
-            let result = run(choice.setArguments)
+            let result = run(arguments)
             DispatchQueue.main.async { self.finish(result, saved: choice, edit: edit) }
         }
     }
@@ -101,6 +105,7 @@ final class QuietHoursStore: ObservableObject {
         switch result {
         case .snapshot(let shown):
             snapshot = shown
+            unsaved.removeAll()
             problem = nil
             if pendingSave == nil { choice = QuietHoursChoice(shown) }
         case .failed(let reason):
@@ -171,6 +176,18 @@ struct QuietHoursSettingsRows: View {
     @ViewBuilder
     private func rows(_ choice: QuietHoursChoice, _ snapshot: QuietHoursSnapshot) -> some View {
         Section {
+            // “Still notify, just not speak” applies even outside quiet hours.
+            // Keep this switch outside the disabled bedtime group. — GPT-6.3 Astra
+            if let docked = choice.onlyWhenDocked {
+                Toggle(isOn: Binding(get: { docked }, set: { on in
+                    store.update(field: .docking) { $0.onlyWhenDocked = on }
+                })) {
+                    Text("Speak only when docked")
+                    Text("When you’re away from the dock, notifications still appear without speech.")
+                }
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("speech-only-when-docked")
+            }
             Toggle(isOn: Binding(get: { choice.enabled }, set: { on in store.update { $0.enabled = on } })) {
                 Text("Quiet hours")
                 Text(QuietHoursCopy.quietHoursCaption)

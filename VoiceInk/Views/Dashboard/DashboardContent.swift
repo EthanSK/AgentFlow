@@ -363,7 +363,7 @@ struct DashboardContent: View {
             Button(action: openModelStatsPanel) {
                 footerActionLabel(icon: "gauge", title: "Model Performance", color: AppTheme.Sidebar.models)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .fixedSize(horizontal: true, vertical: true)
             .help("View transcription and enhancement model performance")
 
@@ -374,7 +374,7 @@ struct DashboardContent: View {
                     color: isSystemInfoCopied ? AppTheme.Sidebar.success : AppTheme.Sidebar.fallback
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .fixedSize(horizontal: true, vertical: true)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isSystemInfoCopied)
         }

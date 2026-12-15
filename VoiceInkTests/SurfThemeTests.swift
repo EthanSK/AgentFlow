@@ -168,6 +168,74 @@ struct SurfThemeTests {
         }
     }
 
+    @Test func artistAndReadingLightDissolvesCancelWhenMotionIsSuppressed() throws {
+        try withScene { window, view in
+            let stage = try #require(view.layer?.sublayers?.first)
+            view.configure(location: .workspace(.history), dark: false, reduceMotion: false,
+                           highContrast: false, unobstructed: true)
+            let light = try #require(stage.sublayers?.last)
+            #expect(light.animation(forKey: kCATransition) is CATransition)
+            for style in [SurfStyle.fable, .astra, .fable] {
+                view.configure(selection: .history, dark: false, reduceMotion: false, style: style)
+                #expect(stage.sublayers?.count == 2)
+                #expect(stage.animation(forKey: kCATransition) is CATransition)
+            }
+            view.configure(selection: .audio, dark: true, reduceMotion: true, style: .astra)
+            #expect(!hasMotion(stage))
+            view.configure(selection: .audio, dark: false, reduceMotion: false)
+            view.configure(selection: .settings, dark: false, reduceMotion: false, style: .fable)
+            window.setExposed(false)
+            #expect(!hasMotion(stage))
+        }
+    }
+
+    @Test func astraWavesKeepTheirPhaseDuringNavigationAndStopWhenHidden() throws {
+        func waveClips(_ layer: CALayer) -> [CAKeyframeAnimation] {
+            let here = (layer.animation(forKey: "rollingWave") as? CAKeyframeAnimation).map { [$0] } ?? []
+            return here + (layer.sublayers ?? []).flatMap(waveClips)
+        }
+        try withScene { window, view in
+            let stage = try #require(view.layer?.sublayers?.first)
+            let sets = waveClips(stage)
+            #expect(Set(sets.map(\.duration)).count >= 2)
+            #expect(sets.allSatisfy { ($0.values?.count ?? 0) > 30 })
+            view.configure(selection: .dashboard, dark: false, reduceMotion: false)
+            #expect(sets.map(\.beginTime) == waveClips(stage).map(\.beginTime))
+            window.setExposed(false)
+            #expect(waveClips(stage).isEmpty)
+            window.setExposed(true)
+            #expect(waveClips(stage).count == sets.count)
+        }
+    }
+
+    @Test func fableHeaderStopsWhileHiddenAndBoardCancelsAnInterruptedGlide() throws {
+        try withScene { window, scene in
+            let header = FableSwellView(frame: NSRect(x: 0, y: 0, width: 190, height: 10))
+            scene.addSubview(header)
+            header.configure(strong: true, moving: true)
+            header.layoutSubtreeIfNeeded()
+            let layer = try #require(header.layer)
+            #expect(hasMotion(layer))
+            window.setExposed(false)
+            #expect(!hasMotion(layer))
+            window.setExposed(true)
+            #expect(hasMotion(layer))
+            header.configure(strong: true, moving: false)
+            #expect(!hasMotion(layer))
+            let board = FableBoardView(frame: NSRect(x: 0, y: 0, width: 200, height: 640))
+            scene.addSubview(board)
+            let row = NSRect(x: 8, y: 8, width: 184, height: 40)
+            board.move(to: row, animated: true)
+            board.move(to: row.offsetBy(dx: 0, dy: 90), animated: true)
+            board.move(to: row, animated: true)
+            let panel = try #require(board.layer)
+            #expect(hasMotion(panel))
+            board.move(to: row, animated: false)
+            #expect(!hasMotion(panel))
+            #expect(panel.sublayers?.first?.position.y == row.midY)
+        }
+    }
+
     @Test func surfSelectionSurvivesBackupAndOldBackupsHaveNoSelection() throws {
         let decoder = JSONDecoder()
         let old = try decoder.decode(GeneralBackup.self, from: Data("{}".utf8))

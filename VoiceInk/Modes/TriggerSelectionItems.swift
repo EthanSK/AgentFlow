@@ -143,7 +143,7 @@ private struct TriggerTextChip: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 14, height: 14)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .help(removeHelp)
         }
         .padding(.horizontal, 8)
@@ -218,7 +218,7 @@ struct TriggerGroupPreviewStack: View {
             case .website:
                 ZStack {
                     Circle()
-                        .fill(AppTheme.Surface.card)
+                        .fill(AppTheme.Surface.cardFill)
                         .frame(width: tileSize - 8, height: tileSize - 8)
                     Image(systemName: "globe")
                         .font(.system(size: tileSize * 0.38, weight: .semibold))
@@ -304,7 +304,7 @@ struct TriggerRemoveButton: View {
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Remove trigger")
     }
 }
@@ -319,7 +319,7 @@ struct TriggerEditButton: View {
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Edit trigger group")
     }
 }

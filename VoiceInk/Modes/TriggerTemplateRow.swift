@@ -64,7 +64,7 @@ struct TriggerTemplateRow: View {
                     .strokeBorder(cardBorder, lineWidth: 0.5)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help(isAdded ? "Remove \(template.name) triggers" : group.summaryText)
     }
 }

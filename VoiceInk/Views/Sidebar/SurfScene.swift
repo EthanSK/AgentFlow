@@ -65,10 +65,10 @@ struct SurfScene: NSViewRepresentable {
 }
 
 @MainActor
-final class SurfSceneView: NSView {
+final class SurfSceneView: SurfMotionView {
     private var destination: SurfScene.Location?
     private var reduced = false
-    private var windowVisibility: NSKeyValueObservation?
+    private var lastDark: Bool?
     private let art = CALayer()
     private let readingLight = CAGradientLayer()
     private(set) var style: SurfStyle?
@@ -105,6 +105,19 @@ final class SurfSceneView: NSView {
         reduced = reduceMotion
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        // Core Animation composites the former and current frames. Never
+        // keep two live oceans, page trees or editors to fade between themes.
+        // Changes to the reading light leave the moving water alone. — GPT-6.3 Astra
+        let switching = self.style != style || lastDark != dark
+        let canTransition = previous != nil && !reduceMotion && isAnimating
+        if canTransition {
+            if switching {
+                dissolve(art)
+            } else if readingLight.isHidden != unobstructed || previous != location {
+                dissolve(readingLight)
+            }
+        }
+        lastDark = dark
         if self.style != style {
             // Discard only the artwork. Switching never reconstructs a page,
             // field editor or navigation stack. — GPT-6.3 Astra
@@ -150,6 +163,14 @@ final class SurfSceneView: NSView {
         }
     }
 
+    private func dissolve(_ layer: CALayer) {
+        let fade = CATransition()
+        fade.type = .fade
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        fade.duration = 0.26
+        layer.add(fade, forKey: kCATransition)
+    }
+
     override func layout() {
         super.layout()
         CATransaction.begin()
@@ -171,6 +192,37 @@ final class SurfSceneView: NSView {
         readingLight.frame = CGRect(x: 0, y: -extra, width: art.bounds.width, height: art.bounds.height + extra)
     }
 
+    override func stopMotion() {
+        art.removeAnimation(forKey: kCATransition)
+        readingLight.removeAnimation(forKey: kCATransition)
+        renderer?.stop()
+    }
+
+    override func updateMotion() {
+        guard destination != nil, !reduced, isVisibleForMotion else {
+            stopMotion()
+            return
+        }
+
+        if !isAnimating { renderer?.start() }
+    }
+}
+
+// The ocean and Fable’s moving title rules share a single visibility policy.
+// No clocks or animation work for hidden windows or detached pages. — GPT-6.3 Astra
+@MainActor
+class SurfMotionView: NSView {
+    private var windowVisibility: NSKeyValueObservation?
+
+    var isVisibleForMotion: Bool {
+        guard let window else { return false }
+        return window.isVisible && window.occlusionState.contains(.visible)
+            && !isHiddenOrHasHiddenAncestor && !bounds.isEmpty
+    }
+
+    func updateMotion() {}
+    func stopMotion() {}
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
@@ -191,7 +243,7 @@ final class SurfSceneView: NSView {
 
     override func viewDidHide() {
         super.viewDidHide()
-        renderer?.stop()
+        stopMotion()
     }
 
     override func viewDidUnhide() {
@@ -201,15 +253,5 @@ final class SurfSceneView: NSView {
 
     @objc private func occlusionChanged(_ notification: Notification) {
         updateMotion()
-    }
-
-    private func updateMotion() {
-        guard destination != nil, !reduced, !isHiddenOrHasHiddenAncestor, !bounds.isEmpty,
-              let window, window.isVisible, window.occlusionState.contains(.visible) else {
-            renderer?.stop()
-            return
-        }
-
-        if !isAnimating { renderer?.start() }
     }
 }

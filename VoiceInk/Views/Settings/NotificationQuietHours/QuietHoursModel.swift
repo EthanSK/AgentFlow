@@ -17,6 +17,7 @@ struct QuietHoursSnapshot: Decodable, Equatable {
     var wakeUp: String
     var timeZone: String
     var silenceCompletionSound: Bool
+    var onlyWhenDocked: Bool?
     var configured: Bool
     var error: String?
     var quietNow: Bool
@@ -26,18 +27,20 @@ struct QuietHoursSnapshot: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case enabled, bedtime, configured, error
         case wakeUp = "wake_up", timeZone = "time_zone"
+        case onlyWhenDocked = "only_when_docked"
         case silenceCompletionSound = "silence_completion_sound"
         case quietNow = "quiet_now", quietUntil = "quiet_until", nextQuietStart = "next_quiet_start"
     }
 }
 
-/// What the user picked; saved as one complete `set` so nothing is merged. — Claude Opus 5.5
+/// What the user picked in the shared notification settings. — Claude Opus 5.5
 struct QuietHoursChoice: Equatable {
     var enabled: Bool
     var bedtime: String
     var wakeUp: String
     var timeZone: String
     var silenceCompletionSound: Bool
+    var onlyWhenDocked: Bool?
 
     init(_ snapshot: QuietHoursSnapshot) {
         enabled = snapshot.enabled
@@ -45,12 +48,28 @@ struct QuietHoursChoice: Equatable {
         wakeUp = snapshot.wakeUp
         timeZone = snapshot.timeZone
         silenceCompletionSound = snapshot.silenceCompletionSound
+        onlyWhenDocked = snapshot.onlyWhenDocked
     }
 
-    var setArguments: [String] {
-        ["set", "--enabled", enabled ? "on" : "off", "--bedtime", bedtime, "--wake-up", wakeUp,
-         "--silence-completion-sound", silenceCompletionSound ? "on" : "off", "--time-zone", timeZone]
+    // The helper owns “only when docked”. Its absence means the older
+    // helper does not understand the flag. Don't overwrite another window's
+    // independent change when editing just the schedule or switch. — GPT-6.3 Astra
+    var setArguments: [String] { setArguments(for: [.schedule, .docking]) }
+
+    func setArguments(for edits: Set<Edit>) -> [String] {
+        var arguments = ["set"]
+        if edits.contains(.schedule) {
+            arguments += ["--enabled", enabled ? "on" : "off", "--bedtime", bedtime, "--wake-up", wakeUp,
+                          "--silence-completion-sound", silenceCompletionSound ? "on" : "off", "--time-zone", timeZone]
+        }
+        if edits.contains(.docking), let onlyWhenDocked {
+            arguments += ["--only-when-docked", onlyWhenDocked ? "on" : "off"]
+        }
+        return arguments
     }
+
+    enum Edit { case schedule, docking }
+
 }
 
 /// One `quiet_hours.py` run: a snapshot, or the reason nothing changed. — Claude Opus 5.5

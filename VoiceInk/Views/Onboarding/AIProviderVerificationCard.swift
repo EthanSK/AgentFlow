@@ -89,7 +89,7 @@ struct AIProviderVerificationCard: View {
                     .padding(.vertical, 7)
                     .background(Capsule().fill(AppTheme.Surface.controlActive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .popover(isPresented: $isSwitchingProvider, arrowEdge: .bottom) {
                     AIProviderSelectionCard(
                         providerOptions: providerOptions,
@@ -123,7 +123,7 @@ struct AIProviderVerificationCard: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(AppTheme.Text.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfActionStyle())
                 }
             }
 
@@ -167,7 +167,7 @@ struct AIProviderVerificationCard: View {
                         .fill(canVerify ? AppTheme.Action.primaryFill : AppTheme.Action.disabledFill)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .disabled(!canVerify)
         }
         .padding(.top, 2)
@@ -387,7 +387,7 @@ private struct ProviderChoiceButton: View {
             .background(ProviderSurface(isActive: isSelected, cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help(provider.rawValue)
     }
 

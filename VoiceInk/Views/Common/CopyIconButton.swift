@@ -28,7 +28,7 @@ struct CopyIconButton: View {
                         }
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .accessibilityLabel(accessibilityTitle)
         .help(title == nil ? accessibilityTitle : "")
     }

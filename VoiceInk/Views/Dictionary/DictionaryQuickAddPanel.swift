@@ -33,6 +33,7 @@ final class DictionaryQuickAddManager {
                 self?.panel?.resize(to: NSSize(width: 500, height: height))
             }
         )
+        .surfWindowStyle()
         .modelContainer(modelContainer)
 
         let controller = NSHostingController(rootView: AnyView(view))
@@ -228,7 +229,7 @@ struct DictionaryQuickAddView: View {
                             .fill(mode == m ? AppTheme.Selection.fill : Color.clear)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
             }
             Spacer()
         }

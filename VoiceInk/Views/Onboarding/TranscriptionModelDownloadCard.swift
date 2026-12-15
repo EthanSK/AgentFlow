@@ -139,7 +139,7 @@ struct TranscriptionModelDownloadCard: View {
                     .fill(canDownload ? AppTheme.Action.primaryFill : AppTheme.Action.disabledFill)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(!canDownload)
     }
 

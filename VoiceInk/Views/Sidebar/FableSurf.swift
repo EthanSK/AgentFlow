@@ -18,7 +18,16 @@ import QuartzCore
 //
 // Efficiency rules this file keeps: no timers, no display links, no per-frame
 // drawing on the app's CPU. Every moving thing is a Core Animation animation
-// the render server plays by itself. Nothing uses a mask. — Claude Fable 5.2
+// the render server plays by itself. Nothing uses a mask.
+//
+// Ethan then asked: “can the waves also move along and change over time so its
+// interesting and different over time”. So on top of her loop the sea itself
+// never sits still or repeats: two rows of distant swells roll past behind the
+// crest at different speeds, the whole ocean rises, sinks and tilts on three
+// slow rhythms, a glint of light runs along the crest, the sky drifts through
+// four moods over a few minutes, the sun sinks and lifts, and now and then
+// birds cross. Every one of those has a different length, so the picture
+// takes a very long time to line up the same way twice. — Claude Fable 5.2
 
 /// The colours of one appearance. Kept together so `setDark` swaps the whole
 /// look at once and the icon's palette (pink-to-orange sky, teal-to-blue water,
@@ -32,20 +41,32 @@ private struct FableSurfPalette {
     let starAlpha: CGFloat
     let barrel: [UInt32]
     let streakAlpha: CGFloat
+    /// Two further skies the slow mood cycle passes through.
+    let skyMoods: [[UInt32]]
+    /// Top and bottom colour of the near and the far row of distant swells.
+    let nearSwell: [UInt32]
+    let farSwell: [UInt32]
+    let birds: UInt32
 
     static let night = FableSurfPalette(
         sky: [0x0A1236, 0x231A56, 0x6B2A7C, 0xD94B7F, 0xFF7E5E, 0xFFC56B],
         skyEvolved: [0x0C1640, 0x2E1B63, 0x86307F, 0xF0597A, 0xFF9457, 0xFFD27A],
         face: [0x8CFBEA, 0x2FD6D2, 0x1AA4D2, 0x1672C4, 0x134C9E, 0x102F73],
         sunGlowAlpha: 0.62, starAlpha: 0.85,
-        barrel: [0x0B2E66, 0x0F5E9C], streakAlpha: 1)
+        barrel: [0x0B2E66, 0x0F5E9C], streakAlpha: 1,
+        skyMoods: [[0x0B1030, 0x1F1B5A, 0x4A2C8A, 0xB0489A, 0xFF6F7D, 0xFFB36B],
+                   [0x120F33, 0x3A1850, 0x8A2A66, 0xF0506A, 0xFF9A4A, 0xFFE08A]],
+        nearSwell: [0x46CFE0, 0x1B7FC4], farSwell: [0x8C7BDC, 0x4463BE], birds: 0xFFD9E2)
 
     static let day = FableSurfPalette(
         sky: [0xAEE6F8, 0xD6F3FB, 0xFFE9E2, 0xFFC2B4, 0xFF9E7A, 0xFFDA8E],
         skyEvolved: [0xB9E3FB, 0xE4F1FF, 0xFFE0E6, 0xFFB5BD, 0xFF9374, 0xFFE39A],
         face: [0xC9FFF3, 0x62E4DA, 0x2FBBDD, 0x2190D6, 0x1B69BC, 0x174A98],
         sunGlowAlpha: 0.5, starAlpha: 0,
-        barrel: [0x12508F, 0x1D86BF], streakAlpha: 0.9)
+        barrel: [0x12508F, 0x1D86BF], streakAlpha: 0.9,
+        skyMoods: [[0xA9DDFB, 0xD3ECFF, 0xF3E6FF, 0xFFC4DA, 0xFFA28A, 0xFFE2A0],
+                   [0xB6F0EE, 0xDDF7F2, 0xFFF1DC, 0xFFCFA8, 0xFF9C6E, 0xFFD27A]],
+        nearSwell: [0x8DEBEA, 0x3FAEDC], farSwell: [0xC3CEF8, 0x8DBBEC], birds: 0x2B356E)
 }
 
 /// One instant of the ride, sampled evenly in time. Every animated layer reads
@@ -127,6 +148,16 @@ final class FableSurf: SurfRendering {
     private let sunGlow = CAGradientLayer()
     private let sunDisc = CAShapeLayer()
     private let clouds = CALayer()
+    private let birds = CALayer()
+    /// Distant swells that roll past behind the crest. The rig is tilted to
+    /// the crest's slope, so sliding a row along x keeps it level with the wave.
+    private let backSwellRig = CALayer()
+    private let farSwell = CALayer()
+    private let nearSwell = CALayer()
+    /// Everything that belongs to the sea. The slow swell moves this one layer,
+    /// so the wave, the rider, her wake and the spray rise and fall as one.
+    private let ocean = CALayer()
+    private let crestGlint = CALayer()
     private let waveBody = CALayer()
     private let warmSheen = CALayer()
     private let flowRig = CALayer()
@@ -395,19 +426,62 @@ final class FableSurf: SurfRendering {
         }
         root.addSublayer(clouds)
 
-        waveBody.frame = CGRect(x: 0, y: FableSurf.waveTop, width: size.width, height: size.height - FableSurf.waveTop)
-        root.addSublayer(waveBody)
+        // Birds: three small strokes that cross the sky once in a while.
+        birds.opacity = 0
+        for (index, offset) in [CGPoint(x: 0, y: 0), CGPoint(x: -34, y: 14), CGPoint(x: -22, y: -16)].enumerated() {
+            let bird = CAShapeLayer()
+            let wings = CGMutablePath()
+            let span: CGFloat = index == 0 ? 13 : 10
+            wings.move(to: CGPoint(x: -span, y: -5))
+            wings.addQuadCurve(to: .zero, control: CGPoint(x: -span * 0.4, y: -7))
+            wings.addQuadCurve(to: CGPoint(x: span, y: -5), control: CGPoint(x: span * 0.4, y: -7))
+            bird.path = wings
+            bird.fillColor = nil
+            bird.lineWidth = 2.2
+            bird.lineCap = .round
+            bird.position = offset
+            birds.addSublayer(bird)
+        }
+        birds.position = CGPoint(x: -80, y: 150)
+        root.addSublayer(birds)
+
+        backSwellRig.anchorPoint = .zero
+        backSwellRig.position = CGPoint(x: 0, y: 318)
+        backSwellRig.transform = CATransform3DMakeRotation(atan(FableSurf.crestSlope), 0, 0, 1)
+        root.addSublayer(backSwellRig)
+        for (layer, tile, rise) in [(farSwell, Self.farSwellTile, CGFloat(-62)), (nearSwell, Self.nearSwellTile, -46)] {
+            layer.anchorPoint = .zero
+            layer.bounds = CGRect(x: 0, y: 0, width: 1040 + tile, height: 96)
+            layer.position = CGPoint(x: -40, y: rise)
+            backSwellRig.addSublayer(layer)
+        }
+
+        ocean.anchorPoint = .zero
+        ocean.bounds = CGRect(origin: .zero, size: size)
+        root.addSublayer(ocean)
+
+        // 44 points taller than the window: the swell can lift the sea without
+        // ever showing a gap along the bottom edge.
+        // It is also 30 points wider each side, because the tilt swings its
+        // lower corners sideways.
+        waveBody.frame = CGRect(x: -30, y: FableSurf.waveTop, width: size.width + 60,
+                                height: size.height - FableSurf.waveTop + 44)
+        ocean.addSublayer(waveBody)
 
         // Only as big as the pool of sunset light it holds.
         warmSheen.frame = CGRect(x: 540, y: 380, width: 410, height: 388)
-        root.addSublayer(warmSheen)
+        crestGlint.bounds = CGRect(x: 0, y: 0, width: 150, height: 14)
+        crestGlint.contents = FableSurf.makeGlint(size: crestGlint.bounds.size)
+        crestGlint.opacity = 0
+        ocean.addSublayer(warmSheen)
+        ocean.addSublayer(crestGlint)
 
         // Rotated once to the crest's slope; the tiles inside only ever slide
         // along x, which the compositor does for free.
         flowRig.anchorPoint = .zero
         flowRig.position = CGPoint(x: 0, y: 318)
         flowRig.transform = CATransform3DMakeRotation(atan(FableSurf.crestSlope), 0, 0, 1)
-        root.addSublayer(flowRig)
+        ocean.addSublayer(flowRig)
         for (layer, tile, seed) in [(flowSlow, Self.slowTile, UInt64(3)), (flowFast, Self.fastTile, UInt64(8))] {
             layer.anchorPoint = .zero
             layer.bounds = CGRect(x: 0, y: 0, width: 1000 + tile, height: 470)
@@ -424,7 +498,7 @@ final class FableSurf: SurfRendering {
             layer.lineWidth = width
             layer.lineCap = .round
             layer.lineJoin = .round
-            root.addSublayer(layer)
+            ocean.addSublayer(layer)
         }
         wakeGlow.strokeColor = FableSurf.colour(0x9FFFF0, 0.22)
 
@@ -444,28 +518,30 @@ final class FableSurf: SurfRendering {
             streak.opacity = 0
             whoosh.addSublayer(streak)
         }
-        root.addSublayer(whoosh)
+        ocean.addSublayer(whoosh)
 
         curlFoam.frame = CGRect(x: -40, y: 300, width: 400, height: 468)
-        root.addSublayer(curlFoam)
+        ocean.addSublayer(curlFoam)
 
         shoreLace.anchorPoint = .zero
         shoreLace.bounds = CGRect(x: 0, y: 0, width: size.width + Self.laceTile + 40, height: 70)
         shoreLace.position = CGPoint(x: -20, y: size.height - 40)
         shoreLace.contents = FableSurf.makeLaceTile(size: shoreLace.bounds.size, tile: Self.laceTile)
-        root.addSublayer(shoreLace)
+        ocean.addSublayer(shoreLace)
 
         ring.path = CGPath(ellipseIn: CGRect(x: -34, y: -22, width: 68, height: 44), transform: nil)
         ring.fillColor = nil
         ring.strokeColor = FableSurf.colour(0xFFFFFF)
         ring.lineWidth = 5
         ring.opacity = 0
-        root.addSublayer(ring)
+        ocean.addSublayer(ring)
 
         buildRider()
-        root.addSublayer(ride)
+        ocean.addSublayer(ride)
     }
 
+    private static let nearSwellTile: CGFloat = 520
+    private static let farSwellTile: CGFloat = 700
     private static let slowTile: CGFloat = 420
     private static let fastTile: CGFloat = 560
     private static let laceTile: CGFloat = 316
@@ -563,6 +639,13 @@ final class FableSurf: SurfRendering {
         for case let bar as CAShapeLayer in clouds.sublayers ?? [] {
             bar.fillColor = FableSurf.colour(dark ? 0xFF9DB0 : 0xFFFFFF, dark ? 0.13 : 0.42)
         }
+        for case let bird as CAShapeLayer in birds.sublayers ?? [] {
+            bird.strokeColor = FableSurf.colour(palette.birds, dark ? 0.75 : 0.6)
+        }
+        nearSwell.contents = FableSurf.makeBackSwell(size: nearSwell.bounds.size, tile: Self.nearSwellTile,
+                                                     colours: palette.nearSwell, height: 34, alpha: 0.96)
+        farSwell.contents = FableSurf.makeBackSwell(size: farSwell.bounds.size, tile: Self.farSwellTile,
+                                                    colours: palette.farSwell, height: 26, alpha: 0.82)
         waveBody.contents = FableSurf.makeWaveBody(size: waveBody.bounds.size, palette: palette)
         warmSheen.contents = FableSurf.makeWarmSheen(size: warmSheen.bounds.size, origin: warmSheen.frame.origin, dark: dark)
         warmSheen.opacity = 0.75
@@ -683,6 +766,13 @@ final class FableSurf: SurfRendering {
         slide(flowSlow, by: Self.slowTile, seconds: 2.4)
         slide(flowFast, by: Self.fastTile, seconds: 1.45)
         slide(shoreLace, by: Self.laceTile, seconds: 5.2)
+        // Distant swells roll past at their own speeds. Their tiles differ in
+        // length too, so the skyline they draw keeps changing.
+        slide(nearSwell, by: Self.nearSwellTile, seconds: 21.7)
+        slide(farSwell, by: Self.farSwellTile, seconds: 63.6)
+        addSwell()
+        addCrestGlint()
+        addBirds()
 
         addSkyDrift()
 
@@ -699,6 +789,9 @@ final class FableSurf: SurfRendering {
         }
         breathe(sunGlow, "opacity", from: 0.78, to: 1, seconds: 3.1)
         breathe(sunDisc, "transform.scale", from: 1, to: 1.045, seconds: 3.1)
+        // The sun slowly sinks behind the crest and lifts again.
+        breathe(sunDisc, "transform.translation.y", from: -6, to: 16, seconds: 71)
+        breathe(sunGlow, "transform.translation.y", from: -6, to: 16, seconds: 71)
         breathe(warmSheen, "opacity", from: 0.45, to: 1, seconds: 4.3)
         addStarTwinkle()
         breathe(curlFoam, "transform.translation.y", from: -3, to: 4, seconds: 0.9)
@@ -722,17 +815,109 @@ final class FableSurf: SurfRendering {
         stars.add(twinkle, forKey: Key.ambient + ".opacity")
     }
 
+    /// The sky drifts through four moods and back over about three minutes.
+    /// — Claude Fable 5.2
     private func addSkyDrift() {
         let palette = dark ? FableSurfPalette.night : FableSurfPalette.day
-        let drift = CABasicAnimation(keyPath: "colors")
-        drift.fromValue = palette.sky.map { FableSurf.colour($0) }
-        drift.toValue = palette.skyEvolved.map { FableSurf.colour($0) }
-        drift.duration = 7.5
-        drift.autoreverses = true
+        let moods = [palette.sky, palette.skyEvolved] + palette.skyMoods + [palette.sky]
+        let drift = CAKeyframeAnimation(keyPath: "colors")
+        drift.values = moods.map { mood in mood.map { FableSurf.colour($0) } }
+        drift.duration = 172
         drift.repeatCount = .infinity
-        drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        drift.timingFunction = CAMediaTimingFunction(name: .linear)
         drift.isRemovedOnCompletion = false
         sky.add(drift, forKey: Key.ambient)
+    }
+
+    /// The sea as a whole rises, sinks and tilts. Three rhythms of different
+    /// lengths are added together, so the motion never settles into a beat.
+    /// The rider and her wake live inside `ocean`, so they ride the swell too.
+    /// — Claude Fable 5.2
+    private func addSwell() {
+        func sway(_ keyPath: String, _ amount: CGFloat, seconds: CFTimeInterval, key: String) {
+            let animation = CABasicAnimation(keyPath: keyPath)
+            animation.fromValue = -amount
+            animation.toValue = amount
+            animation.duration = seconds
+            animation.autoreverses = true
+            animation.repeatCount = .infinity
+            animation.isAdditive = true
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            animation.isRemovedOnCompletion = false
+            ocean.add(animation, forKey: Key.ambient + key)
+        }
+        sway("transform.translation.y", 7, seconds: 4.6, key: ".heave")
+        sway("transform.translation.y", 4.5, seconds: 7.9, key: ".set")
+        sway("transform.rotation.z", 0.0065, seconds: 11.3, key: ".tilt")
+        // The distant swells answer more gently and out of step.
+        let answer = CABasicAnimation(keyPath: "transform.translation.y")
+        answer.fromValue = -4
+        answer.toValue = 5
+        answer.duration = 6.1
+        answer.autoreverses = true
+        answer.repeatCount = .infinity
+        answer.isAdditive = true
+        answer.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        answer.isRemovedOnCompletion = false
+        nearSwell.add(answer, forKey: Key.ambient + ".answer")
+    }
+
+    /// A streak of light that runs the length of the crest, then rests.
+    /// — Claude Fable 5.2
+    private func addCrestGlint() {
+        let run = CAKeyframeAnimation(keyPath: "position")
+        // Right to left, the way the water streaks travel.
+        let along = CGMutablePath()
+        var x: CGFloat = 960
+        along.move(to: CGPoint(x: x, y: FableSurf.crestY(x) + 2))
+        while x >= 250 {
+            along.addLine(to: CGPoint(x: x, y: FableSurf.crestY(x) + 2))
+            x -= 8
+        }
+        run.path = along
+        run.calculationMode = .paced
+        run.duration = 3.4
+        let shine = CAKeyframeAnimation(keyPath: "opacity")
+        shine.values = [0, 0.95, 0.9, 0]
+        shine.keyTimes = [0, 0.18, 0.8, 1]
+        shine.duration = 3.4
+        let cycle = CAAnimationGroup()
+        cycle.animations = [run, shine]
+        cycle.duration = 8.3
+        cycle.repeatCount = .infinity
+        cycle.isRemovedOnCompletion = false
+        crestGlint.add(cycle, forKey: Key.ambient)
+    }
+
+    /// Birds cross the sky for 17 seconds out of every 47. — Claude Fable 5.2
+    private func addBirds() {
+        let cross = CAKeyframeAnimation(keyPath: "position")
+        cross.values = [CGPoint(x: -80, y: 168), CGPoint(x: 330, y: 118), CGPoint(x: 700, y: 142), CGPoint(x: 1040, y: 92)]
+            .map { NSValue(point: $0) }
+        cross.calculationMode = .cubic
+        cross.duration = 17
+        let show = CAKeyframeAnimation(keyPath: "opacity")
+        show.values = [0, 1, 1, 0]
+        show.keyTimes = [0, 0.06, 0.94, 1]
+        show.duration = 17
+        let cycle = CAAnimationGroup()
+        cycle.animations = [cross, show]
+        cycle.duration = 47
+        cycle.beginTime = birds.convertTime(CACurrentMediaTime(), from: nil) + 6
+        cycle.repeatCount = .infinity
+        cycle.isRemovedOnCompletion = false
+        birds.add(cycle, forKey: Key.ambient)
+        for (index, bird) in (birds.sublayers ?? []).enumerated() {
+            let flap = CABasicAnimation(keyPath: "transform.scale.y")
+            flap.fromValue = 1
+            flap.toValue = -0.5
+            flap.duration = 0.36 + 0.05 * Double(index)
+            flap.autoreverses = true
+            flap.repeatCount = .infinity
+            flap.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            flap.isRemovedOnCompletion = false
+            bird.add(flap, forKey: Key.ambient)
+        }
     }
 
     /// Model birth rates are zero and the running loop raises them, so even a
@@ -793,7 +978,7 @@ final class FableSurf: SurfRendering {
         burst.scaleSpeed = -0.3
         burst.alphaSpeed = -1.0
         spray.emitterCells = [fan, trail, burst]
-        root.insertSublayer(spray, below: ride)
+        ocean.insertSublayer(spray, below: ride)
         sprayEmitter = spray
 
         // Fine mist the wind lifts off the whole length of the crest.
@@ -821,7 +1006,7 @@ final class FableSurf: SurfRendering {
         feather.alphaSpeed = -0.62
         mist.emitterCells = [feather]
         mist.birthRate = 0
-        root.insertSublayer(mist, below: curlFoam)
+        ocean.insertSublayer(mist, below: curlFoam)
         lipMist = mist
 
         // Whitewater jumping where the lip lands.
@@ -843,7 +1028,7 @@ final class FableSurf: SurfRendering {
         chunk.alphaSpeed = -1.0
         boil.emitterCells = [chunk]
         boil.birthRate = 0
-        root.insertSublayer(boil, above: curlFoam)
+        ocean.insertSublayer(boil, above: curlFoam)
         churn = boil
 
         for emitter in [mist, boil] {
@@ -1134,14 +1319,14 @@ final class FableSurf: SurfRendering {
     /// The outline of the wave in scene coordinates, closed along the bottom.
     private static func waveOutline(lowerBy offset: CGFloat = 0) -> CGMutablePath {
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: -60, y: artSize.height + 20))
+        path.move(to: CGPoint(x: -60, y: artSize.height + 64))
         path.addLine(to: CGPoint(x: -60, y: crestY(-60) + offset))
         var x: CGFloat = -60
         while x <= artSize.width + 60 {
             path.addLine(to: CGPoint(x: x, y: crestY(x) + offset))
             x += 6
         }
-        path.addLine(to: CGPoint(x: artSize.width + 60, y: artSize.height + 20))
+        path.addLine(to: CGPoint(x: artSize.width + 60, y: artSize.height + 64))
         path.closeSubpath()
         return path
     }
@@ -1162,7 +1347,7 @@ final class FableSurf: SurfRendering {
     /// crest line on top. — Claude Fable 5.2
     private static func makeWaveBody(size: CGSize, palette: FableSurfPalette) -> CGImage? {
         bitmap(size: size) { context in
-            context.translateBy(x: 0, y: -waveTop)
+            context.translateBy(x: 30, y: -waveTop)
             context.saveGState()
             context.addPath(waveOutline())
             context.clip()
@@ -1403,6 +1588,58 @@ final class FableSurf: SurfRendering {
             context.move(to: CGPoint(x: 26, y: middle))
             context.addLine(to: CGPoint(x: size.width - 24, y: middle))
             context.strokePath()
+        }
+    }
+
+    /// One row of distant swells: a repeating line of humps with a pale
+    /// crest. It repeats every `tile` points so it can slide forever. Drawn at
+    /// 1x because it is soft, far away and always moving. — Claude Fable 5.2
+    private static func makeBackSwell(size: CGSize, tile: CGFloat, colours: [UInt32], height: CGFloat,
+                                      alpha: CGFloat) -> CGImage? {
+        bitmap(size: size, scale: 1) { context in
+            func top(_ x: CGFloat) -> CGFloat {
+                let turn = 2 * CGFloat.pi * x / tile
+                let hump = pow(0.5 + 0.5 * sin(turn), 1.7)
+                return 44 - height * hump - 5 * sin(turn * 2 + 1.1) - 3 * sin(turn * 3 + 0.4)
+            }
+            let outline = CGMutablePath()
+            outline.move(to: CGPoint(x: 0, y: size.height))
+            var x: CGFloat = 0
+            while x <= size.width {
+                outline.addLine(to: CGPoint(x: x, y: top(x)))
+                x += 5
+            }
+            outline.addLine(to: CGPoint(x: size.width, y: size.height))
+            outline.closeSubpath()
+            context.saveGState()
+            context.addPath(outline)
+            context.clip()
+            if let fill = gradient([(colours[0], alpha, 0), (colours[1], alpha, 1)]) {
+                context.drawLinearGradient(fill, start: CGPoint(x: 0, y: 6), end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            context.restoreGState()
+            let crest = CGMutablePath()
+            x = 0
+            crest.move(to: CGPoint(x: 0, y: top(0)))
+            while x <= size.width {
+                crest.addLine(to: CGPoint(x: x, y: top(x)))
+                x += 5
+            }
+            context.addPath(crest)
+            context.setStrokeColor(colour(0xFFFFFF, 0.8 * alpha))
+            context.setLineWidth(2)
+            context.strokePath()
+        }
+    }
+
+    private static func makeGlint(size: CGSize) -> CGImage? {
+        bitmap(size: size) { context in
+            if let soft = gradient([(0xFFFFFF, 1, 0), (0xFFFBE0, 0.7, 0.4), (0xFFFFFF, 0, 1)]) {
+                context.translateBy(x: size.width / 2, y: size.height / 2)
+                context.scaleBy(x: size.width / size.height, y: 1)
+                context.drawRadialGradient(soft, startCenter: .zero, startRadius: 0, endCenter: .zero,
+                                           endRadius: size.height / 2, options: [])
+            }
         }
     }
 

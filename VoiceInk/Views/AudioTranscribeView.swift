@@ -56,7 +56,7 @@ struct AudioTranscribeView: View {
 
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(AppTheme.Surface.card)
+                    .fill(AppTheme.Surface.cardFill)
                     .overlay(alignment: .bottom) {
                         SurfWash().frame(height: 35).opacity(isDropTargeted ? 0.68 : 0.24)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -176,7 +176,7 @@ struct AudioTranscribeView: View {
                         .fill(AppTheme.Surface.controlActive)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .help("Add files")
 
             Spacer()
@@ -201,7 +201,7 @@ struct AudioTranscribeView: View {
                             .fill(AppTheme.Status.error.opacity(0.12))
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .help("Cancel transcription")
             } else if transcriptionManager.hasPendingItems {
                 Button {
@@ -218,11 +218,11 @@ struct AudioTranscribeView: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(AppTheme.Action.primaryFill)
+                            .fill(AppTheme.Action.primaryFillStyle)
                             .shadow(color: AppTheme.Accent.shadow, radius: 2, x: 0, y: 1)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .disabled(selectedMode == nil)
                 .opacity(selectedMode == nil ? 0.5 : 1.0)
                 .help(selectedMode == nil ? "Select an enabled mode to start" : "Start transcription")
@@ -248,7 +248,7 @@ struct AudioTranscribeView: View {
                         .fill(AppTheme.Surface.controlActive)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
             .help("Clear all items")
         }
         .padding(.horizontal, 24)
@@ -297,7 +297,7 @@ struct AudioTranscribeView: View {
                             .stroke(AppTheme.Accent.fillSubtle, lineWidth: 1)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfActionStyle())
                 .popover(isPresented: $showModePopover, arrowEdge: .bottom) {
                     ModePopover(selectedModeId: selectedMode.id) { mode in
                         selectMode(mode)

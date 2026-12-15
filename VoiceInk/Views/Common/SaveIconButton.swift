@@ -21,7 +21,7 @@ struct SaveIconButton: View {
                 .background(AppTheme.Surface.control.opacity(0.9))
                 .clipShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help("Save to file")
     }
 

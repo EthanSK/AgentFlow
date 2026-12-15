@@ -414,6 +414,7 @@ struct VoiceInkApp: App {
 
         MenuBarExtra(isInserted: $showMenuBarIcon) {
             MenuBarView()
+                .surfWindowStyle()
                 .environmentObject(engine)
                 .environmentObject(whisperModelManager)
                 .environmentObject(fluidAudioModelManager)

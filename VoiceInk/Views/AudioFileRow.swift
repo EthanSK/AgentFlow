@@ -63,7 +63,7 @@ struct AudioFileRow: View {
                     .symbolRenderingMode(.hierarchical)
                     .foregroundColor(.secondary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfActionStyle())
         }
     }
 
@@ -178,7 +178,7 @@ struct AudioFileRow: View {
                         .fill(selectedTab == tab ? AppTheme.Accent.fill : Color.clear)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
     }
 
     // MARK: - Failed

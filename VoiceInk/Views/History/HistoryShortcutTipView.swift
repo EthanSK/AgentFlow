@@ -36,7 +36,7 @@ struct HistoryShortcutTipView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                .fill(AppTheme.Surface.materialCard)
+                .fill(AppTheme.Surface.cardFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)

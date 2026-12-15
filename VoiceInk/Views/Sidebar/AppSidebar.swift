@@ -2,9 +2,27 @@ import SwiftUI
 
 struct AppSidebar: View {
     @Binding var selectedView: ViewType
+    @Environment(\.surfStyle) private var surfStyle
+
+    /// Room the root view needs above the first row, in both looks, for the
+    /// Agent Flow title and the Astra / Fable selector.
+    private static let titleAndSelectorHeight: CGFloat = 82
 
     var body: some View {
-        sidebarContent
+        Group {
+            if surfStyle == .fable {
+                // Same pages, order, titles, icons and selection binding as
+                // below. Only the chrome differs: one glass rail with a board
+                // that glides to the chosen page. — Claude Fable 5.2
+                FableNavigationRail(primary: ViewType.primaryItems, secondary: ViewType.secondaryItems,
+                                    selection: $selectedView, title: \.title, icon: \.icon,
+                                    tint: { $0.sidebarIconStyle.background })
+                    .padding(.top, Self.titleAndSelectorHeight)
+                    .padding(.bottom, 10)
+            } else {
+                sidebarContent
+            }
+        }
             .frame(width: 220)
             .frame(maxHeight: .infinity)
             .onAppear {
@@ -15,19 +33,19 @@ struct AppSidebar: View {
     private var sidebarContent: some View {
         VStack(spacing: 0) {
             sidebarSection(ViewType.primaryItems)
-                .padding(.top, 42)
+                .padding(.top, Self.titleAndSelectorHeight)
                 .background {
                     // On either ride, white spray can cross the labels in
                     // dark mode. Fade away before the open water. — GPT-6.3 Astra
                     LinearGradient(stops: [
-                        .init(color: AppTheme.Surface.window.opacity(0.71), location: 0),
-                        .init(color: AppTheme.Surface.window.opacity(0.65), location: 0.56),
+                        .init(color: AppTheme.Surface.window.opacity(0.86), location: 0),
+                        .init(color: AppTheme.Surface.window.opacity(0.79), location: 0.56),
                         .init(color: .clear, location: 1)
                     ], startPoint: .leading, endPoint: .trailing)
                     .mask(LinearGradient(stops: [
                         .init(color: .white.opacity(0.25), location: 0),
                         .init(color: .white, location: 0.59),
-                        .init(color: .white, location: 0.9),
+                        .init(color: .white, location: 0.92),
                         .init(color: .clear, location: 1)
                     ], startPoint: .top, endPoint: .bottom))
                     .padding(.bottom, -49)
@@ -137,6 +155,7 @@ private struct SidebarItemButton: View {
     let isSelected: Bool
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var onWater: Bool { viewType == .settings }
 
@@ -157,6 +176,7 @@ private struct SidebarItemButton: View {
                 Image(systemName: "water.waves")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(AppTheme.Surf.foam)
+                    .offset(x: isSelected || reduceMotion ? 0 : -7)
                     .opacity(isSelected ? 1 : 0)
                     .accessibilityHidden(true)
             }
@@ -168,11 +188,13 @@ private struct SidebarItemButton: View {
             .background(rowBackground)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .help(viewType.title)
         .accessibilityLabel(viewType.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.17), value: hovering)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: isSelected)
     }
 
     private var rowBackground: some View {

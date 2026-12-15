@@ -47,7 +47,7 @@ struct HistoryAudioRetryButton: View {
             .background(RoundedRectangle(cornerRadius: AppTheme.Radius.control)
                 .fill(AppTheme.Surface.window.opacity(0.92)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfActionStyle())
         .disabled(isRunning || HistoryAudioRetryState.audioURL(for: transcription) == nil)
         .accessibilityLabel("Retry")
         .accessibilityIdentifier("history-retry-\(transcription.id)")

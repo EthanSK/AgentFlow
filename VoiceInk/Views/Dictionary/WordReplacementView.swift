@@ -115,7 +115,7 @@ struct WordReplacementView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SurfActionStyle())
                         .help("Sort by original")
 
                         Image(systemName: "arrow.right")
@@ -137,7 +137,7 @@ struct WordReplacementView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SurfActionStyle())
                         .help("Sort by replacement")
                     }
                     .padding(.horizontal, 4)
