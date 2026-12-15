@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-15T22:16:04Z
+**Trigger:** Checking the recorder border before a real-time context pulse.
+**Symptom:** Hosted run 49649524239 stopped at baselineDidNotPaint before it saved a frame.
+**Root cause:** A cold first bitmap can use the whole two-second wait before SwiftUI has had a chance to draw. This reproduces the symptom, though the original hosted delay remains unknown.
+**Fix:** Mount the leaf first and let SwiftUI run before sampling. Stop the single-image scan at 101 lit pixels. Save the last failed frame and log its panel, sample count and mount time. Keep the actual pulse timing and comparisons unchanged.
+**Commit:** a9bb5a0f955afb5fb085d85246f9efd6b7c23acf
+**Guard:** With a 2.15-second cold draw the previous check missed a panel that then painted. The revised check passed under the same delay, rejected a blank panel and passed the real-clock test. Both named Xcode results passed. The experiment's text check omitted the suite count, so the wrapper reported failure.
+---
+
+---
 **Date:** 2026-12-15T18:41:54Z
 **Trigger:** Testing the last recorder card on a busy app host.
 **Symptom:** The Mini recorder fade test missed its required intermediate window opacity despite a visible initial bitmap.
