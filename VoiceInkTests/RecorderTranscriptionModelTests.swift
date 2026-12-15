@@ -75,6 +75,22 @@ import Testing
         await #expect(throws: CancellationError.self) { try await attempts.result() }
     }
 
+    @MainActor @Test func cancelDuringReplacementDiscardsEvenAnUncooperativeReply() async throws {
+        let stalled = StalledSpeech()
+        let attempts = RecordingTranscriptionAttempts(audioURL: URL(fileURLWithPath: "/pending.wav"),
+            configuration: speech(first), original: nil, isCurrent: { true }, didChange: {},
+            fileRequest: { url, _ in try await stalled.transcribe(audioURL: url) })
+        #expect(attempts.replace(with: speech(next), expectedGeneration: 0))
+        let pipeline = Task { @MainActor in try await attempts.result() }
+        for _ in 0..<100 where stalled.waiting == nil { await Task.yield() }
+        attempts.cancel()
+        #expect(!attempts.isOpen)
+        try #require(stalled.waiting).resume(returning: "retired")
+        stalled.waiting = nil
+        await #expect(throws: CancellationError.self) { try await pipeline.value }
+        #expect(!attempts.replace(with: speech(first), expectedGeneration: 1))
+    }
+
     @MainActor @Test func cancelledRetranscriptionNeverStartsOrReopens() async {
         let attempts = RecordingTranscriptionAttempts(audioURL: URL(fileURLWithPath: "/cancelled.wav"),
             configuration: speech(first), original: nil, isCurrent: { true }, didChange: {},
@@ -92,7 +108,7 @@ import Testing
                                    selectedTranscriptionModelName: first.name)
             modes.configurations = [captured, other]
             modes.activeConfiguration = other
-            func resolve() -> String? {
+            @MainActor func resolve() -> String? {
                 ModeRuntimeResolver.retranscriptionConfiguration(
                     selectedName: next.name, modeID: captured.id, modelManager: models)?.model.name
             }
@@ -306,7 +322,7 @@ import Testing
             #expect(content.bounds.width >= 300 && content.bounds.height >= 190)
             let other = ModeConfig(name: "Later focus", isAIEnhancementEnabled: false)
             modes.configurations.append(other); modes.activeConfiguration = other
-            let point = content.convert(NSPoint(x: 120,
+            var point = content.convert(NSPoint(x: 120,
                 y: content.isFlipped ? 142 : content.bounds.height - 142), to: nil)
             func rowEvent(_ type: NSEvent.EventType) throws -> NSEvent {
                 try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -332,6 +348,19 @@ import Testing
                 let folder = URL(fileURLWithPath: output, isDirectory: true)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try savedPNG.write(to: folder.appendingPathComponent("retranscribe.png"), options: .atomic)
+            }
+            if preferredSpeech {
+                // Click the footer on the same popup. The queued card has no
+                // running pipeline, so this must only replace its pending choice.
+                point = content.convert(NSPoint(x: 120,
+                    y: content.isFlipped ? content.bounds.height - 34 : 34), to: nil)
+                let retryUp = try rowEvent(.leftMouseUp)
+                NSApp.postEvent(retryUp, atStart: false)
+                NSApp.sendEvent(try rowEvent(.leftMouseDown))
+                NSApp.sendEvent(retryUp)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+                #expect(pending.revision == 1)
+                #expect(pending.configuration.model.name == next.name)
             }
             print("MODEL_PICKER_TIMING_FIXTURE=\(savedPath.path)")
             #expect(modes.getConfiguration(with: other.id) == other && modes.activeConfiguration == other)

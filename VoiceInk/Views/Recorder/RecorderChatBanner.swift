@@ -20,7 +20,8 @@ struct RecorderChatBannerLayout {
         ]
         let string = text as NSString
         let natural = ceil(string.size(withAttributes: attributes).width) + 4
-        let reserved: CGFloat = placement == .controls ? 360 : 80
+        // Queue cards also reserve the model button and its adjacent spacing.
+        let reserved: CGFloat = placement == .controls ? 360 : 106
         separateRow = placement == .controls && available - reserved < min(230, natural)
         let margins: CGFloat = separateRow ? 24 : reserved
         textWidth = max(1, min(natural, available - margins))

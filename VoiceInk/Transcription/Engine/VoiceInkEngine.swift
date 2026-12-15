@@ -2650,9 +2650,13 @@ class VoiceInkEngine: NSObject, ObservableObject {
         session.shouldCancel = true
         session.pendingStopDelay?.cancel()
         session.endPendingPrimaryCompletionGesture()
-        // Keep the normal cancel-and-retain policy for an existing provider
-        // result. The poisoned session cannot accept a replacement.
-        session.transcriptionSession?.cancel()
+        // A replacement uses the file request, not the retired live session.
+        // Keep the original provider's cancel-and-retain policy otherwise.
+        if let attempts = session.transcriptionAttempts, attempts.revision > 0 {
+            attempts.cancel()
+        } else {
+            session.transcriptionSession?.cancel()
+        }
         // A pipeline waiting behind another active recording must wake immediately
         // to observe this session-local cancellation instead of lingering until the
         // unrelated capture ends.
