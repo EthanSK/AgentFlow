@@ -63,32 +63,56 @@ struct CodexConversationContextTests {
         try manager.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: home) }
         let script = home.appendingPathComponent("fake-bridge")
+        // Keep the real child process, pipes, arguments and working directory. Check
+        // the wire in Swift so a Python launcher failure can't look like a refusal.
+        // Each negative receipt must actually reach the child too. — GPT-6.3 Astra
         let body = #"""
-        #!/usr/bin/python3
-        import json, os, sys
-        assert sys.argv[1:] == ["control", "local", "codex"]
-        r = json.load(sys.stdin)
-        a = r["arguments"]
-        assert r["operation"] == "create" and r["version"] == 1
-        assert set(a) == {"cwd", "sandbox", "prompt"} and os.path.samefile(a["cwd"], os.getcwd())
-        assert a["sandbox"] == "workspace-write"
-        i = r["id"]
-        result = dict(alias="control-"+i, threadId="10000000-0000-4000-b000-010000000000",
-                      cwd=a["cwd"], queued=True, queueOnly=True, messageId="msg-"+i)
-        case = a["prompt"]
-        if case == "wrong-id": i = result["threadId"]
-        if case == "wrong-message": result["messageId"] = "other"
-        if case == "not-queued": result["queued"] = False
-        if case == "malformed": print("{"); sys.exit(0)
-        print(json.dumps(dict(version=1, id=i, state="unknown" if case=="unknown" else "accepted", result=result)))
+        #!/bin/sh
+        set -eu
+        printf '%s\n' "$@" >> arguments
+        /bin/cat > request.json
+        /bin/cat "${0%/*}/reply.json"
         """#
         try body.write(to: script, atomically: true, encoding: .utf8)
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-        let id = UUID()
-        #expect(CodexNewChat.run(id: id, prompt: "fixture", executable: script, home: home))
-        #expect(!CodexNewChat.run(id: id, prompt: "fixture", executable: script, home: home))
-        for value in ["", "wrong-id", "unknown", "not-queued", "wrong-message", "malformed", String(repeating: "a", count: 48_001)] {
-            #expect(!CodexNewChat.run(id: UUID(), prompt: value, executable: script, home: home))
+        let parent = home.appendingPathComponent("Agent Workspace/Agent Flow")
+        let reply = home.appendingPathComponent("reply.json")
+        for scenario in ["valid", "wrong-id", "unknown", "not-queued", "wrong-message", "wrong-cwd", "malformed"] {
+            let id = UUID()
+            let token = id.uuidString.lowercased()
+            let workspace = parent.appendingPathComponent(token)
+            let result: [String: Any] = [
+                "alias": "control-" + token, "threadId": UUID().uuidString,
+                "cwd": scenario == "wrong-cwd" ? home.path : workspace.path,
+                "queued": scenario != "not-queued", "queueOnly": true,
+                "messageId": scenario == "wrong-message" ? "other" : "msg-" + token
+            ]
+            let response: [String: Any] = [
+                "version": 1, "id": scenario == "wrong-id" ? UUID().uuidString : token,
+                "state": scenario == "unknown" ? "unknown" : "accepted", "result": result
+            ]
+            let data = try scenario == "malformed" ? Data("{".utf8) : JSONSerialization.data(withJSONObject: response)
+            try data.write(to: reply)
+            let sent = CodexNewChat.run(id: id, prompt: scenario, executable: script, home: home)
+            #expect(sent == (scenario == "valid"), "Receipt: \(scenario)")
+            if scenario == "valid" {
+                #expect(!CodexNewChat.run(id: id, prompt: scenario, executable: script, home: home))
+            }
+            // Only the first process may write here, even after a duplicate call.
+            let argv = try String(contentsOf: workspace.appendingPathComponent("arguments"), encoding: .utf8)
+            #expect(argv == "control\nlocal\ncodex\n")
+            let wire = try Data(contentsOf: workspace.appendingPathComponent("request.json"))
+            let request = try #require(JSONSerialization.jsonObject(with: wire) as? [String: Any])
+            #expect(request["id"] as? String == token)
+            #expect(request["operation"] as? String == "create")
+            #expect(request["version"] as? Int == 1)
+            let args = try #require(request["arguments"] as? [String: String])
+            #expect(args == ["cwd": workspace.path, "sandbox": "workspace-write", "prompt": scenario])
+        }
+        for prompt in ["", String(repeating: "a", count: 48_001)] {
+            let id = UUID()
+            #expect(!CodexNewChat.run(id: id, prompt: prompt, executable: script, home: home))
+            #expect(!manager.fileExists(atPath: parent.appendingPathComponent(id.uuidString.lowercased()).path))
         }
     }
 
