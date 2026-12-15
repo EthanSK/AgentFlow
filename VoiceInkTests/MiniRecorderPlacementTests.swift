@@ -112,6 +112,36 @@ struct MiniRecorderPlacementTests {
         }
     }
 
+    @Test func backgroundRecorderShowsOneDirectionalHandleOnlyDuringHover() throws {
+        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 460, height: 110),
+                            styleMask: [.nonactivatingPanel], backing: .buffered, defer: true)
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 460, height: 110))
+        panel.contentView = host
+        for handle in MiniRecorderPlacement.Handle.allCases {
+            let grip = RecorderResizeView(handle: handle)
+            grip.frame = handle.region(in: host.bounds.size)
+            host.addSubview(grip)
+            let tracks = grip.trackingAreas.filter { $0.owner === grip }
+            #expect(tracks.contains { $0.options.isSuperset(of: [.activeAlways, .mouseEnteredAndExited, .mouseMoved]) })
+            #expect(tracks.contains { $0.options.isSuperset(of: [.activeInActiveApp, .cursorUpdate]) })
+            func hints() -> [RecorderResizeHint] { host.subviews.compactMap { $0 as? RecorderResizeHint } }
+            #expect(hints().isEmpty)
+            for point in [CGPoint.zero, CGPoint(x: 320, y: 60), CGPoint(x: 460, y: 110)] {
+                grip.updateHint(at: point, applicationActive: false)
+                let hint = try #require(hints().first)
+                #expect(hints().count == 1)
+                #expect(host.bounds.contains(hint.frame))
+                #expect(hint.image != nil)
+                #expect(hint.hitTest(CGPoint(x: hint.frame.midX, y: hint.frame.midY)) == nil)
+            }
+            grip.updateHint(at: .zero, applicationActive: true)
+            #expect(hints().isEmpty)
+            grip.updateHint(at: .zero, applicationActive: false)
+            grip.removeFromSuperview()
+            #expect(hints().isEmpty)
+        }
+    }
+
     @Test func bottomResizeStopsAtPhysicalScreenEdge() {
         let state = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
         let start = CGRect(x: -1300, y: screen.minY + 80, width: 770, height: 280)
