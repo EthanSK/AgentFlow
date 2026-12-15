@@ -8,6 +8,7 @@ struct AppSidebar: View {
     var body: some View {
         sidebarContent
             .frame(width: 220)
+            .background { PageMouseInput(navigation: navigation) }
             .frame(maxHeight: .infinity)
             .onAppear {
                 ViewType.assertSidebarItemsCoverAllCases()
@@ -106,6 +107,48 @@ struct AppSidebar: View {
             }
         }
         .padding(.horizontal, 10)
+    }
+}
+
+// Auxiliary mouse clicks arrive as AppKit events, independently of Command-[
+// and Command-]. Listen only in this app, for this window, while pages are
+// interactive. No global input monitor or change to the recorder. — GPT-6.3 Astra
+private struct PageMouseInput: NSViewRepresentable {
+    let navigation: PageNavigation
+    @Environment(\.isEnabled) private var isEnabled
+
+    final class Receiver: NSView {
+        weak var navigation: PageNavigation?
+        var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func route(_ event: NSEvent) -> NSEvent? {
+            guard let window, window === event.window, window.isKeyWindow,
+                  window.attachedSheet == nil, NSApp.modalWindow == nil,
+                  !isHiddenOrHasHiddenAncestor, let navigation,
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+                  navigation.handleMouseButton(event.buttonNumber) else { return event }
+            return nil
+        }
+    }
+
+    func makeNSView(context: Context) -> Receiver {
+        let view = Receiver()
+        view.monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak view] event in
+            guard let view else { return event }
+            return view.route(event)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: Receiver, context: Context) {
+        view.navigation = isEnabled ? navigation : nil
+    }
+
+    static func dismantleNSView(_ view: Receiver, coordinator: ()) {
+        if let monitor = view.monitor { NSEvent.removeMonitor(monitor) }
+        view.monitor = nil
     }
 }
 

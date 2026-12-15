@@ -47,6 +47,16 @@ final class PageNavigation: ObservableObject {
         current = destination
     }
 
+    // AppKit numbers the conventional Back/Forward buttons from zero.
+    func handleMouseButton(_ number: Int) -> Bool {
+        switch number {
+        case 3 where backDestination != nil: goBack()
+        case 4 where forwardDestination != nil: goForward()
+        default: return false
+        }
+        return true
+    }
+
     func goBack() {
         guard let page = previous.popLast() else { return }
         upcoming.append(current)

@@ -105,6 +105,24 @@ struct MainWindowPresentationTests {
         #expect(otherWindow.current == .settings && otherWindow.backDestination == nil)
     }
 
+    @MainActor @Test func auxiliaryButtonsShareThePageHistoryWithoutTakingMiddleClick() {
+        let pages = PageNavigation()
+        #expect(!pages.handleMouseButton(3))
+        pages.visit(.vocabulary)
+        #expect(!pages.handleMouseButton(4))
+        #expect(!pages.handleMouseButton(2))
+        #expect(!pages.handleMouseButton(5))
+        #expect(pages.current == .vocabulary)
+        #expect(pages.handleMouseButton(3))
+        #expect(pages.current == .history)
+        #expect(pages.handleMouseButton(4))
+        #expect(pages.current == .vocabulary)
+        pages.goBack()
+        pages.visit(.settings)
+        #expect(!pages.handleMouseButton(4))
+        #expect(pages.current == .settings)
+    }
+
     @MainActor @Test func pageHeaderButtonsAndShortcutsNavigateTheSameSidebarAtEveryZoom() throws {
         let suite = "PageNavigation-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
