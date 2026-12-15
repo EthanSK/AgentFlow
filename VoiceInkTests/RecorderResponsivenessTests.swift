@@ -1117,11 +1117,17 @@ struct RecorderResponsivenessTests {
         for file in ["MiniWindowManager.swift", "NotchWindowManager.swift"] {
             let manager = try source("VoiceInk/Views/Recorder/" + file)
             let display = try #require(manager.range(of: "func displayIfNeeded()"))
-            let next = try #require(manager.range(of: "private func refreshScale()", range: display.upperBound..<manager.endIndex))
-            let body = String(manager[display.lowerBound..<next.lowerBound])
+            // Inspect the startup flush itself. The two panel managers now have
+            // different scale handlers and can add unrelated methods after it.
+            let closingBrace = try #require(manager.range(of: "\n    }", range: display.upperBound..<manager.endIndex))
+            let body = String(manager[display.lowerBound..<closingBrace.lowerBound])
             #expect(body.contains("where entry.panel.isVisible"))
             #expect(body.contains("entry.host.layoutSubtreeIfNeeded()"))
+            #expect(body.contains("entry.panel.displayIfNeeded()"))
             #expect(!body.contains("orderFront"))
+            #expect(!body.contains("makeKey"))
+            #expect(!body.contains("activate("))
+            #expect(!body.contains("Task.sleep"))
         }
     }
 
