@@ -174,6 +174,7 @@ struct RecorderPanelDismissalTests {
         let initial = try panels.map { try paintedSamples(in: $0, name: "\(fixtureName)-before") }
         #expect(initial.allSatisfy { $0 > 100 })
 
+        if !reducedMotion { try await settleBeforeRetiringFixture() }
         // Exercise the real stack and window-manager boundary after retirement, rather than
         // fading a permanent Text fixture. No audio, provider, paste or shortcut runs.
         // The pipeline may yield for resource cleanup before its empty-panel dismissal.
@@ -231,6 +232,28 @@ struct RecorderPanelDismissalTests {
         #expect(finished && panels.allSatisfy { !$0.isVisible })
         #expect(panels.allSatisfy { $0.alphaValue == 1 })
         #expect(zip(panels, initialMouseHandling).allSatisfy { $0.0.ignoresMouseEvents == $0.1 })
+    }
+
+    // A busy test host can go 106 ms between samples. That's enough to miss
+    // the entire strict mid-fade interval. Check for one smooth observation
+    // window before retiring the synthetic session. At the 2 s ceiling,
+    // run the same strict test anyway. No retries or changes to the fade. — GPT-6.3 Astra
+    @MainActor private func settleBeforeRetiringFixture() async throws {
+        let started = ContinuousClock.now
+        var previous = started
+        var settledSince = started
+        var largestGap = Duration.zero
+        while previous - started < .seconds(2) {
+            try await Task.sleep(for: .milliseconds(8))
+            let now = ContinuousClock.now
+            let gap = now - previous
+            largestGap = max(largestGap, gap)
+            // Two frame intervals on a 60 Hz display.
+            if gap > .milliseconds(33) { settledSince = now }
+            previous = now
+            if now - settledSince >= .milliseconds(220) { break }
+        }
+        print("RecorderFadeDiagnostic fixtureSetup elapsed=\(previous - started) maxGap=\(largestGap)")
     }
 
     /// Count recorder-owned painted pixels, independent of the window's animated alpha,

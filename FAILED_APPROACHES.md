@@ -1,5 +1,11 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-15 — Rely on the initial recorder bitmap alone to start timing the fade
+
+The first full 624 preflight failed on the animated Mini panel. Its largest sampling gap was 106 ms. Replaying one delayed event outside the fade passed. In an isolated app under a short burst of 106 ms main-loop stalls, the original test saw only full opacity and zero. The same load with a bounded scheduling check before retirement captured the panel at 47.5% opacity. The burst proves a way to miss the required frame. It does not identify the work behind the first gap.
+
+Keep the actual 220 ms production animation. Do not widen the accepted opacity range, retry a failed fade or move the setup wait past retirement. Reconsider immediate measurement only if the same loaded test reliably records the intermediate frame and validates its content.
+
 ## 2026-12-12 — Tie the duplicate Start window to a physical hold
 
 An early up can remove the hold before another down arrives. A release-time duplicate check then accepts the second up if it lands outside the window. On the prior code a 0/3/28/133 ms replay produced an unwanted second activation for all nine source pairs. Keep the initiating down time across up, consume the companion's own up, and never extend the window on repeats. Do not add a minimum recording length or delay an intentional Stop.
