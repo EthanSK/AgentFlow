@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-15T18:03:24Z
+**Trigger:** Changing the main sidebar heading, its icon or the preview control.
+**Symptom:** The app icon and preview button fit but the visible sidebar title read “Ag…” in both appearances. Navigation and animation checks passed.
+**Root cause:** A separately sized wave view occupied the expected width while SwiftUI compressed the text in the same stack.
+**Fix:** Let the full name set its own size and overlay the moving underline in the bottom padding. Keep the icon, title and preview control within the sidebar.
+**Commit:** 89698e1555bda82c9b6db4103116c1966a79ebcf
+**Guard:** Check the intrinsic size and examine the actual title at 760, 855 and 1140 points in light and dark mode. The width of the decorative line alone says nothing about the visible label.
+---
+
+
+---
 **Date:** 2026-12-15T17:13:51Z
 **Trigger:** Changing floating transcript layout, scrolling or panel gestures.
 **Symptom:** After stretching the floating recorder, a double click could miss a short transcript even though the scrolling test passed.
