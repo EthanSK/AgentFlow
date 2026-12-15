@@ -78,6 +78,86 @@ struct MainWindowPresentationTests {
         #expect(MainWindowZoomAction.from(try event("=", .command), mainWindowIsKey: false) == nil)
     }
 
+    @MainActor @Test func backAndForwardRememberVisitsAndDiscardOnlyTheAbandonedBranch() {
+        let pages = PageNavigation()
+        let otherWindow = PageNavigation(initial: .settings)
+        #expect(pages.current == .history)
+        pages.goForward()
+        pages.goBack()
+        #expect(pages.backDestination == nil && pages.forwardDestination == nil)
+        let visits = ViewType.primaryItems + ViewType.secondaryItems + [.history, .modes]
+        for page in visits { pages.visit(page) }
+        for page in visits.dropLast().reversed() {
+            pages.goBack()
+            #expect(pages.current == page)
+            pages.visit(page) // Reselecting the current page preserves Forward.
+        }
+        #expect(pages.backDestination == nil)
+        for page in visits.dropFirst() {
+            pages.goForward()
+            #expect(pages.current == page)
+        }
+        pages.goBack()
+        pages.visit(.audio)
+        pages.goForward()
+        #expect(pages.current == .audio)
+        #expect(pages.forwardDestination == nil && pages.backDestination == .history)
+        #expect(otherWindow.current == .settings && otherWindow.backDestination == nil)
+    }
+
+    @MainActor @Test func pageHeaderButtonsAndShortcutsNavigateTheSameSidebarAtEveryZoom() throws {
+        let suite = "PageNavigation-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = MainWindowZoomStore(defaults: defaults)
+        for scale in [0.75, 1.0, 1.5] {
+            store.setScale(scale)
+            let pages = PageNavigation()
+            let size = MainWindowLayout.minimumSize(at: scale)
+            let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 100, y: 100), size: size),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let host = NSHostingView(rootView: AppSidebar(navigation: pages)
+                .frame(width: MainWindowLayout.logicalWidth, height: MainWindowLayout.logicalMinimumHeight,
+                       alignment: .topLeading)
+                .modifier(MainWindowZoom(store: store)))
+            window.contentView = host
+            window.orderFrontRegardless()
+            window.makeKey()
+            defer { window.orderOut(nil); window.close() }
+            settle(host)
+            @MainActor func press(_ x: CGFloat, _ y: CGFloat) throws {
+                try click(window, windowPoint: NSPoint(x: x * scale, y: size.height - y * scale))
+            }
+            @MainActor func command(_ text: String, code: UInt16) throws {
+                let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                    modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: text,
+                    charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+                #expect(window.performKeyEquivalent(with: event))
+                settle(host)
+            }
+            try press(60, 74) // Back is disabled on first opening.
+            #expect(pages.current == .history)
+            try press(80, 161) // Dashboard
+            #expect(pages.current == .dashboard)
+            try press(80, 205) // Modes
+            #expect(pages.current == .modes)
+            try press(60, 74)
+            #expect(pages.current == .dashboard)
+            try press(160, 74)
+            #expect(pages.current == .modes)
+            try command("[", code: 33)
+            #expect(pages.current == .dashboard)
+            try command("]", code: 30)
+            #expect(pages.current == .modes)
+            try press(60, 74)
+            try press(80, 697) // Settings
+            try press(160, 74)
+            #expect(pages.current == .settings && pages.forwardDestination == nil)
+        }
+    }
+
     @MainActor @Test func mainWindowZoomPreservesClickTargetsAtSmallAndLargeScales() throws {
         let suite = "MainWindowZoomClicks-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct AppSidebar: View {
-    @Binding var selectedView: ViewType
+    @ObservedObject var navigation: PageNavigation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let headerHeight: CGFloat = 60
 
     var body: some View {
@@ -15,8 +16,9 @@ struct AppSidebar: View {
 
     private var sidebarContent: some View {
         VStack(spacing: 0) {
-            sidebarSection(ViewType.primaryItems)
+            pageControls
                 .padding(.top, Self.headerHeight)
+            sidebarSection(ViewType.primaryItems)
                 .background {
                     // White spray can cross the labels in
                     // dark mode. Fade away before the open water. — GPT-6.3 Astra
@@ -43,14 +45,63 @@ struct AppSidebar: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    // SwiftUI scopes these shortcuts to the window. The parent disables this
+    // row alongside the page during surf preview, including its key equivalents.
+    private var pageControls: some View {
+        HStack(spacing: 0) {
+            Button {
+                navigation.goBack()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.backward")
+                    Text("Back")
+                }
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .help("Go back (⌘[)")
+            .accessibilityIdentifier("pages.back")
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(navigation.backDestination == nil)
+
+            Divider().frame(height: 14)
+
+            Button {
+                navigation.goForward()
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Forward")
+                    Image(systemName: "chevron.forward")
+                }
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .help("Go forward (⌘])")
+            .accessibilityIdentifier("pages.forward")
+            .keyboardShortcut("]", modifiers: .command)
+            .disabled(navigation.forwardDestination == nil)
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .buttonStyle(SurfActionStyle())
+        .background(.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(.primary.opacity(0.10))
+                .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: navigation.current)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+    }
+
     private func sidebarSection(_ items: [ViewType]) -> some View {
         VStack(spacing: 6) {
             ForEach(items) { viewType in
                 SidebarItemButton(
                     viewType: viewType,
-                    isSelected: selectedView == viewType
+                    isSelected: navigation.current == viewType
                 ) {
-                    selectedView = viewType
+                    navigation.visit(viewType)
                 }
             }
         }

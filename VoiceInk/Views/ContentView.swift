@@ -25,16 +25,52 @@ enum ViewType: String, CaseIterable, Identifiable {
     }
 }
 
+// Ethan’s Back and Forward follow actual page visits, including menu and file
+// destinations. Keep only page IDs and keep them local to this window. — GPT-6.3 Astra
+@MainActor
+final class PageNavigation: ObservableObject {
+    @Published private(set) var current: ViewType
+    private var previous: [ViewType] = []
+    private var upcoming: [ViewType] = []
+
+    init(initial: ViewType = .openingDestination()) {
+        current = initial
+    }
+
+    var backDestination: ViewType? { previous.last }
+    var forwardDestination: ViewType? { upcoming.last }
+
+    func visit(_ destination: ViewType) {
+        guard destination != current else { return }
+        previous.append(current)
+        upcoming.removeAll(keepingCapacity: true)
+        current = destination
+    }
+
+    func goBack() {
+        guard let page = previous.popLast() else { return }
+        upcoming.append(current)
+        current = page
+    }
+
+    func goForward() {
+        guard let page = upcoming.popLast() else { return }
+        previous.append(current)
+        current = page
+    }
+}
+
 struct ContentView: View {
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "ContentView")
-    @State private var selectedView: ViewType = .openingDestination()
+    @StateObject private var navigation = PageNavigation()
+    private var selectedView: ViewType { navigation.current }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingSurf = false
 
     var body: some View {
         HStack(spacing: 0) {
-            AppSidebar(selectedView: $selectedView)
+            AppSidebar(navigation: navigation)
 
             detailContent
         }
@@ -71,7 +107,7 @@ struct ContentView: View {
                let viewType = ViewType.destination(named: destination) {
                 logger.notice("navigateToDestination received: \(destination, privacy: .public)")
                 showingSurf = false
-                selectedView = viewType
+                navigation.visit(viewType)
             }
         }
     }

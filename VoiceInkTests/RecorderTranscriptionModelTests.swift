@@ -179,8 +179,8 @@ import Testing
         }
     }
 
-    @MainActor @Test func deletedDisabledOrUnavailableChoicesDoNotChangeDefaults() {
-        fixture { modes, models in
+    @MainActor @Test func deletedDisabledOrUnavailableChoicesDoNotChangeDefaults() async {
+        await fixture { modes, models in
             var disabled = ModeConfig(name: "Disabled", isAIEnhancementEnabled: false)
             disabled.isEnabled = false
             modes.configurations = [disabled]
