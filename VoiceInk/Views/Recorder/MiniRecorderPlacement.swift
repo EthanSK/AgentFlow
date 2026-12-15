@@ -20,7 +20,54 @@ final class MiniRecorderPlacement: ObservableObject {
         }
     }
 
-    enum Corner { case left, right }
+    /// Match the painted recorder, inside the transparent window that also
+    /// hosts older cards. These coordinates are in SwiftUI's top-left space.
+    enum Handle: CaseIterable {
+        case topLeft, top, topRight, left, right, bottomLeft, bottom, bottomRight
+
+        var leftEdge: Bool { self == .topLeft || self == .left || self == .bottomLeft }
+        var rightEdge: Bool { self == .topRight || self == .right || self == .bottomRight }
+        var topEdge: Bool { self == .topLeft || self == .top || self == .topRight }
+        var bottomEdge: Bool { self == .bottomLeft || self == .bottom || self == .bottomRight }
+
+        func region(in size: CGSize) -> CGRect {
+            // A narrow inner rim leaves editor, scrollbar and button targets
+            // alone. The host has extra room outside the top and sides only.
+            let corner = min(10, size.width / 2, size.height / 2)
+            let inset = min(corner, 5)
+            let endX = size.width, endY = size.height
+            let side = leftEdge || rightEdge
+            let vertical = topEdge || bottomEdge
+            let xExtent = vertical ? corner : inset
+            let yExtent = side ? corner : inset
+            let x = leftEdge ? -4 : rightEdge ? endX - xExtent : corner
+            let y = topEdge ? -3 : bottomEdge ? endY - yExtent : corner
+            return CGRect(x: x, y: y,
+                          width: side ? xExtent + 4 : endX - 2 * corner,
+                          height: vertical ? yExtent + (topEdge ? 3 : 0) : endY - 2 * corner)
+        }
+
+        @available(macOS 15, *)
+        var position: NSCursor.FrameResizePosition {
+            switch self {
+            case .topLeft: .topLeft
+            case .top: .top
+            case .topRight: .topRight
+            case .left: .left
+            case .right: .right
+            case .bottomLeft: .bottomLeft
+            case .bottom: .bottom
+            case .bottomRight: .bottomRight
+            }
+        }
+
+        @MainActor var cursor: NSCursor {
+            if #available(macOS 15, *) {
+                return .frameResize(position: position, directions: .all)
+            }
+            return leftEdge || rightEdge ? .resizeLeftRight : .resizeUpDown
+        }
+    }
 
     let objectWillChange = ObservableObjectPublisher()
     private let defaults: UserDefaults
@@ -93,7 +140,7 @@ final class MiniRecorderPlacement: ObservableObject {
     }
 
     struct Drag {
-        let corner: Corner
+        let handle: Handle
         let pointer: CGPoint
         let start: CGRect
         let context: CGFloat
@@ -101,24 +148,37 @@ final class MiniRecorderPlacement: ObservableObject {
     }
 
     func resize(_ drag: Drag, to point: CGPoint) {
-        let right = drag.corner == .right
-        let dx = (point.x - drag.pointer.x) * (right ? 1 : -1)
-        let dy = point.y - drag.pointer.y
-        let edge = right ? drag.start.minX : drag.start.maxX
-        let available = right ? visibleFrame.maxX - edge : edge - visibleFrame.minX
-        let maxWidth = min(visibleFrame.width - 16 * drag.scale, available)
-        let outer = min(maxWidth, max(552 * drag.scale, drag.start.width + dx))
-        let width = max(1, outer / drag.scale - 32)
-        let height = max(2 * MiniRecorderLayoutMetrics.singleLineHeight,
-                         min(drag.context + dy / drag.scale, drag.context
-                             + (visibleFrame.maxY - 12 - drag.start.maxY) / drag.scale))
-        let next = Choice(center: edge + (right ? outer : -outer) / 2 - screenFrame.minX,
-                          bottom: drag.start.minY - screenFrame.minY,
-                          width: width, contextHeight: height)
+        let handle = drag.handle
+        let start = drag.start
+        let scale = drag.scale
+        var width = start.width
+        var center = start.midX
+        if handle.leftEdge || handle.rightEdge {
+            let fixedX = handle.rightEdge ? start.minX : start.maxX
+            let available = handle.rightEdge ? visibleFrame.maxX - fixedX : fixedX - visibleFrame.minX
+            let maximum = min(visibleFrame.width - 16 * scale, available)
+            let delta = (point.x - drag.pointer.x) * (handle.rightEdge ? 1 : -1)
+            width = min(maximum, max(552 * scale, start.width + delta))
+            center = fixedX + (handle.rightEdge ? width : -width) / 2
+        }
+        var height = drag.context
+        var bottom = start.minY
+        if handle.topEdge || handle.bottomEdge {
+            let sign: CGFloat = handle.topEdge ? 1 : -1
+            let space = handle.topEdge ? visibleFrame.maxY - 12 - start.maxY : start.minY - screenFrame.minY
+            let requested = drag.context + sign * (point.y - drag.pointer.y) / scale
+            height = max(2 * MiniRecorderLayoutMetrics.singleLineHeight,
+                         min(requested, drag.context + max(0, space) / scale))
+            if handle.bottomEdge { bottom -= (height - drag.context) * scale }
+        }
+        let next = Choice(center: center - screenFrame.minX, bottom: bottom - screenFrame.minY,
+                          width: max(1, width / scale - 32), contextHeight: height)
         guard next.valid, next != choice else { return }
         objectWillChange.send()
         choice = next
-        panel?.applyPlacement()
+        // Update the origin and the height in the same frame while pulling
+        // the lower edge. The subsequent SwiftUI layout accounts for new chips.
+        panel?.applyPlacement(contentHeight: start.height / scale + height - drag.context)
     }
 
     func commit() {
@@ -136,17 +196,37 @@ final class MiniRecorderPlacement: ObservableObject {
     }
 }
 
-/// The outer NSPanel also includes the space for pending transcriptions.
-/// Put the resize cursors on the live card's painted corners instead of the
-/// transparent window edges. Never make the recorder key to start a drag.
-struct RecorderResizeGrip: NSViewRepresentable {
-    let corner: MiniRecorderPlacement.Corner
+/// Ethan's "at edges and corners" resize. An AppKit resizable window would
+/// track the transparent stack boundary above the live card. Use native cursor
+/// regions on the card itself, including when the recorder isn't key.
+struct RecorderResizeBorder: View {
+    let contextHeight: CGFloat
+
+    var body: some View {
+        GeometryReader { geometry in
+            ForEach(MiniRecorderPlacement.Handle.allCases, id: \.self) { handle in
+                let region = handle.region(in: geometry.size)
+                RecorderResizeGrip(handle: handle, contextHeight: contextHeight)
+                    .frame(width: region.width, height: region.height)
+                    .position(x: region.midX, y: region.midY)
+            }
+        }
+    }
+}
+
+private struct RecorderResizeGrip: NSViewRepresentable {
+    let handle: MiniRecorderPlacement.Handle
     let contextHeight: CGFloat
 
     func makeNSView(context: Context) -> RecorderResizeView {
         let view = RecorderResizeView()
-        view.corner = corner
-        view.toolTip = String(localized: "Drag to resize the recorder")
+        view.handle = handle
+        // Install during construction. A newly hosted edge can be visible
+        // before AppKit calls updateTrackingAreas. inVisibleRect follows every
+        // layout change. activeAlways supports enter/exit on non-key panels.
+        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [
+            .mouseEnteredAndExited, .activeAlways, .inVisibleRect
+        ], owner: view, userInfo: nil))
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.growArea)
         view.setAccessibilityLabel(String(localized: "Resize recorder"))
@@ -159,26 +239,42 @@ struct RecorderResizeGrip: NSViewRepresentable {
 }
 
 final class RecorderResizeView: NSView {
-    var corner = MiniRecorderPlacement.Corner.right
+    var handle = MiniRecorderPlacement.Handle.topRight
     var contextHeight: CGFloat = 0
     private var drag: MiniRecorderPlacement.Drag?
     private var moved = false
+    private var hoverCursor: NSCursor?
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
-        let cursor: NSCursor
-        if #available(macOS 15, *) {
-            cursor = .frameResize(position: corner == .right ? .topRight : .topLeft, directions: .all)
-        } else {
-            cursor = .crosshair
-        }
-        addCursorRect(bounds, cursor: cursor)
+        addCursorRect(bounds, cursor: handle.cursor)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        let cursor = handle.cursor
+        hoverCursor = cursor
+        cursor.set()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        releaseCursor()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { releaseCursor() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    private func releaseCursor() {
+        // The typing view may already own the I-beam. Only clear our own cursor.
+        if let hoverCursor, NSCursor.current === hoverCursor { NSCursor.arrow.set() }
+        hoverCursor = nil
     }
 
     override func mouseDown(with event: NSEvent) {
         guard let panel = window as? MiniRecorderPanel, panel.placement != nil else { return }
-        drag = .init(corner: corner, pointer: panel.convertPoint(toScreen: event.locationInWindow),
+        drag = .init(handle: handle, pointer: panel.convertPoint(toScreen: event.locationInWindow),
                      start: panel.frame, context: contextHeight, scale: panel.hudScale)
         moved = false
     }

@@ -9196,3 +9196,15 @@ so the upper corners have room to grow. Test dragging both grips and moving
 the transcript in the real scaled host. The isolated 50%, 85% and 100% runs
 kept a typed draft through resize, move and reshow. Check warnings both above
 a low panel and below a panel moved near the menu bar. — GPT-6.3 Astra
+
+## 2026-12-15 — Resizing at the live recorder border
+
+The recorder's nonactivating panel includes clear margins and other cards.
+Use AppKit cursors on the visible card edges. Install each tracking area when
+making its view. An isolated window test found an empty tracking-area list
+when setup depended on the first updateTrackingAreas call. The corrected
+test exercised eight resize directions at three scales without changing the
+key window. Check the bottom coordinate before dragging the lower grips,
+then account for their movement and pixel rounding. The full startup test
+should inspect displayIfNeeded itself, independent of the name or signature
+of the following method. — GPT-6.3 Astra

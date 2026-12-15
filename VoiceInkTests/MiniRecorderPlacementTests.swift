@@ -29,7 +29,7 @@ struct MiniRecorderPlacementTests {
         #expect(session.choice?.width == nil && session.choice?.contextHeight == nil)
         let restored = session.frame(scale: defaultScale, height: 144)
         #expect(abs(restored.minX - moved.x) < 1 && restored.minY == moved.y)
-        session.resize(.init(corner: .right, pointer: .zero, start: restored,
+        session.resize(.init(handle: .topRight, pointer: .zero, start: restored,
                              context: 91, scale: defaultScale), to: CGPoint(x: 120, y: 85))
         session.commit()
         let next = layout("left")
@@ -52,14 +52,14 @@ struct MiniRecorderPlacementTests {
         for scale in [CGFloat(0.5), 0.85, 1] {
             let state = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
             let start = state.frame(scale: scale, height: 170 * scale)
-            state.resize(.init(corner: .left, pointer: .zero, start: start, context: 116, scale: scale),
+            state.resize(.init(handle: .topLeft, pointer: .zero, start: start, context: 116, scale: scale),
                          to: CGPoint(x: 4000, y: -500))
             let smaller = state.frame(scale: scale, height: 120 * scale)
             #expect(abs(smaller.maxX - start.maxX) < 0.01)
             #expect(state.width(scale: scale) >= 520)
             #expect(state.contextHeight(scale: scale, controls: 40, stack: 46)
                 >= MiniRecorderLayoutMetrics.singleLineHeight * 2)
-            state.resize(.init(corner: .right, pointer: .zero, start: smaller, context: 100, scale: scale),
+            state.resize(.init(handle: .topRight, pointer: .zero, start: smaller, context: 100, scale: scale),
                          to: CGPoint(x: 3000, y: 3000))
             let final = state.frame(scale: scale, height: 4000)
             #expect(abs(final.minX - smaller.minX) < 0.01)
@@ -67,6 +67,59 @@ struct MiniRecorderPlacementTests {
             let height = state.contextHeight(scale: scale, controls: 70, stack: 184)
             #expect((height + 70 + 1 + 184 + 12) * scale <= screen.height - 11.99)
         }
+    }
+
+    @Test func resizeEdgesAndCornersAnchorTheOppositeSide() throws {
+        typealias Handle = MiniRecorderPlacement.Handle
+        for scale in [CGFloat(0.5), 0.85, 1] {
+            let start = CGRect(x: -1300, y: 0, width: 800 * scale, height: 300 * scale)
+            for handle in Handle.allCases {
+                let placement = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
+                placement.resize(.init(handle: handle, pointer: .zero, start: start, context: 240, scale: scale),
+                                 to: CGPoint(x: 36 * scale, y: 28 * scale))
+                let choice = try #require(placement.choice)
+                let frame = placement.frame(scale: scale, height: (60 + (try #require(choice.contextHeight))) * scale)
+                let left = [Handle.topLeft, .left, .bottomLeft].contains(handle)
+                let right = [Handle.topRight, .right, .bottomRight].contains(handle)
+                let top = [Handle.topLeft, .top, .topRight].contains(handle)
+                let bottom = [Handle.bottomLeft, .bottom, .bottomRight].contains(handle)
+                #expect(abs(frame.minX - start.minX - (left ? 36 * scale : 0)) < 0.01)
+                #expect(abs(frame.maxX - start.maxX - (right ? 36 * scale : 0)) < 0.01)
+                #expect(abs(frame.minY - start.minY - (bottom ? 28 * scale : 0)) < 0.01)
+                #expect(abs(frame.maxY - start.maxY - (top ? 28 * scale : 0)) < 0.01)
+            }
+        }
+    }
+
+    @Test func resizeRegionsLeaveRecorderControlsAndTypingUsable() {
+        typealias Handle = MiniRecorderPlacement.Handle
+        for size in [CGSize(width: 520, height: 116), CGSize(width: 1100, height: 360)] {
+            let regions = Handle.allCases.map { $0.region(in: size) }
+            let xs = [CGFloat(0), size.width / 2, size.width - 1]
+            let ys = [CGFloat(0), size.height / 2, size.height - 1]
+            for x in xs {
+                for y in ys {
+                    let count = regions.filter { $0.contains(CGPoint(x: x, y: y)) }.count
+                    #expect(count == (x == xs[1] && y == ys[1] ? 0 : 1))
+                }
+            }
+            let controls = CGRect(x: 10, y: size.height - 34, width: size.width - 22, height: 28)
+            let editor = CGRect(x: 16, y: 6, width: size.width - 32, height: size.height - 52)
+            for region in regions {
+                #expect(region.intersection(controls).isEmpty)
+                #expect(region.intersection(editor).isEmpty)
+            }
+        }
+    }
+
+    @Test func bottomResizeStopsAtPhysicalScreenEdge() {
+        let state = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
+        let start = CGRect(x: -1300, y: screen.minY + 80, width: 770, height: 280)
+        state.resize(.init(handle: .bottom, pointer: .zero, start: start, context: 220, scale: 1),
+                     to: CGPoint(x: -900, y: -3000))
+        #expect(state.choice?.contextHeight == 300)
+        #expect(state.choice?.bottom == 0)
+        #expect(state.frame(scale: 1, height: 360).maxY == start.maxY)
     }
 
     @Test func pinnedRecorderEditorRemeasuresAfterTypingAndClearing() {

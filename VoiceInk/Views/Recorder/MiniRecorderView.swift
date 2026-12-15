@@ -225,20 +225,6 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
         }
     }
 
-    private func resizeCorner(_ corner: MiniRecorderPlacement.Corner) -> some View {
-        // The recorder is flush with the bottom of the screen. Pull either
-        // upper corner to enlarge the text area without moving the controls.
-        let right = corner == .right
-        return Image(systemName: right ? "arrow.up.right" : "arrow.up.left")
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(.white.opacity(0.84))
-            .frame(width: 16, height: 16)
-            .background(.black.opacity(0.78), in: Circle())
-            .frame(width: 28, height: 28)
-            .overlay(RecorderResizeGrip(corner: corner, contextHeight: liveTranscriptHeight))
-            .offset(x: right ? 6 : -6, y: -4)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             if hasAssistantResponse {
@@ -294,11 +280,10 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             }
         }
         .clipShape(cardShape)
-        .overlay(alignment: .topLeading) {
-            if placement != nil && hasLiveTranscript && !hasAssistantResponse { resizeCorner(.left) }
-        }
-        .overlay(alignment: .topTrailing) {
-            if placement != nil && hasLiveTranscript && !hasAssistantResponse { resizeCorner(.right) }
+        .overlay {
+            if placement != nil && hasLiveTranscript && !hasAssistantResponse {
+                RecorderResizeBorder(contextHeight: liveTranscriptHeight)
+            }
         }
         // Finish must visibly acknowledge the first press, not first shrink the
         // editor and cross-fade its loading indicator over another 300 ms.
