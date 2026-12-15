@@ -4,16 +4,12 @@ struct AppSidebar: View {
     @Binding var selectedView: ViewType
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            sidebarBackground
-            sidebarDivider
-            sidebarContent
-        }
-        .frame(width: 220)
-        .frame(maxHeight: .infinity)
-        .onAppear {
-            ViewType.assertSidebarItemsCoverAllCases()
-        }
+        sidebarContent
+            .frame(width: 220)
+            .frame(maxHeight: .infinity)
+            .onAppear {
+                ViewType.assertSidebarItemsCoverAllCases()
+            }
     }
 
     private var sidebarContent: some View {
@@ -27,25 +23,6 @@ struct AppSidebar: View {
                 .padding(.bottom, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var sidebarBackground: some View {
-        ZStack(alignment: .bottom) {
-            LinearGradient(colors: [AppTheme.Surf.mist, AppTheme.Surface.window, AppTheme.Surf.sand],
-                           startPoint: .top, endPoint: .bottom)
-            SurfScene(selection: selectedView)
-                .frame(width: 220, height: 324)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .ignoresSafeArea(.container, edges: .top)
-    }
-
-    private var sidebarDivider: some View {
-        Rectangle()
-            .fill(AppTheme.Border.control.opacity(0.55))
-            .frame(width: 1)
-            .ignoresSafeArea(.container, edges: .top)
     }
 
     private func sidebarSection(_ items: [ViewType]) -> some View {
@@ -189,7 +166,7 @@ private struct SidebarItemButton: View {
                 SurfWash().frame(height: 11).opacity(0.44)
                 outline.strokeBorder(AppTheme.Surf.foam.opacity(0.55), lineWidth: 1)
             } else if onWater {
-                outline.fill(Color.white.opacity(hovering ? 0.21 : 0.11))
+                outline.fill(AppTheme.Surf.ink.opacity(hovering ? 0.88 : 0.68))
             } else if hovering {
                 outline.fill(AppTheme.Selection.fill)
             }

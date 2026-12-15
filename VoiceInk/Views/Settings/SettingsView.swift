@@ -37,7 +37,7 @@ struct SettingsView: View {
     @State private var isRestoreClipboardExpanded = false
 
     var body: some View {
-        Form {
+        AppSettingsForm(title: ViewType.settings.title) {
             // This is the actual Settings page Ethan uses. The optional Codex
             // speech helper owns the schedule; never create another store.
             // — GPT-6.1 Sol
@@ -265,6 +265,7 @@ struct SettingsView: View {
 
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
                 RecorderOutlineCrazyModeCheckbox()
+                RecorderOutlineLoadingCrazyModeCheckbox()
                 Toggle("Voice Control Progress", isOn: $voiceControlProgressEnabled)
                 Text("Show attempts and results when Agent Flow mutes or restores Codex Voice for recording.")
                     .settingsDescription()
@@ -349,11 +350,6 @@ struct SettingsView: View {
                 DiagnosticsSettingsView()
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            AppScreenHeader(title: ViewType.settings.title)
-        }
         .alert("Reset Onboarding", isPresented: $showResetOnboardingAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Reset", role: .destructive) {
@@ -385,7 +381,18 @@ struct RecorderOutlineCrazyModeCheckbox: View {
     var body: some View {
         Toggle("Crazy Mode", isOn: $crazyModeEnabled)
             .toggleStyle(.checkbox)
-            .help("Let the outline keep speeding up while you speak, type or wait for transcription. When off, its speed has a limit.")
+            .help("Let the outline keep speeding up while you speak or type. When off, its speed has a limit.")
+    }
+}
+
+struct RecorderOutlineLoadingCrazyModeCheckbox: View {
+    @AppStorage(RecorderOutlineCrazyModePreference.loadingKey)
+    private var loadingCrazyModeEnabled = RecorderOutlineCrazyModePreference.loadingDefault
+
+    var body: some View {
+        Toggle("Loading Crazy Mode", isOn: $loadingCrazyModeEnabled)
+            .toggleStyle(.checkbox)
+            .help("Let the outline keep speeding up while you wait for transcription, even when Crazy Mode is off.")
     }
 }
 

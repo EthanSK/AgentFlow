@@ -130,6 +130,9 @@ struct CustomProviderManagementView: View {
 
             AddIconButton(helpText: addHelp, action: onAdd)
         }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .background(AppMaterialCardBackground())
     }
 
 }

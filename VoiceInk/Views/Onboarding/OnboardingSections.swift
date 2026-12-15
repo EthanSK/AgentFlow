@@ -1,9 +1,13 @@
 import SwiftUI
 
 struct OnboardingBackground: View {
+    let stage: OnboardingStage
+
     var body: some View {
-        SurfBackdrop(showsWaves: true)
+        SurfScene(onboarding: stage)
             .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -132,7 +136,7 @@ struct OnboardingBottomBar: View {
                 .frame(minWidth: Metrics.controlButtonWidth, minHeight: Metrics.buttonHeight)
                 .background(
                     RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                        .fill(isPrimaryEnabled ? AppTheme.Action.primaryFill : AppTheme.Action.disabledFill)
+                        .fill(isPrimaryEnabled ? AppTheme.Action.primaryFill : AppTheme.Surface.window)
                 )
         }
         .buttonStyle(.plain)
@@ -258,6 +262,7 @@ private struct SegmentedProgressRing: View {
                 .foregroundColor(AppTheme.Text.primary)
         }
         .frame(width: 46, height: 46)
+        .background(Circle().fill(AppTheme.Surface.card))
     }
 
     private func segmentStart(_ index: Int) -> CGFloat {

@@ -20,7 +20,7 @@ import Testing
 @MainActor @Suite(.serialized)
 struct SurfThemeTests {
     private func withScene(_ check: (SurfTestWindow, SurfSceneView) throws -> Void) rethrows {
-        let frame = NSRect(x: 0, y: 0, width: 220, height: 324)
+        let frame = NSRect(x: 0, y: 0, width: 950, height: 768)
         let window = SurfTestWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let view = SurfSceneView(frame: frame)
@@ -33,6 +33,21 @@ struct SurfThemeTests {
         }
         view.configure(selection: .history, dark: false, reduceMotion: false)
         try check(window, view)
+    }
+
+    @Test func surfWindowResizingRetainsOneSceneAndPassesClicksThrough() {
+        withScene { _, view in
+            let initialLayer = view.layer
+            for size in [NSSize(width: 850, height: 660), NSSize(width: 1280, height: 800),
+                         NSSize(width: 1600, height: 1060)] {
+                view.setFrameSize(size)
+                view.layoutSubtreeIfNeeded()
+                #expect(view.layer === initialLayer)
+                #expect(view.layer?.bounds.size == size)
+                #expect(view.isAnimating)
+                #expect(view.hitTest(.init(x: size.width * 0.8, y: size.height / 2)) == nil)
+            }
+        }
     }
 
     @Test func surfNavigationRespondsToChangesWithoutCapturingInput() {
@@ -63,6 +78,19 @@ struct SurfThemeTests {
             view.configure(selection: .settings, dark: true, reduceMotion: false)
             #expect(view.isAnimating)
             #expect(!view.isCarving)
+        }
+    }
+
+    @Test func onboardingUsesTheSameSceneAndHonoursReducedMotion() {
+        withScene { _, view in
+            for stage in OnboardingStage.allCases {
+                view.configure(location: .onboarding(stage), dark: true, reduceMotion: false, highContrast: false)
+                #expect(view.isAnimating)
+                #expect(view.isCarving)
+                view.configure(location: .onboarding(stage), dark: false, reduceMotion: true, highContrast: true)
+                #expect(!view.isAnimating)
+                #expect(!view.isCarving)
+            }
         }
     }
 

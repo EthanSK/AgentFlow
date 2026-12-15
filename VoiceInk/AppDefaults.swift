@@ -31,6 +31,7 @@ enum AppDefaults {
             "RecorderType": "mini",
             RecorderCaptureOutlinePreference.preferenceKey: RecorderCaptureOutlinePreference.defaultValue,
             RecorderOutlineCrazyModePreference.key: RecorderOutlineCrazyModePreference.defaultValue,
+            RecorderOutlineCrazyModePreference.loadingKey: RecorderOutlineCrazyModePreference.loadingDefault,
             // Off by default: sending recent Codex/dictation text to OpenAI is opt-in.
             RecentTranscriptContextSettings.enabledKey: false,
 

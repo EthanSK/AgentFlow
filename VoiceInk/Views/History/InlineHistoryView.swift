@@ -240,9 +240,10 @@ struct InlineHistoryView: View {
                 .foregroundColor(.secondary)
             Text(searchText.isEmpty ? "Your transcription history will appear here" : "Try a different search term")
                 .font(.system(size: 13))
-                .foregroundColor(.secondary.opacity(0.8))
+                .foregroundStyle(.primary.opacity(0.76))
             Spacer()
         }
+        .padding(.bottom, 188)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

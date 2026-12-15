@@ -49,7 +49,7 @@ struct PermissionStepRow: View {
                 cornerRadius: 10
             )
         )
-        .opacity(isLocked ? 0.55 : 1)
+        .opacity(isLocked ? 0.84 : 1)
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture {
             guard !isLocked else { return }

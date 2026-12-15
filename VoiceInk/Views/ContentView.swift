@@ -38,6 +38,14 @@ struct ContentView: View {
         .tint(AppTheme.Accent.primary)
         .frame(width: 950)
         .frame(minHeight: 730)
+        .background {
+            // Ethan’s “whole app’s background” has one horizon across navigation,
+            // document and titlebar. Keep the scene alive between page changes. — GPT-6.3 Astra
+            SurfScene(selection: selectedView)
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .onAppear {
             logger.notice("ContentView appeared")
         }
@@ -56,15 +64,9 @@ struct ContentView: View {
     @ViewBuilder
     private var detailContent: some View {
         detailView(for: selectedView)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(detailBackground)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var detailBackground: some View {
-        SurfBackdrop(showsWaves: selectedView != .audio && selectedView != .settings)
-            .ignoresSafeArea(.container, edges: .top)
-    }
-    
     @ViewBuilder
     private func detailView(for viewType: ViewType) -> some View {
         switch viewType {

@@ -57,6 +57,8 @@ struct RecorderCaptureOutline<OutlineShape: Shape>: View, Animatable {
     @Environment(\.displayScale) private var displayScale
     @AppStorage(RecorderOutlineCrazyModePreference.key)
     private var crazyModeEnabled = RecorderOutlineCrazyModePreference.defaultValue
+    @AppStorage(RecorderOutlineCrazyModePreference.loadingKey)
+    private var loadingCrazyModeEnabled = RecorderOutlineCrazyModePreference.loadingDefault
     @State private var trace = RecorderCaptureOutlineTrace()
     @State private var introductionStartedAt: Date? = nil
     /// Reduce Motion pauses the clock, so its still acknowledgement is held by one
@@ -111,7 +113,8 @@ struct RecorderCaptureOutline<OutlineShape: Shape>: View, Animatable {
             let frameDate = frameDateForPreview ?? timeline.date
             let phase = reduceMotion ? 0 : RecorderCaptureOutlineStyle.flowPhase(
                 at: frameDate, isProcessing: isProcessing, processingStartedAt: processingStartedAt,
-                activity: activity, crazyModeEnabled: crazyModeEnabled
+                activity: activity, crazyModeEnabled: crazyModeEnabled,
+                loadingCrazyModeEnabled: loadingCrazyModeEnabled
             )
             // The acknowledgement reads the same wall-clock frame as the rainbow, so
             // mirrored panels match, and it never shifts the rainbow's phase. — Claude Opus 5.5
@@ -294,6 +297,10 @@ enum RecorderCaptureOutlinePreference {
 enum RecorderOutlineCrazyModePreference {
     static let key = "recorderOutlineCrazyModeEnabled"
     static let defaultValue = true
+    // Ethan’s “Loading Crazy Mode” keeps speeding up during transcription
+    // even with a capped recording outline. — GPT-6.3 Astra
+    static let loadingKey = "recorderOutlineLoadingCrazyModeEnabled"
+    static let loadingDefault = true
 }
 
 /// Border thickness and timing in recorder points, before whole-panel HUD scaling.
@@ -349,7 +356,8 @@ enum RecorderCaptureOutlineStyle {
     /// Live text charge supplies the colour at the processing boundary, so reversing
     /// never jumps to a different rainbow. — GPT-6.1 Sol
     static func flowPhase(at date: Date, isProcessing: Bool = false, processingStartedAt: Date? = nil,
-                          activity: RecorderOutlineActivity? = nil, crazyModeEnabled: Bool = true) -> Double {
+                          activity: RecorderOutlineActivity? = nil, crazyModeEnabled: Bool = true,
+                          loadingCrazyModeEnabled: Bool = RecorderOutlineCrazyModePreference.loadingDefault) -> Double {
         guard isProcessing else {
             return activity?.phase(at: date, crazyModeEnabled: crazyModeEnabled)
                 ?? (date.timeIntervalSinceReferenceDate / lapDuration).truncatingRemainder(dividingBy: 1)
@@ -360,11 +368,13 @@ enum RecorderCaptureOutlineStyle {
         // Start from the exact recording colour at the boundary, then reverse.
         let origin = activity?.phase(at: processingStartedAt, crazyModeEnabled: crazyModeEnabled)
             ?? processingStartedAt.timeIntervalSinceReferenceDate / lapDuration
-        // Keep accumulated input speed instead of suddenly dropping to2x at Stop.
-        // The loading acceleration still adds to that baseline. — GPT-6.1 Sol
-        let carriedSpeed = max(initialProcessingSpeed, activity?.speed(at: processingStartedAt) ?? initialProcessingSpeed)
+        // Carry the visible speed at Stop. A long capped recording can have much
+        // more charge than the user saw. Start the loading curve from the speed
+        // they saw and apply its own limit independently. — GPT-6.1 Sol; GPT-6.3 Astra
+        let inputSpeed = max(initialProcessingSpeed, activity?.speed(at: processingStartedAt) ?? initialProcessingSpeed)
+        let carriedSpeed = crazyModeEnabled ? inputSpeed : min(inputSpeed, maximumCappedSpeed)
         let elapsed = max(0, date.timeIntervalSince(processingStartedAt))
-        let position = crazyModeEnabled
+        let position = loadingCrazyModeEnabled
             ? origin - processingTravel(elapsed: elapsed) - (carriedSpeed - initialProcessingSpeed) * elapsed / lapDuration
             : origin - cappedProcessingTravel(elapsed: elapsed, carriedSpeed: carriedSpeed)
         return position.truncatingRemainder(dividingBy: 1)

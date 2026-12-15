@@ -92,12 +92,13 @@ struct AudioTranscribeView: View {
 
             Text("Supports WAV, MP3, M4A, AIFF, MP4, MOV, AAC, FLAC, CAF, AMR, OGG, OPUS, 3GP")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.primary.opacity(0.82))
                 .padding(.top, 12)
 
             Spacer()
         }
         .padding()
+        .padding(.bottom, 244)
     }
 
     // MARK: - Queue Form View
@@ -129,6 +130,7 @@ struct AudioTranscribeView: View {
                                 startProcessing()
                             }
                         )
+                        .listRowBackground(AppTheme.Surface.card)
                     }
                 }
             }
@@ -137,9 +139,12 @@ struct AudioTranscribeView: View {
             .safeAreaInset(edge: .bottom) {
                 Text("Drop files anywhere to add more")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.primary.opacity(0.82))
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 12)
+                    .background(AppCardBackground(cornerRadius: AppTheme.Radius.pill))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 4)
             }
         }
     }

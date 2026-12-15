@@ -17,7 +17,7 @@ struct OnboardingView: View {
         )
 
         ZStack(alignment: .bottomLeading) {
-            OnboardingBackground()
+            OnboardingBackground(stage: coordinator.stage)
 
             Group {
                 switch coordinator.stage {

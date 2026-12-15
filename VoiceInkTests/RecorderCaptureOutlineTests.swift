@@ -14,11 +14,17 @@ struct RecorderCaptureOutlineTests {
         let old = try decoder.decode(GeneralBackup.self, from: Data("{}".utf8))
         #expect(old.recorderCaptureOutlineEnabled == nil)
         #expect(old.recorderOutlineCrazyModeEnabled == nil)
+        #expect(old.recorderOutlineLoadingCrazyModeEnabled == nil)
+        let previous = try decoder.decode(GeneralBackup.self,
+            from: Data(#"{"recorderOutlineCrazyModeEnabled":false}"#.utf8))
+        #expect(previous.recorderOutlineCrazyModeEnabled == false)
+        #expect(previous.recorderOutlineLoadingCrazyModeEnabled == nil)
         let disabled = try decoder.decode(GeneralBackup.self,
-            from: Data("{\"recorderCaptureOutlineEnabled\":false,\"recorderOutlineCrazyModeEnabled\":false}".utf8))
+            from: Data("{\"recorderCaptureOutlineEnabled\":false,\"recorderOutlineCrazyModeEnabled\":false,\"recorderOutlineLoadingCrazyModeEnabled\":true}".utf8))
         let restored = try decoder.decode(GeneralBackup.self, from: JSONEncoder().encode(disabled))
         #expect(restored.recorderCaptureOutlineEnabled == false)
         #expect(restored.recorderOutlineCrazyModeEnabled == false)
+        #expect(restored.recorderOutlineLoadingCrazyModeEnabled == true)
     }
 
     // Formerly outlineFollowsLiveCaptureAndProcessingButNotPauseOrTyping:
@@ -454,7 +460,8 @@ struct RecorderCaptureOutlineTests {
         for activity: RecorderOutlineActivity? in [nil, charged] {
             func phase(_ elapsed: TimeInterval, crazyModeEnabled: Bool) -> Double {
                 style.flowPhase(at: start.addingTimeInterval(elapsed), isProcessing: true,
-                    processingStartedAt: start, activity: activity, crazyModeEnabled: crazyModeEnabled)
+                    processingStartedAt: start, activity: activity, crazyModeEnabled: crazyModeEnabled,
+                    loadingCrazyModeEnabled: crazyModeEnabled)
             }
             #expect(phase(0, crazyModeEnabled: false)
                 == style.flowPhase(at: start, activity: activity, crazyModeEnabled: false))
@@ -479,19 +486,71 @@ struct RecorderCaptureOutlineTests {
         }
     }
 
+    @Test func loadingAndRecordingModesShareTheBoundaryButHaveIndependentSpeeds() {
+        let style = RecorderCaptureOutlineStyle.self
+        let stop = Date(timeIntervalSinceReferenceDate: 12_345.125)
+        var charged = RecorderOutlineActivity(at: stop.addingTimeInterval(-60))
+        for index in 0..<600 {
+            charged.addText(units: 4, at: stop.addingTimeInterval(-60 + Double(index) / 10))
+        }
+        #expect(RecorderOutlineCrazyModePreference.loadingDefault)
+        #expect(charged.speed(at: stop) > style.maximumCappedSpeed)
+        for recording in [false, true] {
+            let visibleSpeed = recording ? charged.speed(at: stop) : style.maximumCappedSpeed
+            for loading in [false, true] {
+                func phase(_ elapsed: Double, processing: Bool = true) -> Double {
+                    style.flowPhase(at: stop.addingTimeInterval(elapsed), isProcessing: processing,
+                        processingStartedAt: stop, activity: charged, crazyModeEnabled: recording,
+                        loadingCrazyModeEnabled: loading)
+                }
+                #expect(phase(0) == phase(0, processing: false))
+                #expect(phase(0, processing: false) == charged.phase(at: stop, crazyModeEnabled: recording))
+                let dt = 0.00001
+                for seconds in [0.0, 1, 4, 8, 30, 60] {
+                    let travel = -RecorderCaptureOutlineTrace.wrapped(phase(seconds + dt) - phase(seconds))
+                    let actual = travel * style.lapDuration / dt
+                    let expected = loading ? visibleSpeed + style.processingAccelerationGain * seconds * seconds
+                        : style.maximumCappedSpeed
+                    #expect(abs(actual - expected) < 0.01)
+                }
+            }
+        }
+    }
+
     @Test @MainActor func nativeCrazyModeCheckboxChangesTheMountedOutlineAndPersists() async throws {
+        try await checkModeCheckbox(loading: false)
+    }
+
+    @Test @MainActor func nativeLoadingCrazyModeChangesOnlyLoadingAndPersists() async throws {
+        try await checkModeCheckbox(loading: true)
+    }
+
+    @MainActor private func checkModeCheckbox(loading: Bool) async throws {
         let suite = "AgentFlowTests.crazy-mode.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let key = RecorderOutlineCrazyModePreference.key
+        let key = loading ? RecorderOutlineCrazyModePreference.loadingKey : RecorderOutlineCrazyModePreference.key
+        let other = loading ? RecorderOutlineCrazyModePreference.key : RecorderOutlineCrazyModePreference.loadingKey
+        defaults.set(false, forKey: other)
         let start = Date(timeIntervalSinceReferenceDate: 12_345.125)
         let date = start.addingTimeInterval(4.2)
+        var activity = RecorderOutlineActivity(at: start)
+        for index in 0..<42 {
+            activity.addText(units: 12, at: start.addingTimeInterval(Double(index) / 10))
+        }
         let panel = MiniRecorderPanel(contentRect: NSRect(x: 100, y: 100, width: 500, height: 114))
         let root = VStack(alignment: .leading, spacing: 12) {
-            RecorderOutlineCrazyModeCheckbox()
+            Group {
+                if loading {
+                    RecorderOutlineLoadingCrazyModeCheckbox()
+                } else {
+                    RecorderOutlineCrazyModeCheckbox()
+                }
+            }
                 .frame(height: 18, alignment: .leading)
             RecorderCaptureOutline(shape: RoundedRectangle(cornerRadius: 16),
-                isProcessing: true, processingStartedAt: start,
+                isProcessing: loading, processingStartedAt: loading ? start : nil,
+                activity: loading ? nil : activity,
                 reduceMotionForPreview: false, frameDateForPreview: date)
                 .background(.black)
                 .frame(height: 60)
@@ -544,11 +603,13 @@ struct RecorderCaptureOutlineTests {
         try await clickCheckbox()
         #expect(defaults.object(forKey: key) as? Bool == true)
         #expect(try image(of: outline) == onOutline)
+        #expect(defaults.object(forKey: other) as? Bool == false)
+        let prefix = loading ? "loading-" : ""
         if let directory = ProcessInfo.processInfo.environment["VIPP_CRAZY_MODE_SNAPSHOT_DIR"] {
             let folder = URL(fileURLWithPath: directory, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try onImage.write(to: folder.appendingPathComponent("crazy-mode-on.png"))
-            try offImage.write(to: folder.appendingPathComponent("crazy-mode-off.png"))
+            try onImage.write(to: folder.appendingPathComponent(prefix + "crazy-mode-on.png"))
+            try offImage.write(to: folder.appendingPathComponent(prefix + "crazy-mode-off.png"))
         }
     }
 

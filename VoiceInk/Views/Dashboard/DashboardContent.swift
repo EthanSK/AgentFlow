@@ -249,6 +249,7 @@ struct DashboardContent: View {
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity)
+                    .padding(.bottom, 106)
                     .frame(minHeight: max(220, geometry.size.height * 0.42))
 
                     if !isAccessibilityEnabled {

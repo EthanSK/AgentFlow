@@ -439,6 +439,30 @@ shortcut dispatch and control readback. A posted key is not native audio
 confirmation. The final hardware timestamp and the Voice result can arrive
 in either order and still produce exactly one stopped record.
 
+## 2026-12-15 — Loading and recording have separate speed choices
+
+The recording setting determines the outline colour and visible speed at Stop.
+Using the raw accumulated charge here can make a long capped recording jump
+straight to an extreme loading speed. Carry the displayed speed across the
+reversal, then use Loading Crazy Mode for the transcription curve. A missing
+loading choice defaults to on. An older backup leaves the current choice alone.
+
+Exercise both native checkboxes with the other switch off and check all four
+combinations across the same Stop timestamp. Compare small time steps against
+the speed curve. Two arbitrary frames can coincide at high speeds.
+
+## 2026-12-15 — Verify the size of the moving scene
+
+A sidebar scene can pass animation, navigation and colour checks while most of
+the app looks still. The main window owns one scene behind both columns. Compare
+its actual frame with the full content bounds, check a dense History and a short
+one, and watch the board through a change of page. Exercise Reduce Motion during
+a turn and order the window out and back twice to catch animations left running.
+
+Scroll Settings and Audio partway down. A transparent safe-area inset allows
+form rows underneath the fixed title. Keep the header outside the scroll view
+so it can stay transparent without other text showing through.
+
 ## 2026-12-14 — Faster rainbow with Crazy Mode off
 
 The capped recorder outline now travels at most two laps per second in either

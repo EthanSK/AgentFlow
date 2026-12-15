@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Keep the horizon off dense native forms. Their translucent rows let a
-/// high-contrast line show through text and small switches. — GPT-6.3 Astra
+/// Compact utilities and popovers keep the palette without fitting a second
+/// animated ocean into a small reading area. — GPT-6.3 Astra
 struct SurfBackdrop: View {
-    var showsWaves = false
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -14,11 +13,6 @@ struct SurfBackdrop: View {
                                startPoint: .topTrailing, endPoint: .bottomLeading)
                 RadialGradient(colors: [AppTheme.Surf.foam.opacity(0.13), .clear],
                                center: .topLeading, startRadius: 0, endRadius: 375)
-                if showsWaves {
-                    SurfWash()
-                        .frame(height: 165)
-                        .opacity(0.14)
-                }
             }
         }
         .clipped()

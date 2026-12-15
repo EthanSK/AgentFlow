@@ -16,7 +16,7 @@ struct AudioSetupView: View {
     @State private var refreshIconRotation = 0.0
 
     var body: some View {
-        Form {
+        AppSettingsForm(title: ViewType.audio.title) {
             Section {
                 inputSettingsRows
             } header: {
@@ -82,11 +82,6 @@ struct AudioSetupView: View {
             } header: {
                 Text("Recording Behavior")
             }
-        }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            AppScreenHeader(title: ViewType.audio.title)
         }
         .onAppear {
             if !usesPriorityOrder {

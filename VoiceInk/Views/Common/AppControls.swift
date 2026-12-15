@@ -121,3 +121,21 @@ extension AppScreenHeader where Trailing == EmptyView {
         self.trailing = { EmptyView() }
     }
 }
+
+/// Settings and Audio share the same full-window surf scene. A transparent
+/// safe-area inset lets scrolling labels cross the title, so give the form
+/// its own viewport below the header. — GPT-6.3 Astra
+struct AppSettingsForm<Rows: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder let rows: () -> Rows
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppScreenHeader(title: title)
+            Form { rows() }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .clipped()
+        }
+    }
+}

@@ -431,6 +431,38 @@ struct MainWindowPresentationTests {
         #expect(matches, "Clipboard did not contain the synthetic expected payload")
     }
 
+    @MainActor @Test func settingsAndAudioScrollBelowTheirTitle() throws {
+        let view = AppSettingsForm(title: ViewType.settings.title) {
+            ForEach(0..<50) { number in
+                Text("Sample row \(number)")
+            }
+        }
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 730, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        settle(host)
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = scrollView(in: child) { return scroll }
+            }
+            return nil
+        }
+        let list = try #require(scrollView(in: host))
+        let clip = list.contentView
+        let start = clip.bounds.origin.y
+        clip.scroll(to: NSPoint(x: 0, y: start + 300))
+        list.reflectScrolledClipView(clip)
+        settle(host)
+        #expect(clip.bounds.origin.y > start)
+        let rows = clip.convert(clip.bounds, to: host)
+        let headerHeight = host.isFlipped ? rows.minY : host.bounds.maxY - rows.maxY
+        #expect(headerHeight >= 70)
+    }
+
     @MainActor private func settle(_ host: NSView) {
         host.layoutSubtreeIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.15))
