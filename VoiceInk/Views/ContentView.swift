@@ -29,7 +29,6 @@ struct ContentView: View {
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "ContentView")
     @State private var selectedView: ViewType = .openingDestination()
 
-    @AppStorage(SurfStyle.key) private var surfStyle = SurfStyle.astra
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingSurf = false
 
@@ -42,7 +41,7 @@ struct ContentView: View {
         .frame(width: 950)
         .frame(minHeight: 730)
         // A full History can cover the ride. Keep its search, selection and
-        // scroll position mounted while comparing the two cuts. — GPT-6.3 Astra
+        // scroll position mounted while previewing the surf. — GPT-6.3 Astra
         .opacity(showingSurf ? 0 : 1)
         .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: showingSurf)
         .disabled(showingSurf)
@@ -59,9 +58,7 @@ struct ContentView: View {
         .overlay(alignment: .topLeading) {
             surfControls
         }
-        .modifier(FableRootChrome())
-        .environment(\.surfStyle, surfStyle)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: surfStyle)
+        .surfWindowStyle()
         .onAppear {
             logger.notice("ContentView appeared")
         }
@@ -80,33 +77,8 @@ struct ContentView: View {
     }
 
     private var surfControls: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                if surfStyle == .astra {
-                    AstraWordmark().transition(.opacity)
-                } else {
-                    FableWordmark().transition(.opacity)
-                }
-            }
-            .frame(width: 196, height: 36)
-            .padding(.top, 4)
-            selector
-        }
-        .frame(width: 220)
-    }
-
-    private var selector: some View {
-        HStack(spacing: 8) {
-            Picker("Appearance", selection: $surfStyle) {
-                ForEach(SurfStyle.allCases, id: \.self) { style in
-                    Text(verbatim: style.rawValue).tag(style)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("surf-style")
-
+        HStack(spacing: 9) {
+            AstraWordmark()
             if showingSurf {
                 previewButton
                     .help("Close preview")
@@ -116,8 +88,7 @@ struct ContentView: View {
                     .help("Preview the animation without the pages in front")
             }
         }
-        .frame(width: 196, height: 42)
-        .padding(.horizontal, 12)
+        .frame(width: 220, height: AppSidebar.headerHeight)
     }
 
     private var previewButton: some View {
@@ -138,8 +109,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var detailContent: some View {
-        // Only a destination change replaces the page. Switching artists
-        // should not clear an in-progress search or draft. — GPT-6.3 Astra
+        // Keep the same page, search and editor mounted during preview. — GPT-6.3 Astra
         ZStack {
             detailView(for: selectedView)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

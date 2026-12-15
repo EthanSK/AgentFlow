@@ -86,7 +86,7 @@ struct InlineHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-                .overlay(alignment: .bottom) { SurfWash().frame(height: 7).opacity(0.48) }
+                .overlay(alignment: .bottom) { SurfHeaderRule().padding(.horizontal, 24) }
 
             if displayedTranscriptions.isEmpty && !isLoading {
                 emptyStateView
@@ -472,7 +472,7 @@ extension View {
         self
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppCardBackground(cornerRadius: AppTheme.Radius.card))
+            .background(HistoryGlass())
     }
 }
 

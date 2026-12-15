@@ -30,7 +30,9 @@ enum AppTheme {
     }
 
     enum Surface {
-        static let card = adaptive(light: 0xFFFFFF, dark: 0x23354C).opacity(0.89)
+        static let paper = adaptive(light: 0xFFFFFF, dark: 0x0C1226)
+        static let card = paper.opacity(0.95)
+        static let cardFill = SurfCardFill()
         static let materialCard = card
         static let subtle = Color.primary.opacity(0.06)
         static let controlActive = Color.secondary.opacity(0.14)
@@ -106,6 +108,7 @@ enum AppTheme {
 
     enum Action {
         static let primaryFill = Surf.ocean
+        static let primaryFillStyle = primaryFill
         static let primaryForeground = Color.white
         static let secondaryForeground = Text.primary
         static let disabledFill = Surface.controlActive
@@ -132,62 +135,27 @@ extension View {
     /// Keep standalone captions legible against the moving sun and spray.
     /// The rest of the surf stays unobscured. — GPT-6.3 Astra
     func surfCaption(compact: Bool = false) -> some View {
-        modifier(SurfCaptionBacking(compact: compact))
-    }
-}
-
-/// The backing is a modifier so it can read which look is chosen: Astra's
-/// flat card, or Fable's sea glass. Padding and corners are the same in both.
-/// — GPT-6.3 Astra; Claude Fable 5.2
-private struct SurfCaptionBacking: ViewModifier {
-    let compact: Bool
-    @Environment(\.surfStyle) private var surfStyle
-
-    func body(content: Content) -> some View {
-        let radius: CGFloat = compact ? 10 : 18
-        content
-            .padding(.horizontal, compact ? 12 : 20)
+        padding(.horizontal, compact ? 12 : 20)
             .padding(.vertical, compact ? 6 : 16)
-            .background {
-                if surfStyle == .fable {
-                    FableGlass(cornerRadius: radius, raised: !compact)
-                } else {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous).fill(AppTheme.Surface.card)
-                }
-            }
+            .background(AppTheme.Surface.cardFill, in: RoundedRectangle(
+                cornerRadius: compact ? 10 : 18, style: .continuous))
     }
 }
 
-/// Card and primary-button fills that know which look is chosen. A plain
-/// `Color` cannot read the environment, but a `ShapeStyle` can, so pages write
-/// `.fill(AppTheme.Surface.cardFill)` once and get Astra's flat card or Fable's
-/// sea glass without their own `if`. — Claude Fable 5.2
+// Pearl in daylight, midnight ink after dark. Put the colour at the edges
+// so the entire column of transcript text has even contrast. — GPT-6.3 Astra
 struct SurfCardFill: ShapeStyle {
-    func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
-        guard environment.surfStyle == .fable else { return AnyShapeStyle(AppTheme.Surface.card) }
-        let solid = environment.colorSchemeContrast == .increased || environment.accessibilityReduceTransparency
-        return AnyShapeStyle(LinearGradient(colors: [FableTheme.glassTop.opacity(solid ? 1 : 0.93),
-                                                     FableTheme.glassBottom.opacity(solid ? 1 : 0.9)],
-                                            startPoint: .top, endPoint: .bottom))
+    func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
+        if environment.accessibilityReduceTransparency || environment.colorSchemeContrast == .increased {
+            return AnyShapeStyle(AppTheme.Surface.paper)
+        }
+        let night = environment.colorScheme == .dark
+        return AnyShapeStyle(LinearGradient(stops: [
+            .init(color: night ? Color(red: 0.055, green: 0.125, blue: 0.205).opacity(0.96)
+                               : Color(red: 0.93, green: 1, blue: 1).opacity(0.95), location: 0),
+            .init(color: AppTheme.Surface.card, location: 0.46),
+            .init(color: night ? Color(red: 0.09, green: 0.067, blue: 0.18).opacity(0.94)
+                               : Color(red: 1, green: 0.965, blue: 0.97).opacity(0.95), location: 1)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
-}
-
-/// Fable's main action colour is the deep end of the sunset: still clearly
-/// part of the board-and-sky family, dark enough for white lettering.
-/// — Claude Fable 5.2
-struct SurfPrimaryFill: ShapeStyle {
-    func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
-        guard environment.surfStyle == .fable else { return AnyShapeStyle(AppTheme.Action.primaryFill) }
-        return AnyShapeStyle(LinearGradient(colors: [Color(red: 0.76, green: 0.09, blue: 0.35),
-                                                     Color(red: 0.76, green: 0.285, blue: 0.09)],
-                                            startPoint: .leading, endPoint: .trailing))
-    }
-}
-
-extension AppTheme.Surface {
-    static let cardFill = SurfCardFill()
-}
-
-extension AppTheme.Action {
-    static let primaryFillStyle = SurfPrimaryFill()
 }

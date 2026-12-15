@@ -5,7 +5,7 @@ import QuartzCore
 /// The board, rider and water all sample one periodic track. The compositor
 /// plays it without a display link, timer or per-frame SwiftUI updates. — GPT-6.3 Astra
 @MainActor
-final class AstraSurf: SurfRendering {
+final class AstraSurf {
     let root = CALayer()
     private let camera = CALayer()
     private let art = CALayer()

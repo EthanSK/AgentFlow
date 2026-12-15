@@ -2,27 +2,10 @@ import SwiftUI
 
 struct AppSidebar: View {
     @Binding var selectedView: ViewType
-    @Environment(\.surfStyle) private var surfStyle
-
-    /// Room the root view needs above the first row, in both looks, for the
-    /// Agent Flow title and the Astra / Fable selector.
-    private static let titleAndSelectorHeight: CGFloat = 82
+    static let headerHeight: CGFloat = 60
 
     var body: some View {
-        Group {
-            if surfStyle == .fable {
-                // Same pages, order, titles, icons and selection binding as
-                // below. Only the chrome differs: one glass rail with a board
-                // that glides to the chosen page. — Claude Fable 5.2
-                FableNavigationRail(primary: ViewType.primaryItems, secondary: ViewType.secondaryItems,
-                                    selection: $selectedView, title: \.title, icon: \.icon,
-                                    tint: { $0.sidebarIconStyle.background })
-                    .padding(.top, Self.titleAndSelectorHeight)
-                    .padding(.bottom, 10)
-            } else {
-                sidebarContent
-            }
-        }
+        sidebarContent
             .frame(width: 220)
             .frame(maxHeight: .infinity)
             .onAppear {
@@ -33,9 +16,9 @@ struct AppSidebar: View {
     private var sidebarContent: some View {
         VStack(spacing: 0) {
             sidebarSection(ViewType.primaryItems)
-                .padding(.top, Self.titleAndSelectorHeight)
+                .padding(.top, Self.headerHeight)
                 .background {
-                    // On either ride, white spray can cross the labels in
+                    // White spray can cross the labels in
                     // dark mode. Fade away before the open water. — GPT-6.3 Astra
                     LinearGradient(stops: [
                         .init(color: AppTheme.Surface.window.opacity(0.86), location: 0),

@@ -248,7 +248,6 @@ struct MiniRecorderStackView: View {
             // screenshot/selection list. Refresh host height on those changes too.
             layoutTick &+= 1
         }
-        .modifier(SurfRecorderStyle())
         .background(RecorderPanelHeightSync(
             desiredHeight: max(120, baseCardHeight + stackHeight + 12),
             edge: .bottom,
@@ -482,7 +481,6 @@ struct NotchRecorderStackView: View {
         .onReceive((pillSession?.objectWillChange ?? ObservableObjectPublisher()).receive(on: RunLoop.main)) { _ in
             layoutTick &+= 1
         }
-        .modifier(SurfRecorderStyle())
         .background(RecorderPanelHeightSync(
             desiredHeight: desiredPanelHeight,
             edge: .top,

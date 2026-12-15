@@ -2,6 +2,7 @@
 // around”. The window never appears on a user's desktop. — GPT-6.3 Astra
 import AppKit
 import Testing
+import SwiftUI
 @testable import VoiceInkPlusPlus
 
 // Report visibility independently of the test machine's screen lock and other
@@ -116,74 +117,62 @@ struct SurfThemeTests {
         }
     }
 
-    @Test func changingArtistRetiresThePreviousRideWithoutReplacingTheWindow() throws {
+    @Test func appearanceAndPreviewKeepOneRideInTheOriginalWindow() throws {
         try withScene { window, view in
             let stage = try #require(view.layer?.sublayers?.first)
             let original = try #require(stage.sublayers?.first)
-            #expect(view.style == .astra)
-            view.configure(selection: .models, dark: true, reduceMotion: false)
-            #expect(view.isCarving)
-            view.configure(selection: .models, dark: true, reduceMotion: false, style: .fable)
-            #expect(view.style == .fable)
-            #expect(view.window === window)
-            #expect(view.isAnimating && !view.isCarving)
-            #expect(original.superlayer == nil)
-            #expect(!hasMotion(original))
-            let current = try #require(stage.sublayers?.first)
-            view.configure(selection: .models, dark: false, reduceMotion: false, style: .fable)
-            #expect(stage.sublayers?.first === current)
-            #expect(!view.isCarving)
-            view.configure(selection: .history, dark: true, reduceMotion: false, style: .fable)
-            #expect(view.isCarving)
+            for night in [true, false, true] {
+                view.configure(location: .workspace(.models), dark: night, reduceMotion: false,
+                               highContrast: false, unobstructed: night)
+                #expect(view.window === window)
+                #expect(stage.sublayers?.count == 2)
+                #expect(stage.sublayers?.first === original)
+                #expect(view.isAnimating)
+            }
             window.setExposed(false)
-            #expect(!hasMotion(current))
-            view.configure(selection: .history, dark: true, reduceMotion: false, style: .astra)
             #expect(!hasMotion(stage))
             window.setExposed(true)
             #expect(view.isAnimating && !view.isCarving)
-            #expect(current.superlayer == nil)
+            #expect(stage.sublayers?.first === original)
         }
     }
 
-    @Test func bothStylesRespectReduceMotionDuringPreviewAndSetup() throws {
+    @Test func surfRespectsReduceMotionDuringPreviewAndSetup() throws {
         try withScene { _, view in
             let stage = try #require(view.layer?.sublayers?.first)
-            for style in SurfStyle.allCases {
-                view.configure(location: .workspace(.audio), dark: false, reduceMotion: false,
-                               highContrast: true, style: style, unobstructed: true)
-                #expect(view.isAnimating && hasMotion(stage))
-                #expect(stage.sublayers?.last?.isHidden == true)
-                #expect(view.hitTest(CGPoint(x: 65, y: 12)) == nil)
-                view.configure(location: .workspace(.audio), dark: true, reduceMotion: true,
-                               highContrast: true, style: style)
-                #expect(stage.sublayers?.last?.isHidden == false)
-                #expect(!view.isAnimating && !hasMotion(stage))
-                for step in OnboardingStage.allCases {
-                    view.configure(location: .onboarding(step), dark: false, reduceMotion: true,
-                                   highContrast: false, style: style)
-                    #expect(view.style == style)
-                    #expect(!hasMotion(stage))
-                }
+            view.configure(location: .workspace(.audio), dark: false, reduceMotion: false,
+                           highContrast: true, unobstructed: true)
+            #expect(view.isAnimating && hasMotion(stage))
+            #expect(stage.sublayers?.last?.isHidden == true)
+            #expect(view.hitTest(CGPoint(x: 65, y: 12)) == nil)
+            view.configure(location: .workspace(.audio), dark: true, reduceMotion: true,
+                           highContrast: true)
+            #expect(stage.sublayers?.last?.isHidden == false)
+            #expect(!view.isAnimating && !hasMotion(stage))
+            for step in OnboardingStage.allCases {
+                view.configure(location: .onboarding(step), dark: false, reduceMotion: true,
+                               highContrast: false)
+                #expect(!hasMotion(stage))
             }
         }
     }
 
-    @Test func artistAndReadingLightDissolvesCancelWhenMotionIsSuppressed() throws {
+    @Test func appearanceAndReadingLightDissolvesCancelWhenMotionIsSuppressed() throws {
         try withScene { window, view in
             let stage = try #require(view.layer?.sublayers?.first)
             view.configure(location: .workspace(.history), dark: false, reduceMotion: false,
                            highContrast: false, unobstructed: true)
             let light = try #require(stage.sublayers?.last)
             #expect(light.animation(forKey: kCATransition) is CATransition)
-            for style in [SurfStyle.fable, .astra, .fable] {
-                view.configure(selection: .history, dark: false, reduceMotion: false, style: style)
+            for night in [true, false, true] {
+                view.configure(selection: .history, dark: night, reduceMotion: false)
                 #expect(stage.sublayers?.count == 2)
                 #expect(stage.animation(forKey: kCATransition) is CATransition)
             }
-            view.configure(selection: .audio, dark: true, reduceMotion: true, style: .astra)
+            view.configure(selection: .audio, dark: true, reduceMotion: true)
             #expect(!hasMotion(stage))
             view.configure(selection: .audio, dark: false, reduceMotion: false)
-            view.configure(selection: .settings, dark: false, reduceMotion: false, style: .fable)
+            view.configure(selection: .settings, dark: false, reduceMotion: false)
             window.setExposed(false)
             #expect(!hasMotion(stage))
         }
@@ -208,9 +197,19 @@ struct SurfThemeTests {
         }
     }
 
-    @Test func fableHeaderStopsWhileHiddenAndBoardCancelsAnInterruptedGlide() throws {
+    @Test func titleAndAppIconFitBesideThePreviewButton() {
+        let host = NSHostingView(rootView: AstraWordmark())
+        let size = host.fittingSize
+        // At the design scale the icon is 40pt with an 8pt gap. Keep the
+        // full name and the 30pt preview button inside the 220pt sidebar.
+        #expect(size.width > 40 + 8 + 90)
+        #expect(size.width + 9 + 30 <= 220)
+        #expect(size.height <= AppSidebar.headerHeight)
+    }
+
+    @Test func titleWavesStopWhileHiddenAndWhenMotionIsReduced() throws {
         try withScene { window, scene in
-            let header = FableSwellView(frame: NSRect(x: 0, y: 0, width: 190, height: 10))
+            let header = TitleSwellView(frame: NSRect(x: 0, y: 0, width: 190, height: 10))
             scene.addSubview(header)
             header.configure(strong: true, moving: true)
             header.layoutSubtreeIfNeeded()
@@ -222,29 +221,20 @@ struct SurfThemeTests {
             #expect(hasMotion(layer))
             header.configure(strong: true, moving: false)
             #expect(!hasMotion(layer))
-            let board = FableBoardView(frame: NSRect(x: 0, y: 0, width: 200, height: 640))
-            scene.addSubview(board)
-            let row = NSRect(x: 8, y: 8, width: 184, height: 40)
-            board.move(to: row, animated: true)
-            board.move(to: row.offsetBy(dx: 0, dy: 90), animated: true)
-            board.move(to: row, animated: true)
-            let panel = try #require(board.layer)
-            #expect(hasMotion(panel))
-            board.move(to: row, animated: false)
-            #expect(!hasMotion(panel))
-            #expect(panel.sublayers?.first?.position.y == row.midY)
+            header.configure(strong: false, moving: true)
+            header.layoutSubtreeIfNeeded()
+            let lines = try #require(layer.sublayers)
+            let speeds = lines.compactMap { $0.animation(forKey: "title.swell")?.duration }
+            #expect(Set(speeds).count == 2)
         }
     }
 
-    @Test func surfSelectionSurvivesBackupAndOldBackupsHaveNoSelection() throws {
-        let decoder = JSONDecoder()
-        let old = try decoder.decode(GeneralBackup.self, from: Data("{}".utf8))
-        #expect(old.surfStyle == nil)
-        for style in SurfStyle.allCases {
-            let json = try JSONEncoder().encode(["surfStyle": style.rawValue])
-            let backup = try decoder.decode(GeneralBackup.self, from: json)
-            let restored = try decoder.decode(GeneralBackup.self, from: JSONEncoder().encode(backup))
-            #expect(restored.surfStyle.flatMap(SurfStyle.init(rawValue:)) == style)
+    @Test func olderBackupWithRetiredAppearanceDecodesWithoutRestoringIt() throws {
+        for json in ["{}", #"{"surfStyle":"Fable"}"#] {
+            let backup = try JSONDecoder().decode(GeneralBackup.self, from: Data(json.utf8))
+            let encoded = try JSONEncoder().encode(backup)
+            let fields = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            #expect(fields["surfStyle"] == nil)
         }
     }
 

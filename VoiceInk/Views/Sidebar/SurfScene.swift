@@ -2,27 +2,6 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-enum SurfStyle: String, CaseIterable {
-    case astra = "Astra"
-    case fable = "Fable"
-
-    static let key = "SurfStyle"
-}
-
-/// One stage for both entries in Ethan’s “Astra and Fable selector”. The
-/// window owns visibility, size, accessibility and input in both cases. — GPT-6.3 Astra
-@MainActor
-protocol SurfRendering: AnyObject {
-    var root: CALayer { get }
-    var isAnimating: Bool { get }
-    var isCarving: Bool { get }
-    func layout(extraSky: CGFloat)
-    func setDark(_ dark: Bool)
-    func start()
-    func stop()
-    func carve()
-}
-
 func surfPigment(_ rgb: UInt32, _ alpha: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
             blue: CGFloat(rgb & 255) / 255, alpha: alpha)
@@ -36,7 +15,6 @@ struct SurfScene: NSViewRepresentable {
         case onboarding(OnboardingStage)
     }
 
-    @AppStorage(SurfStyle.key) private var style = SurfStyle.astra
     private let location: Location
     private let unobstructed: Bool
 
@@ -60,7 +38,7 @@ struct SurfScene: NSViewRepresentable {
     func updateNSView(_ view: SurfSceneView, context: Context) {
         view.configure(location: location, dark: appearance == .dark, reduceMotion: reduceMotion,
                        highContrast: contrast == .increased || reduceTransparency,
-                       style: style, unobstructed: unobstructed)
+                       unobstructed: unobstructed)
     }
 }
 
@@ -71,11 +49,10 @@ final class SurfSceneView: SurfMotionView {
     private var lastDark: Bool?
     private let art = CALayer()
     private let readingLight = CAGradientLayer()
-    private(set) var style: SurfStyle?
-    private var renderer: (any SurfRendering)?
+    private let renderer = AstraSurf()
 
-    var isAnimating: Bool { renderer?.isAnimating == true }
-    var isCarving: Bool { renderer?.isCarving == true }
+    var isAnimating: Bool { renderer.isAnimating }
+    var isCarving: Bool { renderer.isCarving }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -84,6 +61,10 @@ final class SurfSceneView: SurfMotionView {
         layer?.addSublayer(art)
         art.bounds = CGRect(x: 0, y: 0, width: 950, height: 768)
         art.anchorPoint = .zero
+        renderer.root.bounds = art.bounds
+        renderer.root.anchorPoint = .zero
+        renderer.root.position = .zero
+        art.addSublayer(renderer.root)
         art.addSublayer(readingLight)
         setAccessibilityElement(false)
     }
@@ -93,22 +74,21 @@ final class SurfSceneView: SurfMotionView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func configure(selection: ViewType, dark: Bool, reduceMotion: Bool,
-                   highContrast: Bool = false, style: SurfStyle = .astra) {
+                   highContrast: Bool = false) {
         configure(location: .workspace(selection), dark: dark, reduceMotion: reduceMotion,
-                  highContrast: highContrast, style: style)
+                  highContrast: highContrast)
     }
 
     func configure(location: SurfScene.Location, dark: Bool, reduceMotion: Bool,
-                   highContrast: Bool, style: SurfStyle = .astra, unobstructed: Bool = false) {
+                   highContrast: Bool, unobstructed: Bool = false) {
         let previous = destination
         destination = location
         reduced = reduceMotion
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // Core Animation composites the former and current frames. Never
-        // keep two live oceans, page trees or editors to fade between themes.
-        // Changes to the reading light leave the moving water alone. — GPT-6.3 Astra
-        let switching = self.style != style || lastDark != dark
+        // Dissolve the reading light independently so navigation never
+        // restarts the waves or replaces the current ride. — GPT-6.3 Astra
+        let switching = lastDark != dark
         let canTransition = previous != nil && !reduceMotion && isAnimating
         if canTransition {
             if switching {
@@ -118,25 +98,8 @@ final class SurfSceneView: SurfMotionView {
             }
         }
         lastDark = dark
-        if self.style != style {
-            // Discard only the artwork. Switching never reconstructs a page,
-            // field editor or navigation stack. — GPT-6.3 Astra
-            renderer?.stop()
-            renderer?.root.removeFromSuperlayer()
-            let next: any SurfRendering
-            switch style {
-            case .astra: next = AstraSurf()
-            case .fable: next = FableSurf()
-            }
-            next.root.bounds = art.bounds
-            next.root.anchorPoint = .zero
-            next.root.position = .zero
-            art.insertSublayer(next.root, below: readingLight)
-            renderer = next
-            self.style = style
-            fitHorizon()
-        }
-        renderer?.setDark(dark)
+        if previous == nil { fitHorizon() }
+        renderer.setDark(dark)
 
         // A continuous penumbra protects native translucent Form controls.
         // Keep the bright barrel and the rider free of the text scrim. — GPT-6.3 Astra
@@ -159,7 +122,7 @@ final class SurfSceneView: SurfMotionView {
         CATransaction.commit()
         updateMotion()
         if let previous, previous != location, isAnimating {
-            renderer?.carve()
+            renderer.carve()
         }
     }
 
@@ -188,14 +151,14 @@ final class SurfSceneView: SurfMotionView {
         art.position = CGPoint(x: 0, y: bounds.height - art.bounds.height * scale)
         art.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
         let extra = max(0, art.position.y / scale)
-        renderer?.layout(extraSky: extra)
+        renderer.layout(extraSky: extra)
         readingLight.frame = CGRect(x: 0, y: -extra, width: art.bounds.width, height: art.bounds.height + extra)
     }
 
     override func stopMotion() {
         art.removeAnimation(forKey: kCATransition)
         readingLight.removeAnimation(forKey: kCATransition)
-        renderer?.stop()
+        renderer.stop()
     }
 
     override func updateMotion() {
@@ -204,11 +167,11 @@ final class SurfSceneView: SurfMotionView {
             return
         }
 
-        if !isAnimating { renderer?.start() }
+        if !isAnimating { renderer.start() }
     }
 }
 
-// The ocean and Fable’s moving title rules share a single visibility policy.
+// The ocean and the moving title underlines share a single visibility policy.
 // No clocks or animation work for hidden windows or detached pages. — GPT-6.3 Astra
 @MainActor
 class SurfMotionView: NSView {

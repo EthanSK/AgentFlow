@@ -2,7 +2,6 @@
 import SwiftUI
 
 struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
-    @Environment(\.surfStyle) private var surfStyle
     @ObservedObject var stateProvider: S
     let recorder: Recorder
     @ObservedObject var assistantSession: AssistantSession
@@ -302,7 +301,7 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     private var liveTextPanel: some View {
         VStack(spacing: 0) {
             if displayState == .liveText {
-                Divider().background(surfStyle.recorderAccent.opacity(0.35))
+                Divider().background(AppTheme.Surf.foam.opacity(0.35))
                 LiveTranscriptView(
                     text: stateProvider.partialTranscript,
                     potentialTTSActive: stateProvider.potentialTTSActive,
@@ -333,7 +332,7 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     private var assistantPanel: some View {
         VStack(spacing: 0) {
             if displayState == .assistant {
-                Divider().background(surfStyle.recorderAccent.opacity(0.35))
+                Divider().background(AppTheme.Surf.foam.opacity(0.35))
                 AssistantPanelView(
                     session: assistantSession,
                     liveFollowUpText: liveAssistantFollowUpText,

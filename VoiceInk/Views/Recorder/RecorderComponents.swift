@@ -40,7 +40,6 @@ struct RecorderVersionPresentation: Equatable {
 /// The build increments for every installed release; keep the whole identifier
 /// in one unwrapped label in both recorder layouts.
 struct RecorderVersionLabel: View {
-    @Environment(\.surfStyle) private var surfStyle
     private static let marketingVersion = Bundle.main.object(
         forInfoDictionaryKey: "CFBundleShortVersionString"
     ) as? String
@@ -56,7 +55,7 @@ struct RecorderVersionLabel: View {
     var body: some View {
         Text(Self.presentation.text)
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(LinearGradient(colors: [.white, surfStyle.recorderAccent],
+            .foregroundStyle(LinearGradient(colors: [.white, AppTheme.Surf.foam],
                                             startPoint: .leading, endPoint: .trailing))
             .lineLimit(1)
             .multilineTextAlignment(.center)

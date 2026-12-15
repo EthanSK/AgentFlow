@@ -4,14 +4,8 @@ import SwiftUI
 /// animated ocean into a small reading area. — GPT-6.3 Astra
 struct SurfBackdrop: View {
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.surfStyle) private var surfStyle
 
-    // Fable draws this piece its own way; Astra's drawing below is unchanged. — Claude Fable 5.2
-    @ViewBuilder var body: some View {
-        if surfStyle == .fable { FableBackdrop() } else { astraBackdrop }
-    }
-
-    private var astraBackdrop: some View {
+    var body: some View {
         ZStack(alignment: .bottom) {
             AppTheme.Surface.window
             if contrast != .increased {
@@ -30,14 +24,7 @@ struct SurfBackdrop: View {
 /// A pair of shallow wave faces keeps the same line through headers, cards and
 /// the edge of the workspace. The contents above it remain still. — GPT-6.3 Astra
 struct SurfWash: View {
-    @Environment(\.surfStyle) private var surfStyle
-
-    // Fable draws this piece its own way; Astra's drawing below is unchanged. — Claude Fable 5.2
-    @ViewBuilder var body: some View {
-        if surfStyle == .fable { FableWash() } else { astraWash }
-    }
-
-    private var astraWash: some View {
+    var body: some View {
         ZStack {
             SurfBreak()
                 .fill(LinearGradient(colors: [AppTheme.Surf.foam, AppTheme.Surf.ocean],
@@ -68,23 +55,46 @@ private struct SurfBreak: Shape {
     }
 }
 
+/// Static reflections on the History cards. Only the ocean behind them
+/// moves, even when scrolling a long transcript. — GPT-6.3 Astra
+struct HistoryGlass: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    var body: some View {
+        let card = RoundedRectangle(cornerRadius: 17, style: .continuous)
+        let dark = scheme == .dark
+        let rim = dark ? AppTheme.Surf.foam : AppTheme.Surf.ocean
+        let dusk = Color(red: 0.96, green: 0.45, blue: 0.65)
+        let solid = opaque || contrast == .increased
+        ZStack {
+            card.fill(AppTheme.Surface.cardFill)
+            if !solid {
+                card.fill(RadialGradient(colors: [rim.opacity(dark ? 0.10 : 0.05), .clear],
+                                         center: .topLeading, startRadius: 0, endRadius: 235))
+                card.fill(RadialGradient(colors: [dusk.opacity(0.085), .clear],
+                                         center: .bottomTrailing, startRadius: 0, endRadius: 210))
+                card.strokeBorder(LinearGradient(colors: [
+                    rim.opacity(dark ? 0.52 : 0.3), Color.primary.opacity(0.09),
+                    Color.primary.opacity(0.07), dusk.opacity(0.32)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+            } else {
+                card.strokeBorder(Color.primary.opacity(0.56), lineWidth: 1)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct AppCardBackground: View {
     var isSelected: Bool = false
     var cornerRadius: CGFloat = 12
-    @Environment(\.surfStyle) private var surfStyle
 
-    // Fable draws this piece its own way; Astra's drawing below is unchanged. — Claude Fable 5.2
-    @ViewBuilder var body: some View {
-        if surfStyle == .fable {
-            FableGlass(cornerRadius: cornerRadius, isSelected: isSelected)
-        } else {
-            astraCard
-        }
-    }
-
-    private var astraCard: some View {
+    var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(AppTheme.Surface.card)
+            .fill(AppTheme.Surface.cardFill)
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .strokeBorder(
@@ -109,18 +119,7 @@ struct AppMaterialCardBackground: View {
         isSelected ? 1.5 : 1
     }
 
-    @Environment(\.surfStyle) private var surfStyle
-
-    // Fable draws this piece its own way; Astra's drawing below is unchanged. — Claude Fable 5.2
-    @ViewBuilder var body: some View {
-        if surfStyle == .fable {
-            FableGlass(cornerRadius: cornerRadius, isSelected: isSelected)
-        } else {
-            astraCard
-        }
-    }
-
-    private var astraCard: some View {
+    var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
             .fill(Self.fill)
             .overlay(
@@ -136,18 +135,8 @@ struct AppMaterialCardBackground: View {
 struct MetricTintBackground: View {
     let color: Color
     var cornerRadius: CGFloat = AppTheme.Radius.card
-    @Environment(\.surfStyle) private var surfStyle
 
-    // Fable draws this piece its own way; Astra's drawing below is unchanged. — Claude Fable 5.2
-    @ViewBuilder var body: some View {
-        if surfStyle == .fable {
-            FableGlass(cornerRadius: cornerRadius, tint: color)
-        } else {
-            astraTint
-        }
-    }
-
-    private var astraTint: some View {
+    var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
             .fill(
                 LinearGradient(
