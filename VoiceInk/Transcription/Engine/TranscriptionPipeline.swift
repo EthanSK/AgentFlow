@@ -150,6 +150,7 @@ class TranscriptionPipeline {
         jobIdentity: TranscriptionJobIdentity,
         formattingConfiguration resolveFormattingConfiguration: @escaping () -> TranscriptionFormattingConfiguration,
         session: TranscriptionSession?,
+        attempts: RecordingTranscriptionAttempts? = nil,
         hasCapturedAudio: Bool = true,
         triggerWordModeSelection: @escaping (String) -> String? = { _ in nil },
         enhancementConfiguration: @escaping () -> EnhancementRuntimeConfiguration?,
@@ -213,7 +214,7 @@ class TranscriptionPipeline {
         onTranscriptionFailure: ((String) -> Void)? = nil,
         onFailureCopyText: ((String) -> Void)? = nil
     ) async {
-        let model = transcriptionConfiguration.model
+        var model = attempts?.configuration.model ?? transcriptionConfiguration.model
         var finalText: String?
         var finalContextAttached = false
         var compactPromptText: String?
@@ -494,6 +495,15 @@ class TranscriptionPipeline {
                 // at the existing destination-policy boundary below.
                 text = ""
                 vippLog.info("pipeline: keyboard-only completion network=false")
+            } else if let attempts {
+                guard attempts.audioURL == audioURL else { throw VoiceInkEngineError.transcriptionFailed }
+                // Decide the final provider before formatting, failure handling, metrics
+                // or delivery. A retired request never reaches any of those stages.
+                defer {
+                    model = attempts.configuration.model
+                    transcription.transcriptionModelName = model.displayName
+                }
+                text = try await attempts.result()
             } else if let session {
                 text = try await session.transcribe(audioURL: audioURL)
             } else {

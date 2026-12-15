@@ -271,7 +271,9 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                 // Match the mini recorder: the Mode chooser is a right-side control.
                 if let transcriptionModelManager {
                     RecorderTranscriptionModelButton(modelManager: transcriptionModelManager,
-                        recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 20)
+                        recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 20,
+                        attempts: stateProvider.transcriptionAttempts)
+                        .id(ObjectIdentifier(stateProvider))
                         .padding(.leading, 8)
                 }
                 RecorderModeButton(buttonSize: 20, padding: EdgeInsets())

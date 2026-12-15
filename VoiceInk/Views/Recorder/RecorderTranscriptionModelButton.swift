@@ -7,6 +7,7 @@ struct RecorderTranscriptionModelButton: View {
     @ObservedObject var modelManager: TranscriptionModelManager
     let recordingModel: (any TranscriptionModel)?
     let buttonSize: CGFloat
+    var attempts: RecordingTranscriptionAttempts? = nil
     @ObservedObject private var modeManager = ModeManager.shared
     private struct Selection: Identifiable {
         let id = UUID()
@@ -17,6 +18,7 @@ struct RecorderTranscriptionModelButton: View {
     @State private var selection: Selection?
     @State private var hasSelectionError = false
     @State private var hasSavedSelection = false
+    @State private var retryUnavailable = false
 
     private var displayedModel: (any TranscriptionModel)? {
         if let recordingModel { return recordingModel }
@@ -27,6 +29,9 @@ struct RecorderTranscriptionModelButton: View {
 
     private var modelHelp: String {
         guard let displayedModel else { return String(localized: "Model unavailable") }
+        if attempts?.isOpen == true {
+            return String(format: String(localized: "Model: %@. Choose another model to re-transcribe this recording."), displayedModel.displayName)
+        }
         return String(format: String(localized: "Model: %@. Click to change for next recording."), displayedModel.displayName)
     }
 
@@ -38,6 +43,7 @@ struct RecorderTranscriptionModelButton: View {
             // microphone/UI refreshes. The settings owner revalidates each click.
             // Unlike the Mode editor cache, this works before Settings is opened.
             hasSelectionError = false
+            retryUnavailable = false
             hasSavedSelection = false
             // Item presentation delivers one coherent payload on the first click;
             // separate State writes can leave SwiftUI's first popover stale.
@@ -70,15 +76,14 @@ struct RecorderTranscriptionModelButton: View {
                             Button {
                                 let previousName = selectedModelName(for: target.modeID)
                                 hasSavedSelection = false
+                                retryUnavailable = false
                                 if modeManager.selectTranscriptionModel(named: model.name,
                                     forModeID: target.modeID, modelManager: modelManager) {
                                     hasSelectionError = false
-                                    // Keep the confirmation visible after a changed
-                                    // choice. The session's frozen model still owns
-                                    // this recording; only the next one changes.
-                                    // A local confirmation must not replace a
-                                    // recording error or persistent quit warning.
-                                    if previousName == model.name { selection = nil }
+                                    // Picking a model alone never spends another request.
+                                    // Keep an already-selected alternative available too
+                                    // when the focused Mode differs from the recording.
+                                    if previousName == model.name, attempts?.isOpen != true { selection = nil }
                                     else { hasSavedSelection = true }
                                 } else {
                                     hasSelectionError = true
@@ -111,6 +116,32 @@ struct RecorderTranscriptionModelButton: View {
                     .foregroundStyle(hasSavedSelection ? Color.primary : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("recorder.transcriptionModel.timing")
+                if let attempts, attempts.isOpen, !hasSelectionError,
+                   let choice = target.models.first(where: { $0.name == selectedModelName(for: target.modeID) }),
+                   choice.name != attempts.configuration.model.name {
+                    let revision = attempts.revision
+                    Button {
+                        guard let configuration = ModeRuntimeResolver.retranscriptionConfiguration(
+                            selectedName: choice.name, modeID: target.modeID, modelManager: modelManager
+                        ), attempts.replace(with: configuration, expectedGeneration: revision) else {
+                            retryUnavailable = true
+                            return
+                        }
+                        selection = nil
+                    } label: {
+                        Label(String(format: String(localized: "Re-transcribe with %@"), choice.displayName),
+                              systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("recorder.transcriptionModel.retranscribe")
+                    .help("Stop waiting for the previous model and use the same audio. The previous request may still be billed.")
+                }
+                if retryUnavailable {
+                    Text("Couldn’t re-transcribe this recording. Check History for the original audio.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
                 if hasSelectionError {
                     Text(target.modeID.map { modeManager.getConfiguration(with: $0)?.isEnabled != true } ?? false
                          ? String(localized: "Mode unavailable — model not changed") : String(localized: "Model unavailable"))

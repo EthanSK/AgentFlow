@@ -5,6 +5,7 @@ import Foundation
 protocol RecorderStateProvider: AnyObject {
     var recordingState: RecordingState { get }
     var recorderTranscriptionModel: (any TranscriptionModel)? { get }
+    var transcriptionAttempts: RecordingTranscriptionAttempts? { get }
     var codexBanner: String? { get }
     var partialTranscript: String { get }
     var completionDisposition: RecordingCompletionDisposition { get }
@@ -51,6 +52,7 @@ protocol RecorderStateProvider: AnyObject {
 
 extension RecorderStateProvider {
     var recorderTranscriptionModel: (any TranscriptionModel)? { nil }
+    var transcriptionAttempts: RecordingTranscriptionAttempts? { nil }
     var showsLiveWaveform: Bool {
         recordingState == .recording && !microphoneOff && completionDisposition != .clipboardOnly
     }

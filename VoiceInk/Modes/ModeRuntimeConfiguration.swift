@@ -242,6 +242,26 @@ enum ModeRuntimeResolver {
         modeSnapshot(forPasteTargetBundleIdentifier: bundleIdentifier)?.autoSendKey ?? .none
     }
 
+    // Bind the button to the Mode that opened the picker, even if the front app
+    // changes. Never substitute the first available provider for a stale choice.
+    static func retranscriptionConfiguration(
+        selectedName: String, modeID: UUID?, modelManager: TranscriptionModelManager
+    ) -> TranscriptionRuntimeConfiguration? {
+        let mode: ModeConfig?
+        if let modeID {
+            guard let captured = ModeManager.shared.getConfiguration(with: modeID),
+                  captured.isEnabled, captured.selectedTranscriptionModelName == selectedName else { return nil }
+            mode = captured
+        } else {
+            guard ModeManager.shared.currentEffectiveConfiguration == nil,
+                  modelManager.currentTranscriptionModel?.name == selectedName else { return nil }
+            mode = nil
+        }
+        guard let choice = transcriptionConfiguration(mode: mode, transcriptionModelManager: modelManager),
+              choice.model.name == selectedName else { return nil }
+        return choice
+    }
+
     private static func resolvedModel(
         named modelName: String?,
         transcriptionModelManager: TranscriptionModelManager

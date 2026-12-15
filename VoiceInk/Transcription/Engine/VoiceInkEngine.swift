@@ -2030,19 +2030,37 @@ class VoiceInkEngine: NSObject, ObservableObject {
         job.transcriptionSession?.beginFinalization(audioURL: audioURL, hasCapturedContext: hasCapturedContext)
         vippLog.info("pipeline enqueue \(identity.logDescription, privacy: .public) model=\(transcriptionConfiguration.model.displayName, privacy: .public)")
 
+        let isCurrent: @MainActor (TranscriptionJobIdentity) -> Bool = { [weak self, weak session, weak transcription] queuedIdentity in
+            guard let self, let session, let transcription else { return false }
+            return self.transcriptionJobRegistry.contains(queuedIdentity)
+                && session.id == queuedIdentity.recordingSessionID
+                && session.pipelineTranscriptionID == queuedIdentity.transcriptionID
+                && session.audioURL?.standardizedFileURL == queuedIdentity.audioURL
+                && transcription.id == queuedIdentity.transcriptionID
+                && transcription.audioFileURL == queuedIdentity.audioURL.absoluteString
+                && self.sessions.contains(where: { $0 === session })
+        }
+        if session.hasCapturedAudio && !session.shouldCancel {
+            // The same job keeps its queue position, original recording and destination.
+            // No new capture, replay of Stop, second History row or second delivery.
+            session.transcriptionAttempts = RecordingTranscriptionAttempts(
+                audioURL: audioURL, configuration: transcriptionConfiguration,
+                original: job.transcriptionSession,
+                isCurrent: { [weak session] in
+                    isCurrent(identity) && session?.shouldCancel == false
+                        && session?.liveRecordingState == .transcribing
+                        && FileManager.default.fileExists(atPath: audioURL.path)
+                },
+                didChange: { [weak session] in session?.objectWillChange.send() },
+                fileRequest: { [serviceRegistry] url, choice in
+                    try await serviceRegistry.transcribe(audioURL: url, model: choice.model, context: choice.requestContext)
+                }
+            )
+        }
         let enqueuedAt = ContinuousClock.now
         transcriptionJobQueue.enqueue(
             identity,
-            isCurrent: { [weak self, weak session, weak transcription] queuedIdentity in
-                guard let self, let session, let transcription else { return false }
-                return self.transcriptionJobRegistry.contains(queuedIdentity)
-                    && session.id == queuedIdentity.recordingSessionID
-                    && session.pipelineTranscriptionID == queuedIdentity.transcriptionID
-                    && session.audioURL?.standardizedFileURL == queuedIdentity.audioURL
-                    && transcription.id == queuedIdentity.transcriptionID
-                    && transcription.audioFileURL == queuedIdentity.audioURL.absoluteString
-                    && self.sessions.contains(where: { $0 === session })
-            },
+            isCurrent: isCurrent,
             onDiscard: { [weak self] discardedIdentity in
                 guard let self else { return }
                 self.transcriptionJobRegistry.remove(discardedIdentity)
@@ -2342,6 +2360,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 )
             },
             session: job.transcriptionSession,
+            attempts: session.transcriptionAttempts,
             hasCapturedAudio: session.hasCapturedAudio,
             triggerWordModeSelection: { [weak self, weak session] text in
                 guard let selection = self?.selectTriggerWordModeIfNeeded(for: text) else {
@@ -2631,6 +2650,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
         session.shouldCancel = true
         session.pendingStopDelay?.cancel()
         session.endPendingPrimaryCompletionGesture()
+        // Keep the normal cancel-and-retain policy for an existing provider
+        // result. The poisoned session cannot accept a replacement.
         session.transcriptionSession?.cancel()
         // A pipeline waiting behind another active recording must wake immediately
         // to observe this session-local cancellation instead of lingering until the
@@ -2714,7 +2735,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
         for session in sessions {
             session.shouldCancel = true
             session.pendingStopDelay?.cancel()
-            session.transcriptionSession?.cancel()
+            if let attempts = session.transcriptionAttempts { attempts.cancel() }
+            else { session.transcriptionSession?.cancel() }
             session.endLiveSelectionCapture()
             session.clearContext()
             await session.waitForMicrophoneTransition()

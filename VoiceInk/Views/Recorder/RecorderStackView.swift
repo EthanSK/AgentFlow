@@ -311,7 +311,7 @@ struct MiniRecorderStackView: View {
         } else {
             // Background transcribing card — slim chip with per-card cancel.
             TranscribingChip(
-                session: session,
+                session: session, modelManager: engine.transcriptionModelManager,
                 style: .mini,
                 availableWidth: liveTranscriptWidth,
                 onHeightChange: { layoutTick &+= 1 },
@@ -459,7 +459,7 @@ struct NotchRecorderStackView: View {
             // Stacked transcribing chips beneath the pill, newest nearest the pill.
             ForEach(backgroundSessions) { session in
                 TranscribingChip(
-                    session: session,
+                    session: session, modelManager: engine.transcriptionModelManager,
                     style: .notch,
                     availableWidth: liveTranscriptWidth,
                     onHeightChange: { layoutTick &+= 1 },
@@ -499,6 +499,7 @@ struct TranscribingChip: View {
     enum Style { case mini, notch }
 
     @ObservedObject var session: RecordingSession
+    var modelManager: TranscriptionModelManager? = nil
     let style: Style
     var availableWidth = MiniRecorderLayoutMetrics.liveTranscriptWidth
     var onHeightChange: () -> Void = {}
@@ -542,7 +543,12 @@ struct TranscribingChip: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            // Pending cards omit the same secondary app/warning icon as the main bar.
+            // The older card must retry its own audio, even when a newer capture
+            // has taken over the main controls.
+            if let modelManager, let attempts = session.transcriptionAttempts, attempts.isOpen, !session.shouldCancel {
+                RecorderTranscriptionModelButton(modelManager: modelManager,
+                    recordingModel: session.recorderTranscriptionModel, buttonSize: 18, attempts: attempts)
+            }
             // Per-card cancel — stops THIS session's delivery only; recovery stays local.
             RecorderCancelButton(action: onCancel)
                 .scaleEffect(0.82)

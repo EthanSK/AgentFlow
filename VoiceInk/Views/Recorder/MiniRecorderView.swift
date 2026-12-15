@@ -162,7 +162,9 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             HStack(spacing: 6) {
                 if let transcriptionModelManager {
                     RecorderTranscriptionModelButton(modelManager: transcriptionModelManager,
-                        recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 22)
+                        recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 22,
+                        attempts: stateProvider.transcriptionAttempts)
+                        .id(ObjectIdentifier(stateProvider))
                 }
                 RecorderModeButton(buttonSize: 22, padding: EdgeInsets())
                 if hasLiveTranscript, let placement {

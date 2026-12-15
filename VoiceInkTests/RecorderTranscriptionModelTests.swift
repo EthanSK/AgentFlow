@@ -10,6 +10,101 @@ import Testing
     private let next = CloudModel(name: "fixture-next", displayName: "Next speech model", description: "Offline fixture",
         provider: .custom, speed: 1, accuracy: 1, isMultilingual: false, supportedLanguages: ["en": "English"])
 
+    @MainActor private final class StalledSpeech: TranscriptionSession {
+        var audio: URL?
+        var waiting: CheckedContinuation<String, Error>?
+        var cancelled = false
+        func prepare(configuration: TranscriptionRuntimeConfiguration) async throws -> ((Data) -> Void)? { nil }
+        func transcribe(audioURL: URL) async throws -> String {
+            audio = audioURL
+            return try await withCheckedThrowingContinuation { waiting = $0 }
+        }
+        // Model a provider that ignores cancellation and replies much later.
+        func cancel() { cancelled = true }
+    }
+
+    private func speech(_ model: any TranscriptionModel) -> TranscriptionRuntimeConfiguration {
+        .init(mode: nil, model: model, language: "en", isRealtimeEnabled: false,
+              requestContext: .init(language: "en", prompt: nil))
+    }
+
+    @MainActor @Test func retranscribeDoesNotWaitForTheRetiredServerOrAcceptItsLateResult() async throws {
+        let url = URL(fileURLWithPath: "/fixture-original.wav")
+        let old = StalledSpeech()
+        var calls: [String] = []
+        let attempts = RecordingTranscriptionAttempts(audioURL: url, configuration: speech(first),
+            original: old, isCurrent: { true }, didChange: {}, fileRequest: { audio, choice in
+                #expect(audio == url)
+                calls.append(choice.model.name)
+                return "replacement"
+            })
+        let pipeline = Task { @MainActor in try await attempts.result() }
+        for _ in 0..<100 where old.waiting == nil { await Task.yield() }
+        defer { old.waiting?.resume(returning: "retired"); old.waiting = nil; attempts.cancel() }
+        let late = try #require(old.waiting)
+        #expect(old.audio == url)
+        #expect(!attempts.replace(with: speech(first), expectedGeneration: 0))
+        #expect(attempts.replace(with: speech(next), expectedGeneration: 0))
+        #expect(old.cancelled)
+        #expect(!attempts.replace(with: speech(first), expectedGeneration: 0))
+        for _ in 0..<100 where attempts.isOpen { await Task.yield() }
+        #expect(!attempts.isOpen)
+        late.resume(returning: "stale words")
+        old.waiting = nil
+        let value = try await pipeline.value
+        #expect(value == "replacement")
+        #expect(calls == [next.name])
+        #expect(attempts.configuration.model.name == next.name)
+        #expect(!attempts.replace(with: speech(first), expectedGeneration: 1))
+    }
+
+    @MainActor @Test func queuedRetranscriptionUsesOneFileRequestAndRejectsStaleCards() async throws {
+        var current = false
+        let old = StalledSpeech()
+        var calls = 0
+        let attempts = RecordingTranscriptionAttempts(audioURL: URL(fileURLWithPath: "/queued.wav"),
+            configuration: speech(first), original: old, isCurrent: { current }, didChange: {},
+            fileRequest: { _, choice in calls += 1; return choice.model.name })
+        #expect(!attempts.replace(with: speech(next), expectedGeneration: 0))
+        current = true
+        #expect(attempts.replace(with: speech(next), expectedGeneration: 0))
+        #expect(old.cancelled && calls == 0)
+        let value = try await attempts.result()
+        #expect(value == next.name && calls == 1)
+        #expect(old.audio == nil)
+        await #expect(throws: CancellationError.self) { try await attempts.result() }
+    }
+
+    @MainActor @Test func cancelledRetranscriptionNeverStartsOrReopens() async {
+        let attempts = RecordingTranscriptionAttempts(audioURL: URL(fileURLWithPath: "/cancelled.wav"),
+            configuration: speech(first), original: nil, isCurrent: { true }, didChange: {},
+            fileRequest: { _, _ in Issue.record("cancelled card submitted audio"); return "" })
+        attempts.cancel()
+        #expect(!attempts.replace(with: speech(next), expectedGeneration: 0))
+        await #expect(throws: CancellationError.self) { try await attempts.result() }
+    }
+
+    @MainActor @Test func retriedChoiceStaysWithTheOpenedModeAndNeverSubstitutesAnUnavailableModel() throws {
+        try fixture { modes, models in
+            let captured = ModeConfig(name: "First", isAIEnhancementEnabled: false,
+                                      selectedTranscriptionModelName: next.name)
+            let other = ModeConfig(name: "Other", isAIEnhancementEnabled: false,
+                                   selectedTranscriptionModelName: first.name)
+            modes.configurations = [captured, other]
+            modes.activeConfiguration = other
+            func resolve() -> String? {
+                ModeRuntimeResolver.retranscriptionConfiguration(
+                    selectedName: next.name, modeID: captured.id, modelManager: models)?.model.name
+            }
+            #expect(resolve() == next.name)
+            models.allAvailableModels = [first]
+            #expect(resolve() == nil)
+            models.allAvailableModels = [first, next]
+            modes.configurations = [other]
+            #expect(resolve() == nil)
+        }
+    }
+
     @MainActor private func fixture(_ body: (ModeManager, TranscriptionModelManager) throws -> Void) rethrows {
         let modes = ModeManager.shared
         let savedModes = modes.configurations, savedActive = modes.activeConfiguration
@@ -169,8 +264,12 @@ import Testing
             let panel = NSPanel(contentRect: NSRect(x: 300, y: 300, width: 40, height: 40),
                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
+            let pending = RecordingTranscriptionAttempts(audioURL: URL(fileURLWithPath: "/panel.wav"),
+                configuration: speech(first), original: nil, isCurrent: { true }, didChange: {},
+                fileRequest: { _, _ in Issue.record("model selection submitted audio"); return "" })
             panel.contentView = NSHostingView(rootView: RecorderTranscriptionModelButton(modelManager: models,
-                recordingModel: first, buttonSize: 22).frame(width: 40, height: 40))
+                recordingModel: first, buttonSize: 22, attempts: preferredSpeech ? pending : nil)
+                .frame(width: 40, height: 40))
             panel.orderFrontRegardless()
             defer {
                 NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) }.forEach { $0.orderOut(nil) }
@@ -228,6 +327,12 @@ import Testing
             let savedPath = FileManager.default.temporaryDirectory.appendingPathComponent(preferredSpeech
                 ? "model-picker-timing-preferred.png" : "model-picker-timing.png")
             try savedPNG.write(to: savedPath, options: .atomic)
+            #expect(pending.revision == 0)
+            if preferredSpeech, let output = ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] {
+                let folder = URL(fileURLWithPath: output, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try savedPNG.write(to: folder.appendingPathComponent("retranscribe.png"), options: .atomic)
+            }
             print("MODEL_PICKER_TIMING_FIXTURE=\(savedPath.path)")
             #expect(modes.getConfiguration(with: other.id) == other && modes.activeConfiguration == other)
             #expect(modes.getConfiguration(with: mode.id)?.selectedTranscriptionModelName == next.name)

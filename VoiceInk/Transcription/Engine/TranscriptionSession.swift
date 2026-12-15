@@ -31,6 +31,111 @@ extension TranscriptionSession {
     func noteSessionActivity() {}
 }
 
+/// One stopped recording, one place in the delivery queue. Ethan's “Re-transcribe”
+/// replaces only the speech request. An old server may still reply after cancel,
+/// so only the current attempt may finish the pipeline's single await.
+@MainActor
+final class RecordingTranscriptionAttempts {
+    typealias FileRequest = @MainActor (URL, TranscriptionRuntimeConfiguration) async throws -> String
+    let id = UUID()
+    let audioURL: URL
+    private(set) var configuration: TranscriptionRuntimeConfiguration
+    private(set) var isOpen = true
+    private var original: TranscriptionSession?
+    private let fileRequest: FileRequest
+    private var generation = 0
+    private var worker: Task<Void, Never>?
+    private var usingLocalEngine = false
+    private var cancellationRequested = false
+    private var waiter: CheckedContinuation<String, Error>?
+    private let isCurrent: @MainActor () -> Bool
+    private let didChange: @MainActor () -> Void
+
+    init(audioURL: URL, configuration: TranscriptionRuntimeConfiguration,
+         original: TranscriptionSession?, isCurrent: @escaping @MainActor () -> Bool,
+         didChange: @escaping @MainActor () -> Void, fileRequest: @escaping FileRequest) {
+        self.audioURL = audioURL
+        self.configuration = configuration
+        self.original = original
+        self.isCurrent = isCurrent
+        self.didChange = didChange
+        self.fileRequest = fileRequest
+    }
+
+    func replace(with choice: TranscriptionRuntimeConfiguration, expectedGeneration: Int) -> Bool {
+        guard isOpen, !cancellationRequested, isCurrent(), expectedGeneration == generation,
+              choice.model.name != configuration.model.name else { return false }
+        generation += 1
+        configuration = choice
+        let retiring = original
+        original = nil
+        worker?.cancel()
+        retiring?.cancel()
+        // Shared local decoders must finish unwinding before reusing their resources.
+        // A stalled remote provider must never hold the replacement hostage.
+        if !usingLocalEngine { launchIfReady() }
+        didChange()
+        return true
+    }
+
+    var revision: Int { generation }
+
+    func result() async throws -> String {
+        guard isOpen, waiter == nil, !Task.isCancelled else { throw CancellationError() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                waiter = continuation
+                launchIfReady()
+            }
+        } onCancel: {
+            Task { @MainActor in self.cancel() }
+        }
+    }
+
+    func cancel() {
+        guard isOpen, !cancellationRequested else { return }
+        cancellationRequested = true
+        worker?.cancel()
+        original?.cancel()
+        // A reset drains this queue before starting another local decode. Do
+        // not release that barrier while Whisper or FluidAudio is still active.
+        if !usingLocalEngine { finish(.failure(CancellationError())) }
+    }
+
+    private func launchIfReady() {
+        guard isOpen, waiter != nil else { return } // Queued behind another card.
+        usingLocalEngine = [.whisper, .nativeApple, .fluidAudio].contains(configuration.model.provider)
+        worker = Task { @MainActor [weak self, generation, configuration, original, audioURL, fileRequest, usingLocalEngine] in
+            let outcome: Result<String, Error>
+            do {
+                try Task.checkCancellation()
+                if let original {
+                    outcome = .success(try await original.transcribe(audioURL: audioURL))
+                } else {
+                    outcome = .success(try await fileRequest(audioURL, configuration))
+                }
+            } catch { outcome = .failure(error) }
+            guard let self, self.isOpen else { return }
+            // A retired network reply may arrive while a *different* local
+            // request is running. Only that local worker can release its slot.
+            guard self.generation == generation || usingLocalEngine else { return }
+            if self.cancellationRequested { self.finish(.failure(CancellationError())); return }
+            guard self.generation == generation else { self.launchIfReady(); return }
+            self.finish(outcome)
+        }
+    }
+
+    private func finish(_ outcome: Result<String, Error>) {
+        isOpen = false
+        worker = nil
+        original = nil
+        let continuation = waiter
+        waiter = nil
+        didChange()
+        continuation?.resume(with: outcome)
+    }
+}
+
 /// Owns exactly one asynchronous final result for exactly one recorded file.
 ///
 /// Rapid recording overlap is safe only when "finish provider A now" and "deliver
