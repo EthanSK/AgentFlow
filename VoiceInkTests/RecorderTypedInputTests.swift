@@ -1056,7 +1056,7 @@ struct RecorderTypedInputTests {
         handler.reset()
     }
 
-    @Test @MainActor func scaledHUDControlsReceiveClicksAtEverySupportedSize() throws {
+    @Test @MainActor func scaledHUDControlsReceiveClicksAtEverySupportedSize() async throws {
         // Use the real controls and actual AppKit event dispatch, not AXPress or
         // action closures called by the test. The old ancestor-bounds transform
         // painted the buttons at these points but clicks missed at 0.5 and 0.85.
@@ -1096,9 +1096,9 @@ struct RecorderTypedInputTests {
             panel.contentView = host
             panel.orderFrontRegardless()
             host.layoutSubtreeIfNeeded()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            try await Task.sleep(for: .milliseconds(150))
             host.layoutSubtreeIfNeeded()
-            func click(_ x: CGFloat) throws {
+            @MainActor func click(_ x: CGFloat) async throws {
                 let point = NSPoint(x: x * scale, y: 20 * scale)
                 let down = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
                     modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -1107,20 +1107,22 @@ struct RecorderTypedInputTests {
                     modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + 0.05,
                     windowNumber: panel.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
                 #expect(host.hitTest(point)?.acceptsFirstMouse(for: down) == true)
+                // Match the Stop edge fixture below. Queue exactly one release,
+                // then yield to AppKit within the existing 100 ms click budget.
                 NSApp.postEvent(up, atStart: false)
                 NSApp.sendEvent(down)
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-                NSApp.sendEvent(up)
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                try await Task.sleep(for: .milliseconds(100))
             }
-            try click(40); try click(120); try click(200); try click(200)
+            try await click(40); try await click(120); try await click(200)
+            #expect(micStates == [false], "First microphone click at scale \(scale)")
+            try await click(200)
             #expect(stopped == 1 && cancelled == 1)
-            #expect(micStates == [false, true])
+            #expect(micStates == [false, true], "Second microphone click at scale \(scale)")
             #expect(RecorderPauseButton(stateProvider: session).symbolName == "pause.fill")
-            try click(280)
+            try await click(280)
             #expect(RecorderPauseButton(stateProvider: session).symbolName == "play.fill")
             #expect(RecorderPauseButton(stateProvider: session).actionTitle == String(localized: "Resume recording"))
-            try click(280)
+            try await click(280)
             #expect(RecorderPauseButton(stateProvider: session).symbolName == "pause.fill")
             #expect(pauseStates == [.paused, .recording])
             #expect(session.id == sessionID && session.phase == .recording)

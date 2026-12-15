@@ -100,8 +100,8 @@ import Testing
         await #expect(throws: CancellationError.self) { try await attempts.result() }
     }
 
-    @MainActor @Test func retriedChoiceStaysWithTheOpenedModeAndNeverSubstitutesAnUnavailableModel() throws {
-        try fixture { modes, models in
+    @MainActor @Test func retriedChoiceStaysWithTheOpenedModeAndNeverSubstitutesAnUnavailableModel() async throws {
+        try await fixture { modes, models in
             let captured = ModeConfig(name: "First", isAIEnhancementEnabled: false,
                                       selectedTranscriptionModelName: next.name)
             let other = ModeConfig(name: "Other", isAIEnhancementEnabled: false,
@@ -121,7 +121,7 @@ import Testing
         }
     }
 
-    @MainActor private func fixture(_ body: (ModeManager, TranscriptionModelManager) throws -> Void) rethrows {
+    @MainActor private func fixture(_ body: @MainActor (ModeManager, TranscriptionModelManager) async throws -> Void) async rethrows {
         let modes = ModeManager.shared
         let savedModes = modes.configurations, savedActive = modes.activeConfiguration
         let keys = ["modeConfigurationsV2", "activeConfigurationId", "CurrentTranscriptionModel", "SelectedLanguage"]
@@ -141,11 +141,11 @@ import Testing
             }
             try? FileManager.default.removeItem(at: directory)
         }
-        try body(modes, models)
+        try await body(modes, models)
     }
 
-    @MainActor @Test func choiceChangesOnlyCapturedModeSpeechSettingsAndKeepsRecordingFrozen() throws {
-        try fixture { modes, models in
+    @MainActor @Test func choiceChangesOnlyCapturedModeSpeechSettingsAndKeepsRecordingFrozen() async throws {
+        try await fixture { modes, models in
             let original = ModeConfig(name: "Captured Mode", triggerWords: ["special"], isAIEnhancementEnabled: true,
                 selectedPrompt: UUID().uuidString, selectedTranscriptionModelName: first.name,
                 isRealtimeTranscriptionEnabled: true, selectedLanguage: "fr", useClipboardContext: true,
@@ -195,8 +195,8 @@ import Testing
         }
     }
 
-    @MainActor @Test func companyAssetsAndBothRecorderLayoutsRenderWithThirdIcon() throws {
-        try fixture { modes, models in
+    @MainActor @Test func companyAssetsAndBothRecorderLayoutsRenderWithThirdIcon() async throws {
+        try await fixture { modes, models in
             let mode = ModeConfig(name: "Fixture", isAIEnhancementEnabled: false, selectedTranscriptionModelName: first.name)
             modes.configurations = [mode]; modes.activeConfiguration = mode
             let openAI = try #require(TranscriptionModelRegistry.models.first { $0.provider == .openAI })
@@ -242,8 +242,8 @@ import Testing
         #expect(TranscriptionModelRegistry.modelsForSelection([]).isEmpty)
     }
 
-    @MainActor @Test func sharedQuickAndFullModeSelectionKeepsDedicatedGeminiEnglishHint() throws {
-        try fixture { modes, _ in
+    @MainActor @Test func sharedQuickAndFullModeSelectionKeepsDedicatedGeminiEnglishHint() async throws {
+        try await fixture { modes, _ in
             let mode = ModeConfig(name: "English", isAIEnhancementEnabled: false, selectedLanguage: "en")
             var draft = ModeConfigDraft(mode: .edit(mode), modeManager: modes)
             let gemini = try #require(GeminiProvider().models.first { $0.name == GeminiTranscribeConfiguration.smartLiveChoice })
@@ -257,8 +257,8 @@ import Testing
         }
     }
 
-    @MainActor @Test(arguments: [false, true]) func clickOpensTheAvailableModelMenuBeforeSettingsHasBeenOpened(preferredSpeech: Bool) throws {
-        try fixture { modes, models in
+    @MainActor @Test(arguments: [false, true]) func clickOpensTheAvailableModelMenuBeforeSettingsHasBeenOpened(preferredSpeech: Bool) async throws {
+        try await fixture { modes, models in
             let next = preferredSpeech
                 ? CloudModel(name: "gpt-live-transcribe", displayName: "GPT Live Transcribe", description: "Offline fixture",
                     provider: .custom, speed: 1, accuracy: 1, isMultilingual: true, supportsStreaming: true,
@@ -292,17 +292,18 @@ import Testing
                 panel.close()
             }
             panel.contentView?.layoutSubtreeIfNeeded()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try await Task.sleep(for: .milliseconds(150))
+            @MainActor func event(_ type: NSEvent.EventType) throws -> NSEvent {
                 try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 20, y: 20), modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
                     context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
             }
+            // One queued release per press. Run the window loop once instead
+            // of sending AppKit the same release a second time.
             let up = try event(.leftMouseUp)
             NSApp.postEvent(up, atStart: false)
             NSApp.sendEvent(try event(.leftMouseDown))
-            NSApp.sendEvent(up)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            try await Task.sleep(for: .milliseconds(200))
             let popup = try #require(NSApp.windows.first {
                 $0 !== panel && !before.contains(ObjectIdentifier($0)) && $0.isVisible
             })
@@ -324,7 +325,7 @@ import Testing
             modes.configurations.append(other); modes.activeConfiguration = other
             var point = content.convert(NSPoint(x: 120,
                 y: content.isFlipped ? 142 : content.bounds.height - 142), to: nil)
-            func rowEvent(_ type: NSEvent.EventType) throws -> NSEvent {
+            @MainActor func rowEvent(_ type: NSEvent.EventType) throws -> NSEvent {
                 try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: popup.windowNumber,
                     context: nil, eventNumber: 2, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
@@ -332,8 +333,7 @@ import Testing
             let rowUp = try rowEvent(.leftMouseUp)
             NSApp.postEvent(rowUp, atStart: false)
             NSApp.sendEvent(try rowEvent(.leftMouseDown))
-            NSApp.sendEvent(rowUp)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            try await Task.sleep(for: .milliseconds(100))
             #expect(popup.isVisible)
             // The chooser stays open to explain that this recording is unchanged.
             content.layoutSubtreeIfNeeded()
@@ -357,8 +357,7 @@ import Testing
                 let retryUp = try rowEvent(.leftMouseUp)
                 NSApp.postEvent(retryUp, atStart: false)
                 NSApp.sendEvent(try rowEvent(.leftMouseDown))
-                NSApp.sendEvent(retryUp)
-                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+                try await Task.sleep(for: .milliseconds(150))
                 #expect(pending.revision == 1)
                 #expect(pending.configuration.model.name == next.name)
             }
