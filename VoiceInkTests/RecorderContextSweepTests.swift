@@ -580,8 +580,21 @@ struct RecorderContextSweepTests {
             // the hosted first sample was black before a later sample painted.
             // Establish real painted borders before starting the unchanged clock.
             // Found and fixed by GPT-6.1 Sol.
-            try await plain.waitForPaintedBorder()
-            try await acknowledged.waitForPaintedBorder()
+            let label = "\(kind) Reduce Motion=\(reduced)"
+            func save(_ frame: NSBitmapImageRep, _ name: String) throws {
+                guard let directory else { return }
+                let folder = URL(fileURLWithPath: directory, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let data = try #require(frame.representation(using: .png, properties: [:]))
+                try data.write(to: folder.appendingPathComponent(
+                    "context-lap-\(kind)-\(reduced ? "still" : "flow")-\(name).png"))
+            }
+
+            for (name, leaf) in [("plain", plain), ("acknowledged", acknowledged)] {
+                try await leaf.waitForPaintedBorder(label: "\(label) \(name)") { frame in
+                    try save(frame, "\(name)-failed-baseline")
+                }
+            }
             // Reduce Motion's baseline has phase zero and no introduction. Capture
             // it before the 0.6s hold; AppKit snapshots and pixel comparisons are
             // synchronous work and must not consume the measured hold on CI.
@@ -594,16 +607,6 @@ struct RecorderContextSweepTests {
             // mounts the new .task, yielding a rainbow frame before the still paint.
             _ = try acknowledged.capture()
             await Task.yield()
-            let label = "\(kind) Reduce Motion=\(reduced)"
-            func save(_ frame: NSBitmapImageRep, _ name: String) throws {
-                guard let directory else { return }
-                let folder = URL(fileURLWithPath: directory, isDirectory: true)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let data = try #require(frame.representation(using: .png, properties: [:]))
-                try data.write(to: folder.appendingPathComponent(
-                    "context-lap-\(kind)-\(reduced ? "still" : "flow")-\(name).png"))
-            }
-
             // The short still hold needs its samples early: the hosted test saw
             // restored rainbow at the late sample. Avoid redundant captures and PNG
             // export in this 0.6s interval; never extend the real hold. — GPT-6.1 Sol
@@ -1041,16 +1044,41 @@ struct RecorderContextSweepTests {
         host.displayIfNeeded()
     }
 
-    /// Waits only for this fixture's baseline paint, before the pulse clock starts. — GPT-6.1 Sol
-    func waitForPaintedBorder() async throws {
-        let deadline = Date().addingTimeInterval(2)
-        repeat {
-            await Task.yield()
-            let frame = try capture()
-            if try EdgeComparison(frame, frame).edgePixels > 100 { return }
+    /// Mount the SwiftUI leaf before timing its baseline. A cold cacheDisplay
+    /// can return black and consume the whole wait before the introduction task
+    /// has ever run. The acceptance pulse still uses the real clock. — GPT-6.3 Astra
+    func waitForPaintedBorder(label: String, saveFailure: (NSBitmapImageRep) throws -> Void) async throws {
+        let started = ContinuousClock.now
+        _ = try capture()
+        let mounted = ContinuousClock.now
+        var samples = 0
+        while true {
             try await Task.sleep(for: .milliseconds(20))
-        } while Date() < deadline
-        throw OutlineFixtureError.baselineDidNotPaint
+            let frame = try capture()
+            samples += 1
+            let lit = Self.baselinePixels(frame)
+            if lit > 100 { return }
+            if mounted.duration(to: .now) >= .seconds(2) {
+                print("Outline baseline \(label) mount=\(started.duration(to: mounted)) samples=\(samples) lit=\(lit) visible=\(panel.occlusionState.contains(.visible))")
+                try saveFailure(frame)
+                throw OutlineFixtureError.baselineDidNotPaint
+            }
+        }
+    }
+
+    /// Same sampling grid, colour space and cutoff as EdgeComparison. During
+    /// setup we only need proof of 101 lit pixels in a single image.
+    private static func baselinePixels(_ frame: NSBitmapImageRep) -> Int {
+        var lit = 0
+        for y in 0..<frame.pixelsHigh {
+            for x in stride(from: 0, to: frame.pixelsWide, by: 2) {
+                guard let p = frame.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      max(p.redComponent, p.greenComponent, p.blueComponent) > 0.25 else { continue }
+                lit += 1
+                if lit > 100 { return lit }
+            }
+        }
+        return lit
     }
 
     func capture() throws -> NSBitmapImageRep {
