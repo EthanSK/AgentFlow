@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-15T17:13:51Z
+**Trigger:** Changing floating transcript layout, scrolling or panel gestures.
+**Symptom:** After stretching the floating recorder, a double click could miss a short transcript even though the scrolling test passed.
+**Root cause:** The drag surface occupied the text inside the scroll document. The rest of the visible preview hit the scroll container.
+**Fix:** Fill the read-only viewport without covering the editor. On the second mouse-up reuse placement reset only if the press did not become a drag.
+**Commit:** 2c4fee6de9dbe3ae8389f6f01b15661a4c532e63
+**Guard:** At 50%, 85% and 100% resize then move the panel. Exercise two clicks on text and on empty preview space. Check default sizing, stored placement, draft and session. Keep coverage for long scrolling documents and second-press drags.
+---
+
+
+---
 **Date:** 2026-12-15T15:56:26Z
 **Trigger:** The recorder resized, but the pointer appeared unchanged over its border.
 **Symptom:** On an isolated desktop with another app active the system kept its arrow over all eight resize regions.
