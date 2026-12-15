@@ -137,11 +137,18 @@ final class RecorderPanelDragView: NSView {
         guard hasDragged || hypot(current.x - pointerStart.x, current.y - pointerStart.y) >= 3 else { return }
         hasDragged = true
         panel.wasDraggedByUser = true
-        panel.setFrameOrigin(NSPoint(x: windowStart.x + current.x - pointerStart.x,
-                                     y: windowStart.y + current.y - pointerStart.y))
+        let origin = NSPoint(x: windowStart.x + current.x - pointerStart.x,
+                             y: windowStart.y + current.y - pointerStart.y)
+        if let placement = panel.placement {
+            placement.move(to: origin)
+            panel.notifyIfMoved()
+        } else {
+            panel.setFrameOrigin(origin)
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
+        if hasDragged { (window as? MiniRecorderPanel)?.placement?.commit() }
         let clicked = pointerStart != nil && !hasDragged
             && bounds.contains(convert(event.locationInWindow, from: nil))
         pointerStart = nil

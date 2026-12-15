@@ -248,6 +248,7 @@ struct DashboardContent: View {
                         Text("Start your first recording to unlock value insights.")
                             .foregroundColor(.secondary)
                     }
+                    .surfCaption()
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 106)
                     .frame(minHeight: max(220, geometry.size.height * 0.42))

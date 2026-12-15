@@ -400,7 +400,10 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     // anchor on 2026-10-10: prose typed while speaking appeared before speech he
     // had already said. Only first/latest edit times are tracked while editing.
     @Published private(set) var typedInput = "" {
-        didSet { hudContextHeightCache.removeAll(keepingCapacity: true) }
+        didSet {
+            hudContextHeightCache.removeAll(keepingCapacity: true)
+            hudEditorHeights.removeAll(keepingCapacity: true)
+        }
     }
     private var typedRunStartedAt: Date?
     private var typedRunLatestEditAt: Date?
@@ -421,6 +424,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         let maxHeight: CGFloat
         let includesEditor: Bool
     }
+    private var hudEditorHeights: [HUDContextHeightKey: CGFloat] = [:]
     private var hudContextHeightCache: [HUDContextHeightKey: MiniRecorderLayoutMetrics.ContextLayout] = [:]
     private var hudContextPreviewCache: (references: [LiveSelectionReference], parts: [LiveSelectionReference.PreviewPart])? {
         didSet {
@@ -510,6 +514,11 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     /// editor size. The cache holds at most16 pairs of numbers, never source text.
     func liveContextEditorHeight(width: CGFloat, contextHeight: CGFloat) -> CGFloat {
         guard canTypeInHUD else { return 0 }
+        // A corner-resized panel may be taller than the text it holds.
+        // Cache only its numeric editor measurement across redraws. The same
+        // invalidation as the automatic layout clears it on every draft edit.
+        let fixed = HUDContextHeightKey(width: width, maxHeight: contextHeight, includesEditor: true)
+        if let exact = hudEditorHeights[fixed] { return exact }
         var match: CGFloat?
         for (key, layout) in hudContextHeightCache
             where key.width == width && key.includesEditor && layout.height == contextHeight {
@@ -519,8 +528,12 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             }
             match = layout.editorHeight
         }
-        return match ?? MiniRecorderLayoutMetrics.typingHeight(text: typedInput, width: width,
+        if let match { return match }
+        let height = MiniRecorderLayoutMetrics.typingHeight(text: typedInput, width: width,
             maxHeight: contextHeight - MiniRecorderLayoutMetrics.singleLineHeight)
+        if hudEditorHeights.count >= 16 { hudEditorHeights.removeAll(keepingCapacity: true) }
+        hudEditorHeights[fixed] = height
+        return height
     }
 
     private func hudContextPreview() -> (references: [LiveSelectionReference], parts: [LiveSelectionReference.PreviewPart]) {

@@ -232,15 +232,18 @@ struct InlineHistoryView: View {
     private var emptyStateView: some View {
         VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "doc.text.magnifyingglass")
-                .font(.system(size: 40))
-                .foregroundStyle(AppTheme.Surf.lagoon)
-            Text(searchText.isEmpty ? "No transcriptions yet" : "No results found")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.secondary)
-            Text(searchText.isEmpty ? "Your transcription history will appear here" : "Try a different search term")
-                .font(.system(size: 13))
-                .foregroundStyle(.primary.opacity(0.76))
+            VStack(spacing: 12) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 40))
+                    .foregroundStyle(AppTheme.Surf.lagoon)
+                Text(searchText.isEmpty ? "No transcriptions yet" : "No results found")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.secondary)
+                Text(searchText.isEmpty ? "Your transcription history will appear here" : "Try a different search term")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary.opacity(0.76))
+            }
+            .surfCaption()
             Spacer()
         }
         .padding(.bottom, 188)

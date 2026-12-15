@@ -127,3 +127,14 @@ enum AppTheme {
         })
     }
 }
+
+extension View {
+    /// Keep standalone captions legible against the moving sun and spray.
+    /// The rest of the surf stays unobscured. — GPT-6.3 Astra
+    func surfCaption(compact: Bool = false) -> some View {
+        padding(.horizontal, compact ? 12 : 20)
+            .padding(.vertical, compact ? 6 : 16)
+            .background(AppTheme.Surface.card, in: RoundedRectangle(
+                cornerRadius: compact ? 10 : 18, style: .continuous))
+    }
+}

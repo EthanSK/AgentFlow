@@ -179,6 +179,7 @@ class ImportExportService {
                 ?? RecorderOutlineCrazyModePreference.defaultValue,
             recorderOutlineLoadingCrazyModeEnabled: UserDefaults.standard.object(forKey: RecorderOutlineCrazyModePreference.loadingKey) as? Bool
                 ?? RecorderOutlineCrazyModePreference.loadingDefault,
+            surfStyle: UserDefaults.standard.string(forKey: SurfStyle.key),
             voiceControlProgressEnabled: ChatGPTVoiceControlProgressPreference.isEnabled(),
             isTranscriptionCleanupEnabled: UserDefaults.standard.bool(forKey: keyIsTranscriptionCleanupEnabled),
             transcriptionRetentionMinutes: UserDefaults.standard.integer(forKey: keyTranscriptionRetentionMinutes),

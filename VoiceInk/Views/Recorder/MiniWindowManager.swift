@@ -169,7 +169,7 @@ class MiniWindowManager {
     private let hudScale = RecorderHUDScaleStore.shared
     private var scaleSubscription: AnyCancellable?
 
-    private let makeView: (CGSize) -> AnyView
+    private let makeView: (MiniRecorderPlacement) -> AnyView
 
     init(
         engine: VoiceInkEngine,
@@ -185,7 +185,7 @@ class MiniWindowManager {
         // (record-while-transcribing stack). Routed to engine.cancelSession(id:).
         onCancelSession: @escaping (UUID) -> Void
     ) {
-        self.makeView = { screenSize in
+        self.makeView = { placement in
             AnyView(
                 // Host the STACK container (one card per engine.sessions entry) rather than
                 // a single MiniRecorderView. The stack renders the active/base card with full
@@ -193,8 +193,7 @@ class MiniWindowManager {
                 MiniRecorderStackView(
                     engine: engine,
                     hudScale: RecorderHUDScaleStore.shared,
-                    screenHeight: screenSize.height,
-                    screenWidth: screenSize.width,
+                    placement: placement,
                     recorder: recorder,
                     assistantSession: assistantSession,
                     onRecordButtonTapped: onRecordButtonTapped,
@@ -205,8 +204,9 @@ class MiniWindowManager {
                 )
             )
         }
-        scaleSubscription = hudScale.$scale.dropFirst().sink { [weak self] _ in
-            self?.refreshScale()
+        scaleSubscription = hudScale.$scale.dropFirst().sink { [weak self] newValue in
+            // @Published emits before storage changes. Use the incoming size.
+            self?.refreshScale(CGFloat(newValue))
         }
     }
 
@@ -260,7 +260,12 @@ class MiniWindowManager {
         }
     }
 
-    private func refreshScale() {
+    func adjustedFrame(on screen: NSScreen) -> NSRect? {
+        windows.first { $0.panel.isVisible && $0.panel.screen == screen
+            && $0.panel.placement?.choice != nil }?.panel.frame
+    }
+
+    private func refreshScale(_ scale: CGFloat) {
         guard !dismissal.isFading else { return }
         guard !windows.isEmpty else { return }
         let screens = NSScreen.screens
@@ -274,9 +279,9 @@ class MiniWindowManager {
             return
         }
         for (entry, screen) in zip(windows, screens) {
-            entry.host.setScale(CGFloat(hudScale.scale))
+            entry.host.setScale(scale)
             if entry.panel.isVisible {
-                entry.panel.show(on: screen, scale: CGFloat(hudScale.scale))
+                entry.panel.show(on: screen, scale: scale)
             }
         }
     }
@@ -296,8 +301,13 @@ class MiniWindowManager {
                 for: screen, scale: CGFloat(hudScale.scale)
             )
             let panel = MiniRecorderPanel(contentRect: metrics)
+            let placement = MiniRecorderPlacement(
+                screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+                display: MiniRecorderPlacement.displayKey(for: screen))
+            panel.placement = placement
+            placement.panel = panel
             let host = ScaledRecorderHostingView(
-                rootView: makeView(screen.visibleFrame.size),
+                rootView: makeView(placement),
                 scale: CGFloat(hudScale.scale)
             )
             panel.contentView = host

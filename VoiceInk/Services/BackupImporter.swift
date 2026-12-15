@@ -164,6 +164,11 @@ enum BackupImporter {
         if let crazyModeEnabled = general.recorderOutlineCrazyModeEnabled {
             UserDefaults.standard.set(crazyModeEnabled, forKey: RecorderOutlineCrazyModePreference.key)
         }
+        // Preserve this Mac’s selection when importing an older backup or
+        // an animation this version cannot render. — GPT-6.3 Astra
+        if let choice = general.surfStyle.flatMap(SurfStyle.init(rawValue:)) {
+            UserDefaults.standard.set(choice.rawValue, forKey: SurfStyle.key)
+        }
         if let loading = general.recorderOutlineLoadingCrazyModeEnabled {
             UserDefaults.standard.set(loading, forKey: RecorderOutlineCrazyModePreference.loadingKey)
         }

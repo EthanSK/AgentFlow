@@ -129,6 +129,8 @@ struct ModeView: View {
                                                         .lineSpacing(2)
                                                 }
                                             }
+                                            .surfCaption()
+                                            .padding(.horizontal, 16)
                                             
                                             Spacer()
                                         }

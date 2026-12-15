@@ -218,14 +218,21 @@ struct RecorderPanelHeightSync: NSViewRepresentable {
             coordinator.scheduled = false
             guard let panel = view?.window,
                   let screen = panel.screen else { return }
-            let frame = Self.resizedFrame(
-                panel.frame, desiredHeight: coordinator.desiredHeight, edge: edge,
-                scale: coordinator.scale, screenFrame: screen.frame,
-                visibleFrame: screen.visibleFrame,
-                wasDraggedByUser: (panel as? MiniRecorderPanel)?.wasDraggedByUser == true
-            )
-            if abs(panel.frame.height - frame.height) > 1 {
-                panel.setFrame(frame, display: true)
+            if let mini = panel as? MiniRecorderPanel, mini.placement != nil {
+                mini.applyPlacement(contentHeight: coordinator.desiredHeight)
+                // A manually positioned card reports its actual window envelope.
+                // The automatic layout still tracks the shorter visible content.
+                if mini.placement?.choice != nil { return }
+            } else {
+                let frame = Self.resizedFrame(
+                    panel.frame, desiredHeight: coordinator.desiredHeight, edge: edge,
+                    scale: coordinator.scale, screenFrame: screen.frame,
+                    visibleFrame: screen.visibleFrame,
+                    wasDraggedByUser: (panel as? MiniRecorderPanel)?.wasDraggedByUser == true
+                )
+                if abs(panel.frame.height - frame.height) > 1 {
+                    panel.setFrame(frame, display: true)
+                }
             }
             // The visible card can grow inside the host's 120pt minimum, so
             // warning placement follows content geometry even without a resize.
@@ -247,6 +254,30 @@ class MiniRecorderPanel: NSPanel {
             || super.performKeyEquivalent(with: event)
     }
     var wasDraggedByUser = false
+    private(set) var hudScale: CGFloat = 1
+    var placement: MiniRecorderPlacement?
+    private var contentHeight: CGFloat = 120
+
+    func applyPlacement(contentHeight: CGFloat? = nil) {
+        guard let placement else { return }
+        if let contentHeight { self.contentHeight = contentHeight }
+        let proposed = placement.frame(scale: hudScale, height: self.contentHeight * hudScale)
+        // AppKit aligns the physical frame to pixels, e.g. at 85% scale.
+        // Never turn that rounding into another layout pass on each update.
+        let tolerance = 0.99 / max(1, backingScaleFactor)
+        if abs(frame.minX - proposed.minX) > tolerance || abs(frame.minY - proposed.minY) > tolerance
+            || abs(frame.width - proposed.width) > tolerance || abs(frame.height - proposed.height) > tolerance {
+            setFrame(proposed, display: true)
+        }
+        if placement.choice != nil { notifyIfMoved() } else { previousEnvelope = nil }
+    }
+
+    private var previousEnvelope: NSRect?
+    func notifyIfMoved() {
+        guard let screen, isVisible, previousEnvelope != frame else { return }
+        previousEnvelope = frame
+        NotificationManager.shared.recorderLayoutDidChange(on: screen)
+    }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     
@@ -311,8 +342,13 @@ class MiniRecorderPanel: NSPanel {
     }
 
     func show(on screen: NSScreen, scale: CGFloat = 1) {
-        let metrics = MiniRecorderPanel.calculateWindowMetrics(for: screen, scale: scale)
-        setFrame(metrics, display: true)
+        hudScale = scale
+        if let placement {
+            placement.updateDisplay(frame: screen.frame, visible: screen.visibleFrame)
+            applyPlacement()
+        } else {
+            setFrame(Self.calculateWindowMetrics(for: screen, scale: scale), display: true)
+        }
         orderFrontRegardless()
         // Flush the first hosted frame so a window that passed the manager's visibility
         // postcondition cannot remain blank. Do not make this nonactivating panel key or

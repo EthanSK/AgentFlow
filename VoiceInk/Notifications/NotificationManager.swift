@@ -22,6 +22,11 @@ struct NotificationPresentationIdentity {
 @MainActor
 protocol NotificationRecorderPlacementProviding: AnyObject {
     func notificationBottomReservedHeight(on screen: NSScreen) -> CGFloat?
+    func movedRecorderFrame(on screen: NSScreen) -> NSRect?
+}
+
+extension NotificationRecorderPlacementProviding {
+    func movedRecorderFrame(on screen: NSScreen) -> NSRect? { nil }
 }
 
 class NotificationManager {
@@ -202,15 +207,17 @@ class NotificationManager {
         // that envelope taller. If no mini recorder owns the bottom edge, retain
         // the historical ordinary-notification position.
         let defaultBottomReservedHeight: CGFloat = 24 + 34
-        let bottomReservedHeight =
-            recorderPlacementProvider?.notificationBottomReservedHeight(on: activeScreen)
+        let moved = recorderPlacementProvider?.movedRecorderFrame(on: activeScreen)
+        let bottomReservedHeight = moved.map { $0.maxY - screenRect.minY }
+            ?? recorderPlacementProvider?.notificationBottomReservedHeight(on: activeScreen)
             ?? defaultBottomReservedHeight
 
         window.setFrameOrigin(
             Self.notificationOrigin(
                 screenRect: screenRect,
                 notificationSize: notificationRect.size,
-                bottomReservedHeight: bottomReservedHeight
+                bottomReservedHeight: bottomReservedHeight,
+                recorderBottomY: moved?.minY
             )
         )
         return true
@@ -219,12 +226,18 @@ class NotificationManager {
     static func notificationOrigin(
         screenRect: NSRect,
         notificationSize: NSSize,
-        bottomReservedHeight: CGFloat
+        bottomReservedHeight: CGFloat,
+        recorderBottomY: CGFloat? = nil
     ) -> NSPoint {
         let spacing: CGFloat = 16
         let x = screenRect.midX - (notificationSize.width / 2)
         let proposedY = screenRect.minY + bottomReservedHeight + spacing
         let maximumY = screenRect.maxY - notificationSize.height - spacing
+        // Keep the controls reachable after a drag to the menu bar.
+        if proposedY > maximumY, let recorderBottomY,
+           recorderBottomY - notificationSize.height - spacing >= screenRect.minY {
+            return NSPoint(x: x, y: recorderBottomY - notificationSize.height - spacing)
+        }
         let y = max(screenRect.minY + spacing, min(proposedY, maximumY))
         return NSPoint(x: x, y: y)
     }

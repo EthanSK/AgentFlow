@@ -115,4 +115,72 @@ struct SurfThemeTests {
             #expect(!view.isAnimating)
         }
     }
+
+    @Test func changingArtistRetiresThePreviousRideWithoutReplacingTheWindow() throws {
+        try withScene { window, view in
+            let stage = try #require(view.layer?.sublayers?.first)
+            let original = try #require(stage.sublayers?.first)
+            #expect(view.style == .astra)
+            view.configure(selection: .models, dark: true, reduceMotion: false)
+            #expect(view.isCarving)
+            view.configure(selection: .models, dark: true, reduceMotion: false, style: .fable)
+            #expect(view.style == .fable)
+            #expect(view.window === window)
+            #expect(view.isAnimating && !view.isCarving)
+            #expect(original.superlayer == nil)
+            #expect(!hasMotion(original))
+            let current = try #require(stage.sublayers?.first)
+            view.configure(selection: .models, dark: false, reduceMotion: false, style: .fable)
+            #expect(stage.sublayers?.first === current)
+            #expect(!view.isCarving)
+            view.configure(selection: .history, dark: true, reduceMotion: false, style: .fable)
+            #expect(view.isCarving)
+            window.setExposed(false)
+            #expect(!hasMotion(current))
+            view.configure(selection: .history, dark: true, reduceMotion: false, style: .astra)
+            #expect(!hasMotion(stage))
+            window.setExposed(true)
+            #expect(view.isAnimating && !view.isCarving)
+            #expect(current.superlayer == nil)
+        }
+    }
+
+    @Test func bothStylesRespectReduceMotionDuringPreviewAndSetup() throws {
+        try withScene { _, view in
+            let stage = try #require(view.layer?.sublayers?.first)
+            for style in SurfStyle.allCases {
+                view.configure(location: .workspace(.audio), dark: false, reduceMotion: false,
+                               highContrast: true, style: style, unobstructed: true)
+                #expect(view.isAnimating && hasMotion(stage))
+                #expect(stage.sublayers?.last?.isHidden == true)
+                #expect(view.hitTest(CGPoint(x: 65, y: 12)) == nil)
+                view.configure(location: .workspace(.audio), dark: true, reduceMotion: true,
+                               highContrast: true, style: style)
+                #expect(stage.sublayers?.last?.isHidden == false)
+                #expect(!view.isAnimating && !hasMotion(stage))
+                for step in OnboardingStage.allCases {
+                    view.configure(location: .onboarding(step), dark: false, reduceMotion: true,
+                                   highContrast: false, style: style)
+                    #expect(view.style == style)
+                    #expect(!hasMotion(stage))
+                }
+            }
+        }
+    }
+
+    @Test func surfSelectionSurvivesBackupAndOldBackupsHaveNoSelection() throws {
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(GeneralBackup.self, from: Data("{}".utf8))
+        #expect(old.surfStyle == nil)
+        for style in SurfStyle.allCases {
+            let json = try JSONEncoder().encode(["surfStyle": style.rawValue])
+            let backup = try decoder.decode(GeneralBackup.self, from: json)
+            let restored = try decoder.decode(GeneralBackup.self, from: JSONEncoder().encode(backup))
+            #expect(restored.surfStyle.flatMap(SurfStyle.init(rawValue:)) == style)
+        }
+    }
+
+    private func hasMotion(_ layer: CALayer) -> Bool {
+        !(layer.animationKeys() ?? []).isEmpty || (layer.sublayers ?? []).contains { hasMotion($0) }
+    }
 }

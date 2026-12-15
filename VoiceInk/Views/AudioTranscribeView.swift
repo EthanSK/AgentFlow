@@ -92,7 +92,8 @@ struct AudioTranscribeView: View {
 
             Text("Supports WAV, MP3, M4A, AIFF, MP4, MOV, AAC, FLAC, CAF, AMR, OGG, OPUS, 3GP")
                 .font(.caption)
-                .foregroundStyle(.primary.opacity(0.82))
+                .foregroundStyle(.primary.opacity(0.9))
+                .surfCaption(compact: true)
                 .padding(.top, 12)
 
             Spacer()

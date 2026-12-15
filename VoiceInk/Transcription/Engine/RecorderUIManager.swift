@@ -218,6 +218,11 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
         setupDisplayEnvironmentNotifications()
     }
 
+    func movedRecorderFrame(on screen: NSScreen) -> NSRect? {
+        guard isRecorderPanelVisible, recorderPanelStyle == .mini else { return nil }
+        return miniWindowManager?.adjustedFrame(on: screen)
+    }
+
     /// Returns the full bottom reservation occupied by the visible mini recorder
     /// on every mirrored display. NotificationManager uses this at presentation
     /// time so errors sit above realtime text and stacked cards instead of

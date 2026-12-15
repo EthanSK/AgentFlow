@@ -9178,3 +9178,21 @@ not establish why that child failed. The fixture now captures the arguments
 and JSON in the requested working directory for every valid and invalid
 receipt. The real transport, exact receipt requirements and no-retry policy
 stay in effect. — GPT-6.3 Astra
+
+## 2026-12-15 — Surf comparison and floating recorder corners
+
+The two surf renderers share a non-interactive host. Verify a switch by
+clicking both segments and the visible expand and close controls, keeping a
+search open underneath. In an isolated AppKit window a click near the edge
+of the sidebar missed the original intrinsic-size icon. The 30 × 26 button
+now takes the whole hit. Test white spray behind sidebar labels and the sun
+behind empty states in both appearances. A presentation-layer movie shows
+the ride but may omit emitter particles. — GPT-6.3 Astra
+
+On the floating recorder, the window also contains an invisible envelope
+for extra cards. Remember the live card width and context height, not the
+frame of that window. Its default bottom edge is the physical screen edge,
+so the upper corners have room to grow. Test dragging both grips and moving
+the transcript in the real scaled host. The isolated 50%, 85% and 100% runs
+kept a typed draft through resize, move and reshow. Check warnings both above
+a low panel and below a panel moved near the menu bar. — GPT-6.3 Astra

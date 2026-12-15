@@ -6,6 +6,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     let liveTranscriptHeight: CGFloat
     var liveTranscriptWidth: CGFloat = MiniRecorderLayoutMetrics.liveTranscriptWidth
     var maximumContextHeight: CGFloat = MiniRecorderLayoutMetrics.assistantPanelHeight
+    var placement: MiniRecorderPlacement? = nil
     let recorder: Recorder
     @ObservedObject var assistantSession: AssistantSession
     var transcriptionModelManager: TranscriptionModelManager? = nil
@@ -164,6 +165,21 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                         recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 22)
                 }
                 RecorderModeButton(buttonSize: 22, padding: EdgeInsets())
+                if hasLiveTranscript, let placement {
+                    Button {
+                        placement.reset()
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .frame(width: 26, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Reset the recorder’s size and position on this display")
+                    .accessibilityLabel("Reset recorder size and position")
+                    .accessibilityIdentifier("reset-recorder-frame")
+                }
                 // Current focus is not a saved Next target.
                 CurrentFocusApplicationIndicator(
                     actionPulseID: stateProvider.currentFocusIconActionPulseID
@@ -207,6 +223,20 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                 Divider().background(AppTheme.Surf.foam.opacity(0.35))
             }
         }
+    }
+
+    private func resizeCorner(_ corner: MiniRecorderPlacement.Corner) -> some View {
+        // The recorder is flush with the bottom of the screen. Pull either
+        // upper corner to enlarge the text area without moving the controls.
+        let right = corner == .right
+        return Image(systemName: right ? "arrow.up.right" : "arrow.up.left")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.white.opacity(0.84))
+            .frame(width: 16, height: 16)
+            .background(.black.opacity(0.78), in: Circle())
+            .frame(width: 28, height: 28)
+            .overlay(RecorderResizeGrip(corner: corner, contextHeight: liveTranscriptHeight))
+            .offset(x: right ? 6 : -6, y: -4)
     }
 
     var body: some View {
@@ -264,6 +294,12 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             }
         }
         .clipShape(cardShape)
+        .overlay(alignment: .topLeading) {
+            if placement != nil && hasLiveTranscript && !hasAssistantResponse { resizeCorner(.left) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if placement != nil && hasLiveTranscript && !hasAssistantResponse { resizeCorner(.right) }
+        }
         // Finish must visibly acknowledge the first press, not first shrink the
         // editor and cross-fade its loading indicator over another 300 ms.
         .animation(stateProvider.captureFinishRequested || stateProvider.recordingState.isProcessing ? nil : .easeInOut(duration: 0.3), value: hasLiveTranscript)

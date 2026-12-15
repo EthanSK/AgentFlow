@@ -101,8 +101,7 @@ struct MiniRecorderStackView: View {
     @ObservedObject var engine: VoiceInkEngine
     @ObservedObject var hudScale: RecorderHUDScaleStore
     @State private var layoutTick = 0
-    let screenHeight: CGFloat
-    let screenWidth: CGFloat
+    @ObservedObject var placement: MiniRecorderPlacement
     let recorder: Recorder
     @ObservedObject var assistantSession: AssistantSession
     let onRecordButtonTapped: () -> Void
@@ -135,18 +134,18 @@ struct MiniRecorderStackView: View {
     }
 
     private var liveTranscriptWidth: CGFloat {
-        MiniRecorderLayoutMetrics.contextWidth(screenWidth: screenWidth, scale: CGFloat(hudScale.scale))
+        placement.width(scale: CGFloat(hudScale.scale))
     }
 
     private var maximumContextHeight: CGFloat {
-        MiniRecorderLayoutMetrics.contextHeightLimit(screenHeight: screenHeight, scale: CGFloat(hudScale.scale),
-                                                     controlsHeight: controlsHeight)
+        placement.contextHeight(scale: CGFloat(hudScale.scale), controls: controlsHeight, stack: stackHeight)
     }
 
     private var liveTranscriptHeight: CGFloat {
         guard let baseSession, baseSession.showsLiveContext else {
             return MiniRecorderLayoutMetrics.liveTranscriptHeight
         }
+        if placement.choice?.contextHeight != nil { return maximumContextHeight }
         return baseSession.liveContextHeight(width: liveTranscriptWidth, maxHeight: maximumContextHeight)
     }
 
@@ -172,6 +171,13 @@ struct MiniRecorderStackView: View {
 
     private var stackedChipCount: Int {
         max(0, ordered.count - (baseSession == nil ? 0 : 1))
+    }
+
+    private var stackHeight: CGFloat {
+        CGFloat(stackedChipCount) * MiniRecorderLayoutMetrics.stackedCardSpacing
+            + ordered.filter { $0.id != baseSession?.id }.reduce(0) { $0 + extraChipHeight($1) }
+            + (engine.noPasteOutlineFeedback != nil && (!ordered.isEmpty || showAssistantOnlyCard)
+                ? MiniRecorderLayoutMetrics.stackedCardSpacing : 0)
     }
 
     var body: some View {
@@ -243,10 +249,7 @@ struct MiniRecorderStackView: View {
             layoutTick &+= 1
         }
         .background(RecorderPanelHeightSync(
-            desiredHeight: max(120, baseCardHeight + CGFloat(stackedChipCount) * MiniRecorderLayoutMetrics.stackedCardSpacing
-                + ordered.filter { $0.id != baseSession?.id }.reduce(0) { $0 + extraChipHeight($1) }
-                + (engine.noPasteOutlineFeedback != nil && (!ordered.isEmpty || showAssistantOnlyCard)
-                    ? MiniRecorderLayoutMetrics.stackedCardSpacing : 0) + 12),
+            desiredHeight: max(120, baseCardHeight + stackHeight + 12),
             edge: .bottom,
             scale: CGFloat(hudScale.scale)
         ))
@@ -293,6 +296,7 @@ struct MiniRecorderStackView: View {
                 liveTranscriptHeight: liveTranscriptHeight,
                 liveTranscriptWidth: liveTranscriptWidth,
                 maximumContextHeight: maximumContextHeight,
+                placement: placement,
                 recorder: recorder,
                 assistantSession: assistantSession,
                 transcriptionModelManager: engine.transcriptionModelManager,

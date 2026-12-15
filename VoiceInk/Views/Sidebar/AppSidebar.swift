@@ -15,7 +15,24 @@ struct AppSidebar: View {
     private var sidebarContent: some View {
         VStack(spacing: 0) {
             sidebarSection(ViewType.primaryItems)
-                .padding(.top, 18)
+                .padding(.top, 42)
+                .background {
+                    // On either ride, white spray can cross the labels in
+                    // dark mode. Fade away before the open water. — GPT-6.3 Astra
+                    LinearGradient(stops: [
+                        .init(color: AppTheme.Surface.window.opacity(0.71), location: 0),
+                        .init(color: AppTheme.Surface.window.opacity(0.65), location: 0.56),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .leading, endPoint: .trailing)
+                    .mask(LinearGradient(stops: [
+                        .init(color: .white.opacity(0.25), location: 0),
+                        .init(color: .white, location: 0.59),
+                        .init(color: .white, location: 0.9),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .padding(.bottom, -49)
+                    .allowsHitTesting(false)
+                }
 
             Spacer(minLength: 16)
 
