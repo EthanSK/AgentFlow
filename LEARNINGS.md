@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-16T00:20:42Z
+**Trigger:** Reopening a Mini recorder on a display where the user adjusted the panel.
+**Symptom:** An empty recording opened as tall as the last full transcript.
+**Root cause:** The Mini stack used any saved context height as the displayed height, bypassing text measurement. Side grips also saved the incidental text height.
+**Fix:** Keep the saved height as the limit. Only the recording being resized fills the requested height directly. A horizontal drag preserves the existing limit or automatic sizing.
+**Commit:** 1f7fad83aaff0b9408199a0698f3b6aba4531c2a
+**Guard:** With the same saved geometry, the mounted panel on 626 stayed at 235 points even when empty. On 627 it measured 108, 144 and 235 points as sample text grew, then 108 on the next recording and 235 for long typed text. Its width, bottom and saved bytes stayed unchanged.
+---
+
+---
 **Date:** 2026-12-15T22:16:04Z
 **Trigger:** Checking the recorder border before a real-time context pulse.
 **Symptom:** Hosted run 49649524239 stopped at baselineDidNotPaint before it saved a frame.
