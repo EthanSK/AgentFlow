@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-16T13:15:59Z
+**Trigger:** The early report about the missing hover pointer referred to the version before the native cursor change.
+**Symptom:** A second arrow appeared over the floating recorder while another app was active.
+**Root cause:** We misread the timing and added a directional overlay to compensate for the background app's lack of system cursor ownership.
+**Fix:** Use only the Mac's native pointer at each edge and corner. This supersedes the earlier background handle. Leave keyboard focus with the other app even if macOS keeps its standard pointer.
+**Commit:** 42a1222e932951a11c322e94c7b5e091d553a846
+**Guard:** On the Mac Mini, a disposable recorder panel moved under a stationary pointer. All eight active positions matched the system resize cursors. All eight inactive positions kept the system arrow. Neither pass added a view over the panel, and the foreground app was unchanged afterward.
+---
+
+---
 **Date:** 2026-12-16T01:14:43Z
 **Trigger:** Inspecting the last recorder card halfway through dismissal on a busy host.
 **Symptom:** Run 49685448334 missed the Notch frame after a clean local run. Its longest observation gap was 328 ms during a 220 ms fade.
