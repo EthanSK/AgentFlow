@@ -6,7 +6,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     let liveTranscriptHeight: CGFloat
     var liveTranscriptWidth: CGFloat = MiniRecorderLayoutMetrics.liveTranscriptWidth
     var maximumContextHeight: CGFloat = MiniRecorderLayoutMetrics.assistantPanelHeight
-    var placement: MiniRecorderPlacement? = nil
+    var placement: (layout: MiniRecorderPlacement, sessionID: UUID)? = nil
     let recorder: Recorder
     @ObservedObject var assistantSession: AssistantSession
     var transcriptionModelManager: TranscriptionModelManager? = nil
@@ -169,7 +169,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                 RecorderModeButton(buttonSize: 22, padding: EdgeInsets())
                 if hasLiveTranscript, let placement {
                     Button {
-                        placement.reset()
+                        placement.layout.reset()
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 13, weight: .medium))
@@ -283,8 +283,8 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
         }
         .clipShape(cardShape)
         .overlay {
-            if placement != nil && hasLiveTranscript && !hasAssistantResponse {
-                RecorderResizeBorder(contextHeight: liveTranscriptHeight)
+            if let placement, hasLiveTranscript, !hasAssistantResponse {
+                RecorderResizeBorder(contextHeight: liveTranscriptHeight, sessionID: placement.sessionID)
             }
         }
         // Finish must visibly acknowledge the first press, not first shrink the

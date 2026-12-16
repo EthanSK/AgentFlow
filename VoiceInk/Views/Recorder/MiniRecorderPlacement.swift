@@ -84,6 +84,10 @@ final class MiniRecorderPlacement: ObservableObject {
     private(set) var screenFrame: CGRect
     private(set) var visibleFrame: CGRect
     private(set) var choice: Choice?
+    // Ethan wants the next recording to start thin and grow with its text.
+    // Only the session being resized should hold the full height. The saved
+    // contextHeight remains the growth limit on this display. — GPT-6.3 Astra
+    private(set) var resizedSessionID: UUID?
     weak var panel: MiniRecorderPanel?
 
     init(screenFrame: CGRect, visibleFrame: CGRect, display: String?, defaults: UserDefaults = .standard) {
@@ -154,6 +158,15 @@ final class MiniRecorderPlacement: ObservableObject {
         let start: CGRect
         let context: CGFloat
         let scale: CGFloat
+        let sessionID: UUID
+        let originalLimit: CGFloat?
+        let originalOwner: UUID?
+    }
+
+    func beginResize(handle: Handle, pointer: CGPoint, start: CGRect, context: CGFloat,
+                     scale: CGFloat, sessionID: UUID) -> Drag {
+        Drag(handle: handle, pointer: pointer, start: start, context: context, scale: scale,
+             sessionID: sessionID, originalLimit: choice?.contextHeight, originalOwner: resizedSessionID)
     }
 
     func resize(_ drag: Drag, to point: CGPoint) {
@@ -172,7 +185,7 @@ final class MiniRecorderPlacement: ObservableObject {
         }
         var height = drag.context
         var bottom = start.minY
-        if handle.topEdge || handle.bottomEdge {
+        if (handle.topEdge || handle.bottomEdge) && point.y != drag.pointer.y {
             let sign: CGFloat = handle.topEdge ? 1 : -1
             let space = handle.topEdge ? visibleFrame.maxY - 12 - start.maxY : start.minY - screenFrame.minY
             let requested = drag.context + sign * (point.y - drag.pointer.y) / scale
@@ -180,11 +193,18 @@ final class MiniRecorderPlacement: ObservableObject {
                          min(requested, drag.context + max(0, space) / scale))
             if handle.bottomEdge { bottom -= (height - drag.context) * scale }
         }
+        // A width-only drag must never turn a short draft or a tall transcript
+        // into a permanent limit. Dragging back to the starting height also
+        // restores the previous limit, even on a reused panel.
+        let changedHeight = height != drag.context
+        let owner = changedHeight ? drag.sessionID : drag.originalOwner
         let next = Choice(center: center - screenFrame.minX, bottom: bottom - screenFrame.minY,
-                          width: max(1, width / scale - 32), contextHeight: height)
-        guard next.valid, next != choice else { return }
+                          width: max(1, width / scale - 32),
+                          contextHeight: changedHeight ? height : drag.originalLimit)
+        guard next.valid, next != choice || owner != resizedSessionID else { return }
         objectWillChange.send()
         choice = next
+        resizedSessionID = owner
         // Update the origin and the height in the same frame while pulling
         // the lower edge. The subsequent SwiftUI layout accounts for new chips.
         panel?.applyPlacement(contentHeight: start.height / scale + height - drag.context)
@@ -199,6 +219,7 @@ final class MiniRecorderPlacement: ObservableObject {
         if let key { defaults.removeObject(forKey: key) }
         objectWillChange.send()
         choice = nil
+        resizedSessionID = nil
         panel?.wasDraggedByUser = false
         panel?.applyPlacement()
         panel?.notifyIfMoved()
@@ -210,12 +231,13 @@ final class MiniRecorderPlacement: ObservableObject {
 /// regions on the card itself, including when the recorder isn't key.
 struct RecorderResizeBorder: View {
     let contextHeight: CGFloat
+    let sessionID: UUID
 
     var body: some View {
         GeometryReader { geometry in
             ForEach(MiniRecorderPlacement.Handle.allCases, id: \.self) { handle in
                 let region = handle.region(in: geometry.size)
-                RecorderResizeGrip(handle: handle, contextHeight: contextHeight)
+                RecorderResizeGrip(handle: handle, contextHeight: contextHeight, sessionID: sessionID)
                     .frame(width: region.width, height: region.height)
                     .position(x: region.midX, y: region.midY)
             }
@@ -226,6 +248,7 @@ struct RecorderResizeBorder: View {
 private struct RecorderResizeGrip: NSViewRepresentable {
     let handle: MiniRecorderPlacement.Handle
     let contextHeight: CGFloat
+    let sessionID: UUID
 
     func makeNSView(context: Context) -> RecorderResizeView {
         RecorderResizeView(handle: handle)
@@ -233,6 +256,7 @@ private struct RecorderResizeGrip: NSViewRepresentable {
 
     func updateNSView(_ view: RecorderResizeView, context: Context) {
         view.contextHeight = contextHeight
+        view.sessionID = sessionID
     }
 }
 
@@ -294,6 +318,7 @@ final class RecorderResizeView: NSView {
     required init?(coder: NSCoder) { nil }
 
     var contextHeight: CGFloat = 0
+    var sessionID: UUID?
     private var drag: MiniRecorderPlacement.Drag?
     private var moved = false
     private var hoverCursor: NSCursor?
@@ -392,15 +417,16 @@ final class RecorderResizeView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard let panel = window as? MiniRecorderPanel, panel.placement != nil else { return }
+        guard let panel = window as? MiniRecorderPanel, let placement = panel.placement, let sessionID else { return }
         removeHint()
-        drag = .init(handle: handle, pointer: panel.convertPoint(toScreen: event.locationInWindow),
-                     start: panel.frame, context: contextHeight, scale: panel.hudScale)
+        drag = placement.beginResize(handle: handle, pointer: panel.convertPoint(toScreen: event.locationInWindow),
+                                     start: panel.frame, context: contextHeight, scale: panel.hudScale,
+                                     sessionID: sessionID)
         moved = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let panel = window as? MiniRecorderPanel, let drag else { return }
+        guard let panel = window as? MiniRecorderPanel, let drag, drag.sessionID == sessionID else { return }
         let point = panel.convertPoint(toScreen: event.locationInWindow)
         guard moved || hypot(point.x - drag.pointer.x, point.y - drag.pointer.y) >= 3 else { return }
         moved = true

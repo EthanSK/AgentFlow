@@ -29,8 +29,8 @@ struct MiniRecorderPlacementTests {
         #expect(session.choice?.width == nil && session.choice?.contextHeight == nil)
         let restored = session.frame(scale: defaultScale, height: 144)
         #expect(abs(restored.minX - moved.x) < 1 && restored.minY == moved.y)
-        session.resize(.init(handle: .topRight, pointer: .zero, start: restored,
-                             context: 91, scale: defaultScale), to: CGPoint(x: 120, y: 85))
+        session.resize(session.beginResize(handle: .topRight, pointer: .zero, start: restored,
+            context: 91, scale: defaultScale, sessionID: UUID()), to: CGPoint(x: 120, y: 85))
         session.commit()
         let next = layout("left")
         let larger = next.frame(scale: defaultScale, height: 229)
@@ -48,18 +48,88 @@ struct MiniRecorderPlacementTests {
         #expect(layout("left").frame(scale: defaultScale, height: 144) == initial)
     }
 
+    @Test func restoredHeightLimitsGrowthInsteadOfFillingAnEmptyRecording() throws {
+        let suite = "RecorderGeometry." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func layout() -> MiniRecorderPlacement {
+            MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: "left", defaults: defaults)
+        }
+        let first = RecordingSession(phase: .recording)
+        let next = RecordingSession(phase: .recording)
+        first.liveRecordingState = .recording
+        next.liveRecordingState = .recording
+        defer { first.phase = .done; next.phase = .done; first.clearContext(); next.clearContext() }
+        let panel = layout()
+        let initial = panel.frame(scale: 1, height: 140)
+        let line = MiniRecorderLayoutMetrics.singleLineHeight
+        let drag = panel.beginResize(handle: .topRight, pointer: .zero, start: initial,
+                                     context: 2 * line, scale: 1, sessionID: first.id)
+        panel.resize(drag, to: CGPoint(x: 60, y: 180))
+        panel.commit()
+        let saved = try #require(panel.choice)
+        let limit = try #require(saved.contextHeight)
+        let restored = layout()
+        #expect(restored.choice == saved)
+        #expect(restored.frame(scale: 1, height: 140) == panel.frame(scale: 1, height: 140))
+
+        func height(_ placement: MiniRecorderPlacement, _ session: RecordingSession) -> CGFloat {
+            MiniRecorderStackView.transcriptHeight(for: session, placement: placement,
+                width: placement.width(scale: 1),
+                limit: placement.contextHeight(scale: 1, controls: 40, stack: 0))
+        }
+        #expect(height(panel, first) == limit)
+        for placement in [panel, restored] {
+            #expect(height(placement, next) == 2 * line)
+            next.partialTranscript = "A wave\nAnother wave\nA third wave"
+            let growing = height(placement, next)
+            #expect(growing > 2 * line && growing < limit)
+            next.updateTypedInput(String(repeating: "Surf\n", count: 30))
+            #expect(height(placement, next) == limit)
+            next.updateTypedInput("")
+            next.partialTranscript = ""
+            #expect(height(placement, next) == 2 * line)
+            #expect(placement.choice == saved)
+        }
+        panel.reset()
+        #expect(height(panel, first) == 2 * line)
+        #expect(layout().choice == nil)
+    }
+
+    @Test func widthDragPreservesAutomaticHeightAndThePreviousVerticalLimit() {
+        let panel = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
+        let first = UUID()
+        let start = panel.frame(scale: 1, height: 280)
+        let side = panel.beginResize(handle: .right, pointer: .zero, start: start,
+                                     context: 220, scale: 1, sessionID: first)
+        panel.resize(side, to: CGPoint(x: 36, y: 100))
+        #expect(panel.choice?.contextHeight == nil)
+        let top = panel.beginResize(handle: .top, pointer: .zero, start: start,
+                                    context: 220, scale: 1, sessionID: first)
+        panel.resize(top, to: CGPoint(x: 0, y: 54))
+        let corner = panel.beginResize(handle: .topLeft, pointer: .zero, start: start,
+                                       context: 86, scale: 1, sessionID: UUID())
+        panel.resize(corner, to: CGPoint(x: 50, y: 20))
+        #expect(panel.choice?.contextHeight == 106)
+        panel.resize(corner, to: CGPoint(x: 80, y: 0))
+        #expect(panel.choice?.contextHeight == 274)
+        #expect(panel.resizedSessionID == first)
+    }
+
     @Test func recorderCornerPreservesOppositeEdgeAndProtectsTheControlBar() {
         for scale in [CGFloat(0.5), 0.85, 1] {
             let state = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
             let start = state.frame(scale: scale, height: 170 * scale)
-            state.resize(.init(handle: .topLeft, pointer: .zero, start: start, context: 116, scale: scale),
+            state.resize(state.beginResize(handle: .topLeft, pointer: .zero, start: start,
+                context: 116, scale: scale, sessionID: UUID()),
                          to: CGPoint(x: 4000, y: -500))
             let smaller = state.frame(scale: scale, height: 120 * scale)
             #expect(abs(smaller.maxX - start.maxX) < 0.01)
             #expect(state.width(scale: scale) >= 520)
             #expect(state.contextHeight(scale: scale, controls: 40, stack: 46)
                 >= MiniRecorderLayoutMetrics.singleLineHeight * 2)
-            state.resize(.init(handle: .topRight, pointer: .zero, start: smaller, context: 100, scale: scale),
+            state.resize(state.beginResize(handle: .topRight, pointer: .zero, start: smaller,
+                context: 100, scale: scale, sessionID: UUID()),
                          to: CGPoint(x: 3000, y: 3000))
             let final = state.frame(scale: scale, height: 4000)
             #expect(abs(final.minX - smaller.minX) < 0.01)
@@ -75,14 +145,16 @@ struct MiniRecorderPlacementTests {
             let start = CGRect(x: -1300, y: 0, width: 800 * scale, height: 300 * scale)
             for handle in Handle.allCases {
                 let placement = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
-                placement.resize(.init(handle: handle, pointer: .zero, start: start, context: 240, scale: scale),
+                placement.resize(placement.beginResize(handle: handle, pointer: .zero, start: start,
+                    context: 240, scale: scale, sessionID: UUID()),
                                  to: CGPoint(x: 36 * scale, y: 28 * scale))
                 let choice = try #require(placement.choice)
-                let frame = placement.frame(scale: scale, height: (60 + (try #require(choice.contextHeight))) * scale)
+                let frame = placement.frame(scale: scale, height: (60 + (choice.contextHeight ?? 240)) * scale)
                 let left = [Handle.topLeft, .left, .bottomLeft].contains(handle)
                 let right = [Handle.topRight, .right, .bottomRight].contains(handle)
                 let top = [Handle.topLeft, .top, .topRight].contains(handle)
                 let bottom = [Handle.bottomLeft, .bottom, .bottomRight].contains(handle)
+                #expect((choice.contextHeight != nil) == (top || bottom))
                 #expect(abs(frame.minX - start.minX - (left ? 36 * scale : 0)) < 0.01)
                 #expect(abs(frame.maxX - start.maxX - (right ? 36 * scale : 0)) < 0.01)
                 #expect(abs(frame.minY - start.minY - (bottom ? 28 * scale : 0)) < 0.01)
@@ -145,7 +217,8 @@ struct MiniRecorderPlacementTests {
     @Test func bottomResizeStopsAtPhysicalScreenEdge() {
         let state = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
         let start = CGRect(x: -1300, y: screen.minY + 80, width: 770, height: 280)
-        state.resize(.init(handle: .bottom, pointer: .zero, start: start, context: 220, scale: 1),
+        state.resize(state.beginResize(handle: .bottom, pointer: .zero, start: start,
+            context: 220, scale: 1, sessionID: UUID()),
                      to: CGPoint(x: -900, y: -3000))
         #expect(state.choice?.contextHeight == 300)
         #expect(state.choice?.bottom == 0)

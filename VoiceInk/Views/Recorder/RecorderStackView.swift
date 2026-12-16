@@ -145,8 +145,14 @@ struct MiniRecorderStackView: View {
         guard let baseSession, baseSession.showsLiveContext else {
             return MiniRecorderLayoutMetrics.liveTranscriptHeight
         }
-        if placement.choice?.contextHeight != nil { return maximumContextHeight }
-        return baseSession.liveContextHeight(width: liveTranscriptWidth, maxHeight: maximumContextHeight)
+        return Self.transcriptHeight(for: baseSession, placement: placement,
+                                     width: liveTranscriptWidth, limit: maximumContextHeight)
+    }
+
+    static func transcriptHeight(for baseSession: RecordingSession, placement: MiniRecorderPlacement,
+                                 width: CGFloat, limit: CGFloat) -> CGFloat {
+        if placement.resizedSessionID == baseSession.id { return limit }
+        return baseSession.liveContextHeight(width: width, maxHeight: limit)
     }
 
     private var controlsHeight: CGFloat {
@@ -296,7 +302,7 @@ struct MiniRecorderStackView: View {
                 liveTranscriptHeight: liveTranscriptHeight,
                 liveTranscriptWidth: liveTranscriptWidth,
                 maximumContextHeight: maximumContextHeight,
-                placement: placement,
+                placement: (placement, session.id),
                 recorder: recorder,
                 assistantSession: assistantSession,
                 transcriptionModelManager: engine.transcriptionModelManager,
