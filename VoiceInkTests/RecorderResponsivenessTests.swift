@@ -131,6 +131,18 @@ struct RecorderPanelDismissalTests {
         #expect(!finished && !fade.isFading)
     }
 
+    // The window and SwiftUI's removal spring have separate clocks. At the
+    // instant the 220 ms window fade reaches 50%, sample the same 110 ms
+    // point of the real card transition even if the test host stalls.
+    // Only these synthetic views use this clock. — GPT-6.3 Astra
+    private struct RetirementFrame: CustomAnimation {
+        func animate<V: VectorArithmetic>(value: V, time: TimeInterval,
+                                          context: inout AnimationContext<V>) -> V? {
+            Animation.spring(response: 0.38, dampingFraction: 0.85)
+                .animate(value: value, time: min(time, 0.11), context: &context)
+        }
+    }
+
     @Test(arguments: RecorderPanelStyle.allCases, [false, true])
     @MainActor func finalSessionRetirementKeepsVisibleContentForTheCompletionFade(
         style: RecorderPanelStyle, reducedMotion: Bool
@@ -165,7 +177,27 @@ struct RecorderPanelDismissalTests {
         }
         let panels = NSApp.windows.filter { !previousWindows.contains(ObjectIdentifier($0)) }
             .compactMap { $0 as? NSPanel }
-        let dismissal = RecorderPanelDismissal()
+        // Keep the real retired SwiftUI card on screen for the content check.
+        // The normal, uninterrupted 220 ms window animation and cancellation
+        // have their own tests above. Here a busy host can miss the entire
+        // fade between samples. Use the existing animation driver to stop the
+        // native panels at half opacity until we've captured them. — GPT-6.3 Astra
+        var finishFade: (@MainActor () -> Void)?
+        let dismissal = RecorderPanelDismissal { windows, duration, completion in
+            #expect(duration == 0.22)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration / 2
+                windows.forEach { $0.animator().alphaValue = 0.5 }
+            }
+            finishFade = {
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = duration / 2
+                    windows.forEach { $0.animator().alphaValue = 0 }
+                }, completionHandler: {
+                    Task { @MainActor in completion() }
+                })
+            }
+        }
         defer { dismissal.cancel(panels: panels); destroy() }
         #expect(!panels.isEmpty && panels.allSatisfy(\.isVisible))
         let initialMouseHandling = panels.map(\.ignoresMouseEvents)
@@ -174,22 +206,19 @@ struct RecorderPanelDismissalTests {
         let initial = try panels.map { try paintedSamples(in: $0, name: "\(fixtureName)-before") }
         #expect(initial.allSatisfy { $0 > 100 })
 
-        if !reducedMotion { try await settleBeforeRetiringFixture() }
         // Exercise the real stack and window-manager boundary after retirement, rather than
         // fading a permanent Text fixture. No audio, provider, paste or shortcut runs.
         // The pipeline may yield for resource cleanup before its empty-panel dismissal.
         // Direct managers avoid changing global recorder-style preferences in parallel tests.
         // — GPT-6.1 Sol
-        session.phase = .done
-        session.clearContext()
-        engine.sessions = []
+        var retirement = Transaction(animation: reducedMotion ? nil : Animation(RetirementFrame()))
+        retirement.disablesAnimations = true
+        withTransaction(retirement) {
+            session.phase = .done
+            session.clearContext()
+            engine.sessions = []
+        }
         await Task.yield()
-        // Materialize the retirement update before starting the window-only sample.
-        // The focused fixture measured a211ms native-run-loop sampling gap, nearly
-        // the whole220ms window animation. Flush pending synthetic layout work
-        // outside the measured native-alpha interval; capture
-        // still requires real retired content at strict intermediate window alpha.
-        // This does not add a delay or flush to the app. — GPT-6.1 Sol
         let layoutStarted = ContinuousClock.now
         panels.forEach { $0.contentView?.layoutSubtreeIfNeeded(); $0.displayIfNeeded() }
         print("RecorderFadeDiagnostic retirementLayout style=\(style) elapsed=\(layoutStarted.duration(to: .now))")
@@ -202,26 +231,24 @@ struct RecorderPanelDismissalTests {
         let started = ContinuousClock.now
         dismissal.hide(panels: panels, animated: true, reducedMotion: reducedMotion) { finished = true }
         if reducedMotion {
+            #expect(finishFade == nil)
             #expect(finished && !dismissal.isFading && panels.allSatisfy { !$0.isVisible })
             #expect(panels.allSatisfy { $0.alphaValue == 1 })
             #expect(zip(panels, initialMouseHandling).allSatisfy { $0.0.ignoresMouseEvents == $0.1 })
             return
         }
-        var during: [Int] = []
         let sampled = try observeNativeAnimation {
-            guard panels.allSatisfy({ $0.isVisible && $0.alphaValue > 0.1 && $0.alphaValue < 0.6 }) else {
-                return false
-            }
-            // Capture in the native sample callback. Resuming this test task can be
-            // delayed until the window has already finished and ordered out.
-            // — GPT-6.1 Sol
-            during = try panels.map { try self.paintedSamples(in: $0, name: "\(fixtureName)-during") }
-            return true
+            panels.allSatisfy { $0.isVisible && abs($0.alphaValue - 0.5) < 0.01 }
         }
         if !sampled {
             print("RecorderFadeDiagnostic style=\(style) systemReduceMotion=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) explicitReducedMotion=\(reducedMotion) elapsed=\(started.duration(to: .now)) finished=\(finished) panels=\(panels.map { ($0.isVisible, $0.alphaValue) })")
         }
-        #expect(sampled, "Completion fade never exposed an intermediate native frame")
+        try #require(sampled, "Completion fade never exposed an intermediate native frame")
+        #expect(dismissal.isFading && !finished)
+        let during = try panels.map { try paintedSamples(in: $0, name: "\(fixtureName)-during") }
+        print("RecorderFadeDiagnostic style=\(style) alpha=\(panels.map(\.alphaValue)) before=\(initial) during=\(during)")
+        let finish = try #require(finishFade)
+        finish()
         for (before, after) in zip(initial, during) {
             #expect(after > before / 2, "Recorder content vanished before its window fade: \(before) -> \(after)")
         }
@@ -232,28 +259,6 @@ struct RecorderPanelDismissalTests {
         #expect(finished && panels.allSatisfy { !$0.isVisible })
         #expect(panels.allSatisfy { $0.alphaValue == 1 })
         #expect(zip(panels, initialMouseHandling).allSatisfy { $0.0.ignoresMouseEvents == $0.1 })
-    }
-
-    // A busy test host can go 106 ms between samples. That's enough to miss
-    // the entire strict mid-fade interval. Check for one smooth observation
-    // window before retiring the synthetic session. At the 2 s ceiling,
-    // run the same strict test anyway. No retries or changes to the fade. — GPT-6.3 Astra
-    @MainActor private func settleBeforeRetiringFixture() async throws {
-        let started = ContinuousClock.now
-        var previous = started
-        var settledSince = started
-        var largestGap = Duration.zero
-        while previous - started < .seconds(2) {
-            try await Task.sleep(for: .milliseconds(8))
-            let now = ContinuousClock.now
-            let gap = now - previous
-            largestGap = max(largestGap, gap)
-            // Two frame intervals on a 60 Hz display.
-            if gap > .milliseconds(33) { settledSince = now }
-            previous = now
-            if now - settledSince >= .milliseconds(220) { break }
-        }
-        print("RecorderFadeDiagnostic fixtureSetup elapsed=\(previous - started) maxGap=\(largestGap)")
     }
 
     /// Count recorder-owned painted pixels, independent of the window's animated alpha,
