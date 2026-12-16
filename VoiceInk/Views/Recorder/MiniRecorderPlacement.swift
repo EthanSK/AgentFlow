@@ -47,15 +47,6 @@ final class MiniRecorderPlacement: ObservableObject {
                           height: vertical ? yExtent + (topEdge ? 3 : 0) : endY - 2 * corner)
         }
 
-        var resizeSymbol: String {
-            switch self {
-            case .topLeft, .bottomRight: "arrow.up.left.and.arrow.down.right"
-            case .topRight, .bottomLeft: "arrow.down.left.and.arrow.up.right"
-            case .top, .bottom: "arrow.up.and.down"
-            case .left, .right: "arrow.left.and.right"
-            }
-        }
-
         @available(macOS 15, *)
         var position: NSCursor.FrameResizePosition {
             switch self {
@@ -260,33 +251,6 @@ private struct RecorderResizeGrip: NSViewRepresentable {
     }
 }
 
-/// Ethan's hover-only resize handle. When the recorder floats over another
-/// app, that app can still own the system pointer even after NSCursor.set().
-/// Show the direction on the recorder itself without activating either window.
-/// Keep the glyph at native size even at 50% HUD scale. — GPT-6.3 Astra
-final class RecorderResizeHint: NSImageView {
-    static let radius: CGFloat = 10
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    init(handle: MiniRecorderPlacement.Handle) {
-        let diameter = Self.radius * 2
-        super.init(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
-        setAccessibilityElement(false)
-        image = NSImage(systemSymbolName: handle.resizeSymbol, accessibilityDescription: nil)
-        symbolConfiguration = .init(pointSize: 11, weight: .bold)
-        contentTintColor = .white
-        wantsLayer = true
-        layer?.cornerRadius = Self.radius
-        layer?.backgroundColor = NSColor(srgbRed: 0.02, green: 0.10, blue: 0.16, alpha: 0.97).cgColor
-        layer?.borderColor = NSColor(srgbRed: 0.35, green: 0.91, blue: 1, alpha: 1).cgColor
-        layer?.borderWidth = 1
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-}
-
 final class RecorderResizeView: NSView {
     let handle: MiniRecorderPlacement.Handle
 
@@ -297,18 +261,13 @@ final class RecorderResizeView: NSView {
         // before AppKit calls updateTrackingAreas. inVisibleRect follows every
         // layout change. activeAlways supports enter/exit on non-key panels.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [
-            .mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect
+            .mouseEnteredAndExited, .activeAlways, .inVisibleRect
         ], owner: self, userInfo: nil))
         // AppKit does not deliver cursorUpdate with activeAlways. Register it
         // separately so the hosting view cannot reset the active resize cursor.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [
             .cursorUpdate, .activeInActiveApp, .inVisibleRect
         ], owner: self, userInfo: nil))
-        // A keyboard app switch can hand off the pointer while it is stationary.
-        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(activationChanged(_:)),
-                                                   name: name, object: NSApp)
-        }
         setAccessibilityElement(true)
         setAccessibilityRole(.growArea)
         setAccessibilityLabel(String(localized: "Resize recorder"))
@@ -322,7 +281,6 @@ final class RecorderResizeView: NSView {
     private var drag: MiniRecorderPlacement.Drag?
     private var moved = false
     private var hoverCursor: NSCursor?
-    private var hint: RecorderResizeHint?
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -330,20 +288,13 @@ final class RecorderResizeView: NSView {
         addCursorRect(bounds, cursor: handle.cursor)
     }
 
-    @objc private func activationChanged(_ note: Notification) {
-        guard hoverCursor != nil, let window, window.isVisible else { return }
-        let point = window.mouseLocationOutsideOfEventStream
-        guard visibleRect.contains(convert(point, from: nil)) else {
-            releaseCursor()
-            return
-        }
-        updateHint(at: point, applicationActive: note.name == NSApplication.didBecomeActiveNotification)
-    }
-
     override func cursorUpdate(with event: NSEvent) {
         showCursor()
     }
 
+    // Ethan wants the macOS pointer itself at every edge and corner.
+    // Leave the existing app in focus and never draw a second arrow over
+    // the recorder, even when macOS retains its regular pointer. — GPT-6.3 Astra
     private func showCursor() {
         let cursor = hoverCursor ?? handle.cursor
         hoverCursor = cursor
@@ -352,47 +303,6 @@ final class RecorderResizeView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         showCursor()
-        updateHint(at: event.locationInWindow, applicationActive: NSApp.isActive)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        updateHint(at: event.locationInWindow, applicationActive: NSApp.isActive)
-    }
-
-    func updateHint(at point: CGPoint, applicationActive: Bool) {
-        guard !applicationActive, drag == nil, let host = window?.contentView else {
-            removeHint()
-            return
-        }
-        // The card can have an older item above it. Anchor to this grip in
-        // the host's coordinate space, not to the outer window or the screen.
-        let grip = convert(bounds, to: host)
-        let radius = RecorderResizeHint.radius
-        let pointer = host.convert(point, from: nil)
-        // Put the handle in the rim, clear of the arrow tip and the lower
-        // buttons. The hover alone must never intercept a click on Reset.
-        let side = handle.leftEdge || handle.rightEdge
-        var x = pointer.x - 19
-        var y = min(grip.maxY, pointer.y + 19)
-        if handle.leftEdge { x = grip.minX + 3 }
-        if handle.rightEdge { x = grip.maxX - 3 }
-        if handle.topEdge { y = grip.maxY - (side ? 29 : 3) }
-        if handle.bottomEdge { y = grip.minY + (side ? 24 : radius + 1) }
-        let badge = hint ?? RecorderResizeHint(handle: handle)
-        func origin(_ middle: CGFloat, limit: CGFloat) -> CGFloat {
-            max(1, min(round(middle - radius), limit - 2 * radius - 1))
-        }
-        badge.setFrameOrigin(CGPoint(x: origin(x, limit: host.bounds.width),
-                                     y: origin(y, limit: host.bounds.height)))
-        if hint == nil {
-            host.addSubview(badge)
-            hint = badge
-        }
-    }
-
-    private func removeHint() {
-        hint?.removeFromSuperview()
-        hint = nil
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -410,7 +320,6 @@ final class RecorderResizeView: NSView {
     }
 
     private func releaseCursor() {
-        removeHint()
         // The typing view may already own the I-beam. Only clear our own cursor.
         if let hoverCursor, NSCursor.current === hoverCursor { NSCursor.arrow.set() }
         hoverCursor = nil
@@ -418,7 +327,6 @@ final class RecorderResizeView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let panel = window as? MiniRecorderPanel, let placement = panel.placement, let sessionID else { return }
-        removeHint()
         drag = placement.beginResize(handle: handle, pointer: panel.convertPoint(toScreen: event.locationInWindow),
                                      start: panel.frame, context: contextHeight, scale: panel.hudScale,
                                      sessionID: sessionID)
