@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-16T01:14:43Z
+**Trigger:** Inspecting the last recorder card halfway through dismissal on a busy host.
+**Symptom:** Run 49685448334 missed the Notch frame after a clean local run. Its longest observation gap was 328 ms during a 220 ms fade.
+**Root cause:** A smooth interval before retirement cannot guarantee a sample during the fade. The window and the SwiftUI card advance separately. Holding just the window at half opacity still allowed the card to disappear. The source of the original scheduling gap is unknown.
+**Fix:** For the content check, hold the native window at half opacity and cap the test transaction's removal spring at 110 ms. Keep the production interpolation, cancellation and immediate Reduce Motion checks separate. No app change.
+**Commit:** 72d47f1c96c375366383d8e09ca3230a7f12c858
+**Guard:** Under the same injected interruption, the original test missed the frame. Holding just the window gave zero painted samples. Holding both preserved 824 of 824 Notch samples. All seven functions and four style and motion combinations passed with the interruption and in two fresh normal runs.
+---
+
+---
 **Date:** 2026-12-16T00:20:42Z
 **Trigger:** Reopening a Mini recorder on a display where the user adjusted the panel.
 **Symptom:** An empty recording opened as tall as the last full transcript.
