@@ -22,14 +22,42 @@ final class AstraSurf {
 
 
     private static let lap = 4.65
-    // Ethan's “follow the mouse” scrubs the same authored ride (including the
-    // board, pose and spray). Only vertical swell moves its centre off the line.
+    // Ethan's mouse marks the centre of a carve, never a fixed frame.
+    // The compositor keeps running the entire cutback, pose and spray cycle
+    // when the pointer comes to rest. — GPT-6.3 Astra
     private let heave = CALayer()
     private let run = CALayer()
     private var epoch: CFTimeInterval = 0
-    private var track = [CGFloat]()
-    private var left = 0, right = 0
-    private var steering: (frame: Double, target: Double, returning: Bool)?
+    private var track: [CGPoint] = []
+    private var cut: [(across: CGFloat, lift: CGFloat)] = []
+    private var sprayOrigins: [(CALayer, Int)] = []
+    private var aim = Spring()
+    private var influence = Spring()
+
+    private struct Spring {
+        var value: CGFloat = 0
+        var velocity: CGFloat = 0
+        var target: CGFloat = 0
+
+        // Exact critically damped response. Retargeting preserves momentum,
+        // including when crossing controls or turning back before settling.
+        mutating func step(_ elapsed: CFTimeInterval) -> Bool {
+            let dt = CGFloat(elapsed)
+            let rate: CGFloat = 18
+            let delta = value - target
+            let slope = velocity + rate * delta
+            let decay = exp(-rate * dt)
+            value = target + (delta + slope * dt) * decay
+            velocity = (velocity - rate * slope * dt) * decay
+            if abs(value - target) < 0.0003 && abs(velocity) < 0.005 {
+                value = target
+                velocity = 0
+                return false
+            }
+            return true
+        }
+    }
+
     private let rider = CALayer()
     private var sequence: [(CALayer, String, CAKeyframeAnimation)] = []
 
@@ -105,54 +133,65 @@ final class AstraSurf {
         }
     }
 
-    // Each X occurs twice per lap. Stay on the current cut so moving a pixel
-    // can't switch poses or jump between the crest and the return run.
     func steer(to fraction: CGFloat) {
         guard isAnimating, fraction.isFinite else { return }
-        let n = track.count
-        let position = (run.convertTime(CACurrentMediaTime(), from: nil) - epoch) / Self.lap
-        var frame = (position - floor(position)) * Double(n)
-        if frame >= Double(left) { frame -= Double(n) }
-        let returning = steering?.returning ?? (frame > Double(right))
-        let x = min(track[right], max(track[left], fraction * root.bounds.width))
-        let start = returning ? right : left - n
-        let end = returning ? left : right
-        var target = Double(end)
-        for i in start..<end {
-            let a = track[(i + n) % n], b = track[(i + 1 + n) % n]
-            if a != b, (min(a, b)...max(a, b)).contains(x) {
-                target = Double(i) + Double((x - a) / (b - a))
-                break
-            }
+        aim.target = min(1, max(0, fraction))
+        if influence.value == 0 { aim.value = aim.target }
+        influence.target = 1
+    }
+
+    func resumeRide() {
+        influence.target = 0
+    }
+
+    // Reuse the timing of the original bottom turns and aerial. The outward
+    // and return passes take different lines through the same stretch of wave.
+    // Ease the turn inward near the window edges without a dead strip.
+    private func carvePath() -> [CGPoint] {
+        let side = 2 * aim.value - 1
+        let edge = side * side * side * side
+        let center = root.bounds.width * (0.5 + side * (0.5 - 0.091 * edge))
+        let radius = 137 - 79 * edge
+        let mix = influence.value
+        return track.enumerated().map { index, point in
+            let (across, lift) = cut[index]
+            let x = center + radius * across
+            let slope = (x - 450) / 474
+            let water = 682 - 107 * slope * slope - 20 * slope
+            let y = water + lift
+            return CGPoint(x: point.x + mix * (x - point.x), y: point.y + mix * (y - point.y))
         }
-        steering = (steering?.frame ?? frame, target, returning)
     }
 
     @discardableResult
     func advanceSteering(by elapsed: CFTimeInterval) -> Bool {
-        guard var state = steering else { return false }
-        state.frame += (state.target - state.frame) * (1 - exp(-24 * elapsed))
-        let moving = abs(state.target - state.frame) > 0.01
-        if !moving { state.frame = state.target }
-        steering = state
-        let lap = state.frame / Double(track.count)
+        guard isAnimating else { return false }
+        let following = aim.step(elapsed)
+        let reshaping = influence.step(elapsed)
+        let points = carvePath()
+        let path = CAKeyframeAnimation(keyPath: "position")
+        path.beginTime = epoch
+        path.duration = Self.lap
+        path.repeatCount = .infinity
+        path.values = points.map { NSValue(point: $0) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        run.speed = 0
-        run.timeOffset = epoch + (lap - floor(lap)) * Self.lap
+        // Keep the board, yaw and impact clocks continuous as the tighter
+        // local turns pick up speed. No display link runs for a settled loop.
+        let rate = Float(1 + 0.48 * influence.value)
+        if run.speed != rate {
+            let now = CACurrentMediaTime()
+            let local = run.convertTime(now, from: nil)
+            run.beginTime = heave.convertTime(now, from: nil)
+            run.timeOffset = local
+            run.speed = rate
+        }
+        rider.add(path, forKey: "line")
+        for (anchor, index) in sprayOrigins {
+            anchor.position = CGPoint(x: points[index].x - track[index].x, y: points[index].y - track[index].y)
+        }
         CATransaction.commit()
-        return moving
-    }
-
-    func resumeRide() {
-        steering = nil
-        guard run.speed == 0 else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        run.beginTime = heave.convertTime(CACurrentMediaTime(), from: nil) - run.timeOffset
-        run.timeOffset = 0
-        run.speed = 1
-        CATransaction.commit()
+        return reshaping || (influence.target > 0 && following)
     }
 
     func carve() {
@@ -173,8 +212,12 @@ final class AstraSurf {
 
     func stop() {
         guard isAnimating || isCarving else { return }
-        resumeRide()
+        aim = Spring()
+        influence = Spring()
+        run.speed = 1
+        run.timeOffset = 0
         run.beginTime = 0
+        for (anchor, _) in sprayOrigins { anchor.position = .zero }
         for layer in [camera, sky, ride, heave, swell, reflection, silver, shoreBreak, lace, gulls] {
             layer.removeAllAnimations()
         }
@@ -502,12 +545,19 @@ final class AstraSurf {
     private func drawRun() {
         // Keep the poster composed inside the tube under Reduce Motion.
         // For motion the same pose starts and ends the repeating clip.
-        let count = 114
+        let count = RideFrame.knotCount * 6
         let frames = (0...count).map { RideFrame(CGFloat($0) / CGFloat(count)) }
         let poster = frames[0]
-        track = frames.dropLast().map { $0.center.x }
-        left = track.indices.min(by: { track[$0] < track[$1] }) ?? 0
-        right = track.indices.max(by: { track[$0] < track[$1] }) ?? 0
+        track = frames.map(\.center)
+        let xs = track.map(\.x)
+        let left = xs.min() ?? 0, right = xs.max() ?? 0
+        let span = max(1, right - left)
+        cut = track.indices.map { index in
+            let across = 2 * (xs[index] - left) / span - 1
+            let angle = 2 * CGFloat.pi * (CGFloat(index % count) / CGFloat(count) + 0.09)
+            let lift = 32 * sin(angle) - 48 * across * across + 8 * sin(2 * angle)
+            return (across, lift)
+        }
         art.addSublayer(heave)
         heave.addSublayer(run)
         run.addSublayer(rider)
@@ -560,14 +610,18 @@ final class AstraSurf {
         // falls under gravity. The landing blows a second fan of whitewater.
         for (i, event) in [(2, -1), (6, -1), (10, 1), (17, -1)].enumerated() {
             let impact = event.0
-            let point = RideFrame.position(CGFloat(impact)/19)
+            let sample = impact * count / RideFrame.knotCount
+            let point = track[sample]
+            let origin = CALayer()
+            run.insertSublayer(origin, below: rider)
+            sprayOrigins.append((origin, sample))
             let dir = CGFloat(event.1)
             for plane in 0..<3 {
                 let fan = CALayer()
                 let anchor = CGPoint(x: point.x, y: point.y + 5)
                 fan.position = anchor
                 fan.opacity = 0
-                run.insertSublayer(fan, below: rider)
+                origin.addSublayer(fan)
                 let reach: CGFloat = impact == 2 ? 0.56 : 1
                 let seed = 104*i + 67*plane
                 paint(fan, in: CGRect(x: -244, y: -193, width: 488, height: 222)) { p in
@@ -586,7 +640,7 @@ final class AstraSurf {
                     }
                 }
                 let delay = CGFloat(plane)*0.018
-                let first = CGFloat(impact)/19 - 0.012 + delay
+                let first = CGFloat(impact) / CGFloat(RideFrame.knotCount) - 0.012 + delay
                 func age(_ j: Int) -> CGFloat {
                     let elapsed = CGFloat(j)/CGFloat(count) - first
                     return (elapsed-floor(elapsed)) / (0.13 + delay)
@@ -706,6 +760,8 @@ private struct RideFrame {
         .init(x: 206, y: 631), .init(x: 138, y: 590), .init(x: 113, y: 549),
         .init(x: 120, y: 552)
     ]
+
+    static var knotCount: Int { line.count }
 
     static func position(_ phase: CGFloat) -> CGPoint {
         let count = line.count

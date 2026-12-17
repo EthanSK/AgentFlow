@@ -48,39 +48,56 @@ struct SurfThemeTests {
             let root = try #require(view.layer)
             let rider = try #require(ridingLayer(root))
             let run = try #require(rider.superlayer)
-            let clip = try #require(rider.animation(forKey: "line") as? CAKeyframeAnimation)
-            let path = try #require(clip.values as? [NSValue])
-            let count = path.count - 1
+            func motion() throws -> [CGPoint] {
+                let clip = try #require(rider.animation(forKey: "line") as? CAKeyframeAnimation)
+                let path = try #require(clip.values as? [NSValue])
+                return path.map { $0.pointValue }
+            }
+            let original = try motion()
+            let initialTime = rider.animation(forKey: "line")?.beginTime
             #expect(view.trackingAreas.contains { $0.options.contains([.mouseMoved, .inVisibleRect]) })
             var lastMove: NSEvent?
-            for (fraction, y) in [(0.8, 55.0), (0.5, 610), (0.2, 50), (0.2, 700), (0.7, 40)] {
+            var priorCenter: CGFloat?
+            for (fraction, y) in [(0.8, 55.0), (0.5, 610), (0.2, 50), (0.2, 700), (0.7, 40), (0.01, 75), (0.99, 400)] {
                 let point = NSPoint(x: view.bounds.width * fraction, y: y)
                 let event = try #require(NSEvent.mouseEvent(with: .mouseMoved,
                     location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
                 lastMove = event
+                let before = try motion()
                 view.mouseMoved(with: event)
+                view.advanceSteering(by: 1.0 / 60)
+                let firstStep = try motion()
+                #expect(abs(firstStep[0].x - before[0].x) < 36)
                 view.advanceSteering(by: 1)
-                #expect(run.speed == 0)
-                #expect(run.superlayer?.speed == 1)
+                let path = try motion()
+                let xs = path.map(\.x), ys = path.map(\.y)
+                let low = try #require(xs.min()), high = try #require(xs.max())
+                let center = (low + high) / 2
+                #expect(low > 0 && high < 950)
+                #expect(high - low > 110)
+                #expect((ys.max() ?? 0) - (ys.min() ?? 0) > 50)
+                #expect(path.first == path.last)
+                #expect(abs(center - 950 * fraction) < (fraction > 0.9 || fraction < 0.1 ? 90 : 15))
+                if y == 700 { #expect(priorCenter == center) }
+                priorCenter = center
+                #expect(run.speed > 1)
+                #expect(rider.animation(forKey: "line")?.beginTime == initialTime)
                 #expect(run.superlayer?.animation(forKey: "heave") != nil)
-                let frame = (run.timeOffset - clip.beginTime) * Double(count) / clip.duration
-                let i = try #require(path.indices.dropLast().first { $0 == Int(frame) })
-                let a = path[i].pointValue.x, b = path[i+1].pointValue.x
-                #expect(abs(a + (b-a) * (frame - Double(i)) - 950 * fraction) < 0.1)
                 #expect(view.hitTest(point) == nil)
                 view.setFrameSize(NSSize(width: 1280, height: 800))
             }
-            let before = run.timeOffset
             view.mouseExited(with: try #require(lastMove))
+            view.advanceSteering(by: 1.0 / 60)
+            #expect(run.speed > 1)
+            view.advanceSteering(by: 1)
             #expect(run.speed == 1)
-            #expect(abs(run.convertTime(CACurrentMediaTime(), from: nil) - before) < 0.25)
-            let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 550, y: 220),
-                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 0, pressure: 0))
+            let resumed = try motion()
+            #expect(resumed == original)
+            let event = try #require(lastMove)
             view.mouseMoved(with: event)
             view.advanceSteering(by: 0.016)
-            #expect(run.speed == 0)
+            #expect(run.speed > 1)
             window.setExposed(false)
             #expect(run.speed == 1)
             #expect(!hasMotion(root))

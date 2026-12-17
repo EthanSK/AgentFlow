@@ -88,6 +88,10 @@ final class SurfSceneView: SurfMotionView {
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { endSteering(); return }
         renderer.steer(to: (point.x - bounds.minX) / bounds.width)
+        startSteering()
+    }
+
+    private func startSteering() {
         guard steeringLink == nil else { return }
         let link = displayLink(target: self, selector: #selector(steerFrame(_:)))
         steeringLink = link
@@ -107,9 +111,9 @@ final class SurfSceneView: SurfMotionView {
     }
 
     private func endSteering() {
-        steeringLink?.invalidate()
-        steeringLink = nil
+        guard isAnimating, isVisibleForMotion, !reduced else { return }
         renderer.resumeRide()
+        startSteering()
     }
 
     func configure(selection: ViewType, dark: Bool, reduceMotion: Bool,
@@ -195,7 +199,8 @@ final class SurfSceneView: SurfMotionView {
     }
 
     override func stopMotion() {
-        endSteering()
+        steeringLink?.invalidate()
+        steeringLink = nil
         art.removeAnimation(forKey: kCATransition)
         readingLight.removeAnimation(forKey: kCATransition)
         renderer.stop()
