@@ -271,6 +271,61 @@ struct SurfThemeTests {
         }
     }
 
+    @Test func sprayDropsReturnToTheWaterAtDifferentTimes() throws {
+        let impact = SurfImpact.ride.first(where: \.landing)
+        let jets = try #require(impact).flights()
+        #expect(jets.contains { $0.reach < 0 } && jets.contains { $0.reach > 0 })
+        let times = jets.map { $0.delay + $0.duration }
+        #expect((times.max() ?? 0) - (times.min() ?? 0) > 0.25)
+        for jet in jets {
+            let crest = jet.point(0.5)
+            let landing = jet.point(1)
+            #expect(jet.point(0) == .zero)
+            #expect(abs(crest.y - crest.x * jet.slope + jet.height) < 0.001)
+            #expect(abs(landing.y - landing.x * jet.slope) < 0.001)
+            #expect(abs(landing.x - jet.reach) < 0.001)
+            #expect(abs(crest.x) > abs(landing.x) / 2)
+        }
+    }
+
+    @Test func splashPathsInterpolateThroughTakeoffLandingAndTheLapSeam() throws {
+        func elements(_ path: CGPath) -> [CGPathElementType] {
+            var result = [CGPathElementType]()
+            path.applyWithBlock { result.append($0.pointee.type) }
+            return result
+        }
+        func clips(_ layer: CALayer, _ key: String) -> [CAKeyframeAnimation] {
+            let here = (layer.animation(forKey: key) as? CAKeyframeAnimation).map { [$0] } ?? []
+            return here + (layer.sublayers ?? []).flatMap { clips($0, key) }
+        }
+        try withScene { window, view in
+            let scene = try #require(view.layer)
+            let rider = try #require(clips(scene, "line").first)
+            let jets = clips(scene, "breaking")
+            #expect(jets.count == 3 * SurfImpact.ride.count)
+            let wet = try #require(clips(scene, "wet").first?.values as? [NSNumber])
+            #expect(wet.contains(0) && wet.contains(1))
+            for jet in jets {
+                #expect(jet.duration == rider.duration && jet.beginTime == rider.beginTime)
+                let paths = try #require(jet.values as? [CGPath])
+                let first = try #require(paths.first)
+                #expect(first == paths.last)
+                let pattern = elements(first)
+                let continuous = paths.allSatisfy { elements($0) == pattern }
+                #expect(!pattern.isEmpty && continuous)
+                #expect(paths.contains { $0.boundingBoxOfPath.height > 20 })
+            }
+            view.configure(selection: .settings, dark: true, reduceMotion: false)
+            #expect(clips(scene, "breaking").map(\.beginTime) == jets.map(\.beginTime))
+            window.setExposed(false)
+            #expect(!hasMotion(scene))
+            window.setExposed(true)
+            #expect(clips(scene, "breaking").count == jets.count)
+            view.configure(selection: .history, dark: false, reduceMotion: true)
+            #expect(!hasMotion(scene))
+        }
+    }
+
     @Test func titleAndAppIconFitBesideThePreviewButton() {
         let host = NSHostingView(rootView: AstraWordmark())
         let size = host.fittingSize

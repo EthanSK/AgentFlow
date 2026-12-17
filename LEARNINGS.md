@@ -9311,3 +9311,18 @@ key window. Check the bottom coordinate before dragging the lower grips,
 then account for their movement and pixel rounding. The full startup test
 should inspect displayIfNeeded itself, independent of the name or signature
 of the following method. — GPT-6.3 Astra
+
+## 2026-12-17 — Check the splash after the board has moved on
+
+The short wake belongs under the back foot. Once water leaves the board,
+keep its origin on the wave for the rest of that splash. In a rendered
+AppKit lap, combining filled beads and their tapered streaks in one path
+left hollow circles where the windings cancelled. Separate paths kept the
+drops solid. Compare takeoff, landing, the last turn crossing the lap seam
+and a change in mouse direction before the drops return. Keep matching
+path elements through dry frames for Core Animation interpolation.
+
+After steering in a visible window, inspect the whole layer tree immediately
+after stopping. Resetting the four splash positions without disabling implicit
+actions left four position animations in the previous renderer. With those
+actions disabled the same check found none. — GPT-6.3 Astra

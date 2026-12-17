@@ -30,7 +30,7 @@ final class AstraSurf {
     private var epoch: CFTimeInterval = 0
     private var track: [CGPoint] = []
     private var cut: [(across: CGFloat, lift: CGFloat)] = []
-    private var sprayOrigins: [(CALayer, Int)] = []
+    private var sprayOrigins: [(anchor: CALayer, sample: Int, lifetime: CGFloat)] = []
     private var aim = Spring()
     private var influence = Spring()
 
@@ -187,7 +187,21 @@ final class AstraSurf {
             run.speed = rate
         }
         rider.add(path, forKey: "line")
-        for (anchor, index) in sprayOrigins {
+        let localTime = run.convertTime(CACurrentMediaTime(), from: nil)
+        for (anchor, index, lifetime) in sprayOrigins {
+            // Once the board releases a splash, leave that water behind.
+            // While it's visible, hold its launch point for this lap only.
+            // The next lap uses the latest route even if steering has slept.
+            let launch = Self.lap * CGFloat(index) / CGFloat(track.count - 1)
+            let age = (localTime - epoch + Self.lap - launch).truncatingRemainder(dividingBy: Self.lap)
+            if age < lifetime, anchor.animation(forKey: "released") == nil {
+                let pin = CABasicAnimation(keyPath: "position")
+                pin.fromValue = anchor.position
+                pin.toValue = anchor.position
+                pin.beginTime = localTime
+                pin.duration = lifetime - age
+                anchor.add(pin, forKey: "released")
+            }
             anchor.position = CGPoint(x: points[index].x - track[index].x, y: points[index].y - track[index].y)
         }
         CATransaction.commit()
@@ -214,10 +228,16 @@ final class AstraSurf {
         guard isAnimating || isCarving else { return }
         aim = Spring()
         influence = Spring()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         run.speed = 1
         run.timeOffset = 0
         run.beginTime = 0
-        for (anchor, _) in sprayOrigins { anchor.position = .zero }
+        for (anchor, _, _) in sprayOrigins {
+            anchor.removeAnimation(forKey: "released")
+            anchor.position = .zero
+        }
+        CATransaction.commit()
         for layer in [camera, sky, ride, heave, swell, reflection, silver, shoreBreak, lace, gulls] {
             layer.removeAllAnimations()
         }
@@ -258,9 +278,9 @@ final class AstraSurf {
             p.glow(742, 88, radius: 390, tint: 0xED65B8, opacity: 0.19)
             p.glow(70, 104, radius: 295, tint: 0x4DFFF1, opacity: 0.13)
             for i in 1...96 {
-                let x = noise(i, 1) * 950
-                let y = noise(i, 2) * 382
-                p.disk(x, y, radius: 0.3 + noise(i, 3) * 0.9, 0xE9FCFF, 0.36)
+                let x = surfNoise(i, 1) * 950
+                let y = surfNoise(i, 2) * 382
+                p.disk(x, y, radius: 0.3 + surfNoise(i, 3) * 0.9, 0xE9FCFF, 0.36)
             }
         }
         paint(art, in: CGRect(x: 0, y: 355, width: 950, height: 320)) { p in
@@ -272,13 +292,13 @@ final class AstraSurf {
             p.disk(447, 560, radius: 59, 0xFFFFCA)
 
             for i in 0..<26 {
-                let x = noise(i, 4) * 1040 - 120
-                let y = 453 + noise(i, 5) * 109
-                let w = 29 + noise(i, 6) * 174
-                let h = 2 + noise(i, 7) * 9
+                let x = surfNoise(i, 4) * 1040 - 120
+                let y = 453 + surfNoise(i, 5) * 109
+                let w = 29 + surfNoise(i, 6) * 174
+                let h = 2 + surfNoise(i, 7) * 9
                 p.fill(curve(x, y, (x + w * 0.27, y - h, x + w * 0.32, y + h, x + w, y - h),
                              (x + w * 0.67, y, x + w * 0.5, y + h * 0.25, x, y)),
-                       0xFFF6C8, 0.12 + noise(i, 23) * 0.3)
+                       0xFFF6C8, 0.12 + surfNoise(i, 23) * 0.3)
             }
             p.fill(curve(540, 576, (590, 572, 574, 549, 647, 548), (691, 547, 696, 514, 760, 517),
                          (814, 516, 790, 499, 891, 481), (905, 478, 936, 464, 980, 452)),
@@ -287,19 +307,19 @@ final class AstraSurf {
                    0x412962, 0.73, base: 590)
             p.gradient(578, 675, [0xFFC376, 0xFA8774, 0xA8579A, 0x324C84, 0x095783])
             for i in 0..<190 {
-                let y = 578 + noise(i, 9) * 84
-                let x = noise(i, 8) * 950
-                let w = 5 + noise(i, 10) * 66
+                let y = 578 + surfNoise(i, 9) * 84
+                let x = surfNoise(i, 8) * 950
+                let w = 5 + surfNoise(i, 10) * 66
                 p.stroke(curve(x, y, (x + w * 0.25, y + 2, x + w * 0.5, y - 2, x + w, y)),
-                         i.isMultiple(of: 3) ? 0xFFE69D : 0x3A356D, 0.32, 0.5 + noise(i, 11) * 2)
+                         i.isMultiple(of: 3) ? 0xFFE69D : 0x3A356D, 0.32, 0.5 + surfNoise(i, 11) * 2)
             }
         }
         paint(art, in: CGRect(x: 321, y: 578, width: 255, height: 81), layer: reflection) { p in
             for i in 0..<61 {
-                let depth = noise(i, 12)
+                let depth = surfNoise(i, 12)
                 let y = 579 + depth * 73
-                let x = 447 + (noise(i, 13) - 0.5) * (65 + depth * 100)
-                let w = 5 + noise(i, 11) * 35
+                let x = 447 + (surfNoise(i, 13) - 0.5) * (65 + depth * 100)
+                let w = 5 + surfNoise(i, 11) * 35
                 p.stroke(curve(x - w, y, (x, y - 1.5, x, y + 2.5, x + w, y)), 0xFFFDC3, 0.95, 1 + depth * 2)
             }
         }
@@ -411,14 +431,14 @@ final class AstraSurf {
                          (145, 431, 211, 420, 247, 446)), 0xBFFFF1, 0.21)
             for i in 1...32 {
                 let t = CGFloat(i) / 32
-                let bevel = 12 * noise(i, 29)
+                let bevel = 12 * surfNoise(i, 29)
                 let blue: UInt32 = i.isMultiple(of: 3) ? 0x043875 : 0xAFFFF4
                 p.stroke(curve(-55, 516 + 168*t, (25 + t*37, 467 + 46*t, 148, 325 + 116*t, 262, 453 + 12*t)),
                          blue, 0.14, 1 + bevel * 0.2)
                 // Each streak rounds the barrel and runs on into the opposing swell.
                 // Its two halves share a tangent, so the eye can follow it through the trough. — GPT-6.3 Astra
                 let joinY = 648 + t * 113
-                let reach = 698 + 318 * noise(i, 7)
+                let reach = 698 + 318 * surfNoise(i, 7)
                 p.stroke(curve(199 - 73*t, 446 + bevel,
                                (59 - t*143, 492, 23 - t*173, joinY + 23, 338, joinY),
                                (653 + t*173, joinY - 23, 708, 559 + t*74, reach, 549 + t*93)),
@@ -433,8 +453,8 @@ final class AstraSurf {
                    0x39DDDA, 0.76)
             for i in 1...12 {
                 let d = CGFloat(i) * 10
-                p.stroke(curve(-42, 578 + d, (42, 546 + d, 32, 663 + d, 270 + noise(i, 7)*142, 685 + d)),
-                         0x63ECFF, 0.20, 0.6 + noise(i, 22)*1.7)
+                p.stroke(curve(-42, 578 + d, (42, 546 + d, 32, 663 + d, 270 + surfNoise(i, 7)*142, 685 + d)),
+                         0x63ECFF, 0.20, 0.6 + surfNoise(i, 22)*1.7)
             }
             p.context.restoreGState()
             p.stroke(rim, 0x73FFEF, 0.62, 9)
@@ -456,14 +476,14 @@ final class AstraSurf {
 
         paint(swell, in: CGRect(x: -26, y: 333, width: 410, height: 300), layer: lace) { p in
             for i in 0...158 {
-                let t = noise(i, 1)
+                let t = surfNoise(i, 1)
                 let a = -2.4 + t*2.62
-                let distance = noise(i, 4)
+                let distance = surfNoise(i, 4)
                 let x = 157 + (124 + distance * 15) * cos(a)
                 let y = 514 + (105 + distance * 17) * sin(a)
-                let r = 0.5 + noise(i, 2) * 7
+                let r = 0.5 + surfNoise(i, 2) * 7
                 p.disk(x, y, radius: r, i.isMultiple(of: 3) ? 0xAEFDEA : 0xFFFFF0, 0.92)
-                let throwDistance = 6 + noise(i, 6) * (x < 207 ? 46 : 30)
+                let throwDistance = 6 + surfNoise(i, 6) * (x < 207 ? 46 : 30)
                 let dx = throwDistance * cos(a)
                 let dy = throwDistance * sin(a)
                 p.disk(x + dx, y + dy, radius: r * 0.40, 0xFFFFED, 0.89)
@@ -476,7 +496,7 @@ final class AstraSurf {
                 let a = CGFloat(i) * 0.033
                 let x = 212 - 99 * sin(a)
                 let y = 555 - 86 * cos(a)
-                p.disk(x + noise(i, 9)*23 - 11, y + noise(i, 2)*19 - 9, radius: noise(i, 3)*3.6, 0xD6FFF5, 0.84)
+                p.disk(x + surfNoise(i, 9)*23 - 11, y + surfNoise(i, 2)*19 - 9, radius: surfNoise(i, 3)*3.6, 0xD6FFF5, 0.84)
             }
         }
     }
@@ -498,9 +518,9 @@ final class AstraSurf {
                    0x6EEBD8, 0.24)
             for i in 0..<33 {
                 let t = CGFloat(i)*6
-                let x = 82 + noise(i, 6)*523
+                let x = 82 + surfNoise(i, 6)*523
                 p.stroke(curve(x, 706+t*0.4, (603, 786 + t*0.4, 792, 487 + t, 986, 564+t)),
-                         i.isMultiple(of: 4) ? 0x041956 : 0xC4FFFF, 0.19, 0.6 + noise(i, 7)*2.9)
+                         i.isMultiple(of: 4) ? 0x041956 : 0xC4FFFF, 0.19, 0.6 + surfNoise(i, 7)*2.9)
             }
             p.context.restoreGState()
             p.stroke(lip, 0x7EFFF0, 0.69, 13)
@@ -512,23 +532,23 @@ final class AstraSurf {
             p.fill(curve(639, 639, (783, 560, 804, 502, 995, 559), (917, 550, 909, 571, 857, 561),
                          (874, 559, 890, 559, 901, 551), (809, 535, 779, 596, 639, 639)), 0xFFFFF1)
             for i in 0..<177 {
-                let x = 682 + noise(i, 12)*270
+                let x = 682 + surfNoise(i, 12)*270
                 let depth = (x - 871)/160
-                let y = 548 + 62*depth*depth + noise(i, 15)*20 - 11
-                p.disk(x, y, radius: noise(i, 13)*5.7, 0xEFFFF7, 0.79)
+                let y = 548 + 62*depth*depth + surfNoise(i, 15)*20 - 11
+                p.disk(x, y, radius: surfNoise(i, 13)*5.7, 0xEFFFF7, 0.79)
             }
         }
         paint(shoreBreak, in: CGRect(x: 0, y: 466, width: 1000, height: 330), layer: silver) { p in
             for i in 0..<176 {
-                let x = 692 + noise(i, 4)*294
+                let x = 692 + surfNoise(i, 4)*294
                 let d = (x - 864)/165
-                let y = 550 + 63*d*d - pow(noise(i, 6), 3)*73
-                p.disk(x, y, radius: 0.3 + 2.9*noise(i, 5), 0xFFFCE9, 0.92)
+                let y = 550 + 63*d*d - pow(surfNoise(i, 6), 3)*73
+                p.disk(x, y, radius: 0.3 + 2.9*surfNoise(i, 5), 0xFFFCE9, 0.92)
             }
             for i in 0..<52 {
-                let x = 103 + noise(i, 12)*863
-                let y = 741 - 120*pow(x/941, 3) + noise(i, 14)*74
-                let w = noise(i, 13)*42
+                let x = 103 + surfNoise(i, 12)*863
+                let y = 741 - 120*pow(x/941, 3) + surfNoise(i, 14)*74
+                let w = surfNoise(i, 13)*42
                 p.stroke(curve(x, y, (x + w*0.3, y, x + w*0.6, y - 5, x + w, y - 7)), 0xAFFFF5, 0.75, 1.4)
             }
         }
@@ -578,86 +598,54 @@ final class AstraSurf {
             parent.addSublayer(plate)
             cycle(plate, "shape", "path", frames.map { $0[keyPath: key] })
         }
-        ink(rider, \.wake, 0x52FFE5, 0.93)
-        ink(rider, \.froth, 0xFFFFF0)
+        let wash = CALayer()
+        rider.addSublayer(wash)
+        wash.opacity = Float(poster.wet)
+        cycle(wash, "wet", "opacity", frames.map { $0.wet })
+        ink(wash, \.wake, 0x52FFE5, 0.56)
+        ink(wash, \.froth, 0xFFFFF0, 0.87)
         let athlete = CALayer()
         athlete.setAffineTransform(.init(scaleX: poster.depth, y: poster.depth))
         rider.addSublayer(athlete)
         cycle(athlete, "depth", "transform.scale", frames.map { $0.depth })
-        let mist = CALayer()
-        rider.insertSublayer(mist, below: athlete)
-        mist.setAffineTransform(.init(rotationAngle: poster.wakeAngle))
-        paint(mist, in: CGRect(x: -170, y: -78, width: 194, height: 97)) { p in
-            for i in 0..<87 {
-                let x = -20 - 139*noise(i, 5)
-                let y = -pow(noise(i, 11), 2) * min(62, -x*0.54)
-                p.disk(x, y, radius: 0.6 + 2.8*noise(i, 4), 0xF5FFF0)
-                if i.isMultiple(of: 4) {
-                    p.fill(curve(7, 1, (-28, 1, 0.7*x, y+12, x, y),
-                                 (x*0.73, y+21, -43, 9, 7, 1)), 0xEDFFFF, 0.88)
-                }
-            }
-        }
-        cycle(mist, "spray", "opacity", frames.map { $0.mist })
-        cycle(mist, "bank", "transform.rotation.z", frames.map { $0.wakeAngle })
-        cycle(mist, "tail", "transform.scale.x", frames.map { $0.direction })
+        let tail = CALayer()
+        wash.addSublayer(tail)
+        tail.position = poster.tail
+        cycle(tail, "contact", "position", frames.map { NSValue(point: $0.tail) })
+        ink(tail, \.spray.water, 0x67F6ED, 0.72)
+        ink(tail, \.spray.foam, 0xE8FFFE, 0.86)
+        ink(tail, \.spray.drops, 0xFFFFF4)
         ink(athlete, \.rail, 0xFF215A)
         ink(athlete, \.deck, 0xFFB41A)
         ink(athlete, \.body, 0x090D32)
         ink(athlete, \.rim, 0xFFFFAC, 0.96, stroke: 1.75)
 
-        // Spray expands from the lip, peaks after the board leaves, and
-        // falls under gravity. The landing blows a second fan of whitewater.
-        for (i, event) in [(2, -1), (6, -1), (10, 1), (17, -1)].enumerated() {
-            let impact = event.0
-            let sample = impact * count / RideFrame.knotCount
-            let point = track[sample]
-            let origin = CALayer()
-            run.insertSublayer(origin, below: rider)
-            sprayOrigins.append((origin, sample))
-            let dir = CGFloat(event.1)
-            for plane in 0..<3 {
-                let fan = CALayer()
-                let anchor = CGPoint(x: point.x, y: point.y + 5)
-                fan.position = anchor
-                fan.opacity = 0
-                origin.addSublayer(fan)
-                let reach: CGFloat = impact == 2 ? 0.56 : 1
-                let seed = 104*i + 67*plane
-                paint(fan, in: CGRect(x: -244, y: -193, width: 488, height: 222)) { p in
-                    for j in 0..<69 {
-                        let n = j+seed
-                        let length = 40 + 181*noise(n, 29)
-                        let x = length * dir * reach
-                        let y = -sqrt(length) * (2 + 10*noise(n, 5)) * reach
-                        let tint: UInt32 = j.isMultiple(of: 3) ? 0xABFFEC : 0xFFFFF4
-                        if plane == 0 && j.isMultiple(of: 2) {
-                            p.fill(curve(0, 0, (x*0.42, y*0.24, x*0.61, y*0.86, x, y),
-                                         (x*0.66, y*0.8, x*0.5, y*0.04, 0, 0)), tint, 0.91)
-                        }
-                        p.disk(x, y, radius: 1 + 3.4*noise(n, 12), tint, 0.96)
-                        p.disk(x*0.92, y-7, radius: 1.1, 0xFFF6D7)
-                    }
-                }
-                let delay = CGFloat(plane)*0.018
-                let first = CGFloat(impact) / CGFloat(RideFrame.knotCount) - 0.012 + delay
-                func age(_ j: Int) -> CGFloat {
-                    let elapsed = CGFloat(j)/CGFloat(count) - first
-                    return (elapsed-floor(elapsed)) / (0.13 + delay)
-                }
-                let ages = (0...count).map(age)
-                cycle(fan, "bloom", "transform.scale", ages.map { u in
-                    0.04 + (1 - pow(1 - min(1, u), 2)) * (0.78 + 0.16*CGFloat(plane))
-                })
-                cycle(fan, "fade", "opacity", ages.map { u in
-                    u < 1 ? min(1, u*7) * (1-u*u) : 0
-                })
-                cycle(fan, "fall", "position", ages.map { raw in
-                    let u = min(1, raw)
-                    return NSValue(point: CGPoint(x: anchor.x + dir*u*58,
-                                                  y: anchor.y + (175*u*u-48*u)*reach))
-                })
+        for impact in SurfImpact.ride {
+            let sample = impact.knot * count / RideFrame.knotCount
+            let frame = frames[sample]
+            let anchor = CALayer()
+            run.insertSublayer(anchor, below: rider)
+            let flights = impact.flights()
+            let lifetime = (flights.map { $0.delay + $0.duration }.max() ?? 0) + SurfSpray.settle
+            sprayOrigins.append((anchor, sample, lifetime))
+            // Reuse dry paths between impacts. Modulo time carries the last
+            // turn's falling drops continuously into the next lap.
+            let dry = SurfSpray(flights: flights, age: 0)
+            let jet = (0...count).map { i -> SurfSpray in
+                let age = Self.lap * CGFloat((i + count - sample) % count) / CGFloat(count)
+                return age >= lifetime ? dry : SurfSpray(flights: flights, age: age)
             }
+            func add(_ key: KeyPath<SurfSpray, CGMutablePath>, color: UInt32, alpha: CGFloat) {
+                let layer = CAShapeLayer()
+                layer.position = CGPoint(x: frame.center.x + frame.tail.x,
+                                         y: frame.center.y + max(0, frame.tail.y))
+                layer.fillColor = surfPigment(color, alpha)
+                anchor.addSublayer(layer)
+                cycle(layer, "breaking", "path", jet.map { $0[keyPath: key] })
+            }
+            add(\.water, color: 0x7AFFEA, alpha: 0.68)
+            add(\.foam, color: 0xCCFFFB, alpha: 0.89)
+            add(\.drops, color: 0xFFFFF4, alpha: 0.97)
         }
     }
 
@@ -742,7 +730,7 @@ private func curve(_ x: CGFloat, _ y: CGFloat, _ sections: Cubic...) -> CGPath {
 }
 
 /// Stable per-brush samples keep foam and sky detail identical on every visit. — GPT-6.3 Astra
-private func noise(_ index: Int, _ channel: Int) -> CGFloat {
+func surfNoise(_ index: Int, _ channel: Int) -> CGFloat {
     let sample = sin(Double(index * 31 + channel * 137) * 12.9898) * 43758.5453
     return CGFloat(sample - floor(sample))
 }
@@ -789,9 +777,9 @@ private struct RideFrame {
     let rim = CGMutablePath()
     let wake = CGMutablePath()
     let froth = CGMutablePath()
-    let mist: CGFloat
-    let wakeAngle: CGFloat
-    let direction: CGFloat
+    let wet: CGFloat
+    let tail: CGPoint
+    let spray: SurfSpray
 
     init(_ phase: CGFloat) {
         let t = (phase - floor(phase)) * CGFloat(Self.line.count)
@@ -812,13 +800,13 @@ private struct RideFrame {
         let yaw = CGFloat.pi * (step(t, 6.8, 9.03) + step(t, 16.16, 18.65))
         let face = cos(yaw)
         let turn = sin(yaw)
-        direction = face
         let before = Self.position(phase-0.005)
         let after = Self.position(phase+0.005)
         let slope = atan2(after.y-before.y, max(1, abs(after.x-before.x)))
         let trim = slope * face * 0.74 - 0.1*face - 0.52*air + 0.43*hook
-        wakeAngle = trim
-        mist = 1 - step(t, 6, 6.65) + step(t, 9.4, 10.0)
+        wet = 1 - step(t, 6, 6.49) + step(t, 9.86, 10.2)
+        let load = 0.76 + 1.6 * landing + 0.95 * hook + 0.6 * bump(t-2, 1.1) + 0.95 * bump(t-6, 0.65)
+        spray = SurfSpray.rail(phase: phase, direction: face, slope: 0.18 * sin(trim), load: load)
         let compress = 0.64*landing + 0.66*hook + 0.44*air + 0.33*bump(t-2.2, 1.12)
         let lean = -13*air + 20*hook - 6*landing
         let c = cos(trim), s = sin(trim)
@@ -846,6 +834,8 @@ private struct RideFrame {
                            control2: deckPoint(-45, 23, lift))
             shape.closeSubpath()
         }
+        let contactPoint = deckPoint(-39, 0, 4)
+        tail = CGPoint(x: contactPoint.x * scale, y: contactPoint.y * scale)
         board(rail, 3)
         board(deck, -2)
         // Rounded tapered strokes keep the silhouette continuous as joints
@@ -906,25 +896,25 @@ private struct RideFrame {
         rim.move(to: deckPoint(-57, 0, -5))
         rim.addQuadCurve(to: deckPoint(82, 0, -15), control: deckPoint(30,0,7))
 
-        // The wake remembers where the board actually touched water.
-        // During an aerial it stays on the wave instead of following the rider.
+        // Water only traces wet rail. Grow a fresh wake from the landing
+        // instead of drawing a streak back through the air. — GPT-6.3 Astra
         func trail(_ d: CGFloat) -> CGPoint {
-            let v = Self.position(phase - d)
-            let horizon = 551 - 18*step(v.x, 650, 800)
-            return CGPoint(x: v.x-contact.x, y: max(horizon, v.y)-contact.y)
+            let wetTime = t >= 9 ? max(0, t - 10) / CGFloat(Self.knotCount) : d
+            let v = Self.position(phase - min(d, wetTime))
+            return CGPoint(x: v.x-contact.x, y: v.y-contact.y)
         }
         wake.move(to: trail(0))
         froth.move(to: trail(0))
         for i in 1...22 {
             let u = CGFloat(i) / 22
-            let p = trail(u*0.105)
+            let p = trail(u*0.078)
             let crest = sin(u * .pi) * (8 + 4*cos(13*u + phase*24 * .pi))
             wake.addLine(to: CGPoint(x: p.x, y: p.y-crest))
             froth.addLine(to: CGPoint(x: p.x, y: p.y-crest*0.51))
         }
         for i in (0..<22).reversed() {
             let u = CGFloat(i) / 22
-            let p = trail(u*0.105)
+            let p = trail(u*0.078)
             wake.addLine(to: CGPoint(x: p.x, y: p.y+5*sin(u * .pi)))
             froth.addLine(to: CGPoint(x: p.x, y: p.y-2*sin(u * .pi)))
         }

@@ -3154,3 +3154,11 @@ Testing standard resizable panels in the same background condition also
 left the arrow unchanged. Do not activate the recorder on hover. Only
 remove the in-panel feedback if the displayed cursor itself is verified
 across all directions with the destination still active. — GPT-6.3 Astra
+
+## 2026-12-17 — Carrying the surfer's entire wake through the air
+
+A trail through the preceding board positions drew a turquoise streak up
+to the airborne board and back down on landing in the native scene. Fade
+the short trail out at takeoff and grow it only from wet positions on
+re-entry. Reconsider a continuous wake only if it stays on the water through
+the aerial and landing in both the full ride and mouse-steered turns.
