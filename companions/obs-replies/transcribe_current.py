@@ -33,7 +33,7 @@ def current_settings(home: Path) -> VoiceSettings:
     mode = next((m for m in modes if m.get("id") == preferences.get("activeConfigurationId") and m.get("isEnabled") is True), None)
     if mode is None:
         mode = next((m for m in modes if m.get("isDefault") is True and m.get("isEnabled") is True), {})
-    model = mode.get("selectedTranscriptionModelName") or preferences.get("CurrentTranscriptionModel")
+    model = preferences.get("CurrentTranscriptionModel")
     language = mode.get("selectedLanguage") or preferences.get("SelectedLanguage") or "en"
     key = preferences.get("LocalKeychain_openAIAPIKey")
     if isinstance(key, bytes):

@@ -50,6 +50,7 @@ final class SurfSceneView: SurfMotionView {
     private let art = CALayer()
     private let readingLight = CAGradientLayer()
     private let renderer = AstraSurf()
+    private var steeringLink: CADisplayLink?
 
     var isAnimating: Bool { renderer.isAnimating }
     var isCarving: Bool { renderer.isCarving }
@@ -67,11 +68,49 @@ final class SurfSceneView: SurfMotionView {
         art.addSublayer(renderer.root)
         art.addSublayer(readingLight)
         setAccessibilityElement(false)
+        // Track the background under the controls, without intercepting their
+        // clicks, text selection, scrolling or drags. — GPT-6.3 Astra
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.inVisibleRect, .activeAlways, .mouseEnteredAndExited, .mouseMoved, .enabledDuringMouseDrag],
+            owner: self, userInfo: nil))
     }
 
     required init?(coder: NSCoder) { nil }
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func mouseEntered(with event: NSEvent) { follow(event) }
+    override func mouseMoved(with event: NSEvent) { follow(event) }
+    override func mouseExited(with event: NSEvent) { endSteering() }
+
+    private func follow(_ event: NSEvent) {
+        guard isAnimating, isVisibleForMotion, !reduced else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { endSteering(); return }
+        renderer.steer(to: (point.x - bounds.minX) / bounds.width)
+        guard steeringLink == nil else { return }
+        let link = displayLink(target: self, selector: #selector(steerFrame(_:)))
+        steeringLink = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func steerFrame(_ link: CADisplayLink) {
+        guard link === steeringLink else { return }
+        advanceSteering(by: max(1.0 / 240, link.targetTimestamp - link.timestamp))
+    }
+
+    // Sleep at rest, including when the pointer stays inside the app.
+    func advanceSteering(by elapsed: CFTimeInterval) {
+        guard !renderer.advanceSteering(by: elapsed) else { return }
+        steeringLink?.invalidate()
+        steeringLink = nil
+    }
+
+    private func endSteering() {
+        steeringLink?.invalidate()
+        steeringLink = nil
+        renderer.resumeRide()
+    }
 
     func configure(selection: ViewType, dark: Bool, reduceMotion: Bool,
                    highContrast: Bool = false) {
@@ -156,6 +195,7 @@ final class SurfSceneView: SurfMotionView {
     }
 
     override func stopMotion() {
+        endSteering()
         art.removeAnimation(forKey: kCATransition)
         readingLight.removeAnimation(forKey: kCATransition)
         renderer.stop()

@@ -65,21 +65,28 @@ enum ModeRuntimeResolver {
     static func transcriptionConfiguration(
         mode: ModeConfig? = nil,
         transcriptionModelManager: TranscriptionModelManager,
+        recordingModel: (any TranscriptionModel)? = nil,
         requestInputSnapshotCache: TranscriptionRequestInputSnapshotCache? = nil
     ) -> TranscriptionRuntimeConfiguration? {
         let mode = mode ?? ModeManager.shared.currentEffectiveConfiguration
-        let model = resolvedModel(
-            named: mode?.selectedTranscriptionModelName ?? transcriptionModelManager.currentTranscriptionModel?.name,
-            transcriptionModelManager: transcriptionModelManager
-        )
+        // Modes still own language, real-time preferences and delivery. A late
+        // browser lookup can refine these without changing the model mid-capture.
+        guard let model = recordingModel ?? transcriptionModelManager.modelForNextRecording(
+            in: transcriptionModelManager.usableModels
+        ) else { return nil }
 
-        guard let model else { return nil }
+        return makeTranscriptionConfiguration(mode: mode, model: model, requestInputSnapshotCache: requestInputSnapshotCache)
+    }
 
-        let language = TranscriptionLanguageSupport.validLanguageOrFallback(
+    private static func makeTranscriptionConfiguration(
+        mode: ModeConfig?, model: any TranscriptionModel,
+        requestInputSnapshotCache: TranscriptionRequestInputSnapshotCache? = nil
+    ) -> TranscriptionRuntimeConfiguration {
+        let language = TranscriptionLanguageSupport.supportsHints(for: model) ? TranscriptionLanguageSupport.validLanguageOrFallback(
             mode?.selectedLanguage,
             for: model,
             realtimeEnabled: mode?.isRealtimeTranscriptionEnabled
-        )
+        ) : "auto"
 
         let staticPrompt = requestInputSnapshotCache?.staticPrompt
             ?? UserDefaults.standard.string(forKey: "TranscriptionPrompt")
@@ -242,36 +249,15 @@ enum ModeRuntimeResolver {
         modeSnapshot(forPasteTargetBundleIdentifier: bundleIdentifier)?.autoSendKey ?? .none
     }
 
-    // Bind the button to the Mode that opened the picker, even if the front app
-    // changes. Never substitute the first available provider for a stale choice.
+    // Re-transcribe keeps this recording's context. Reject a stale button or
+    // an unavailable provider instead of submitting to a different model.
     static func retranscriptionConfiguration(
-        selectedName: String, modeID: UUID?, modelManager: TranscriptionModelManager
+        selectedName: String, recordingMode: ModeConfig?, modelManager: TranscriptionModelManager
     ) -> TranscriptionRuntimeConfiguration? {
-        let mode: ModeConfig?
-        if let modeID {
-            guard let captured = ModeManager.shared.getConfiguration(with: modeID),
-                  captured.isEnabled, captured.selectedTranscriptionModelName == selectedName else { return nil }
-            mode = captured
-        } else {
-            guard ModeManager.shared.currentEffectiveConfiguration == nil,
-                  modelManager.currentTranscriptionModel?.name == selectedName else { return nil }
-            mode = nil
-        }
-        guard let choice = transcriptionConfiguration(mode: mode, transcriptionModelManager: modelManager),
-              choice.model.name == selectedName else { return nil }
-        return choice
-    }
-
-    private static func resolvedModel(
-        named modelName: String?,
-        transcriptionModelManager: TranscriptionModelManager
-    ) -> (any TranscriptionModel)? {
-        if let modelName,
-           let model = transcriptionModelManager.usableModels.first(where: { $0.name == modelName }) {
-            return model
-        }
-
-        return transcriptionModelManager.usableModels.first
+        guard modelManager.currentTranscriptionModel?.name == selectedName,
+              let model = modelManager.usableModels.first(where: { $0.name == selectedName })
+        else { return nil }
+        return makeTranscriptionConfiguration(mode: recordingMode, model: model)
     }
 
     private static func resolvedPrompt(

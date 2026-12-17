@@ -51,9 +51,6 @@ struct ModeConfigEditorView: View {
             }
         }
         .onAppear(perform: prepareView)
-        .onReceive(NotificationCenter.default.publisher(for: .modeConfigurationsDidChange)) { _ in
-            draft.refreshSavedTranscriptionSelection()
-        }
         .onDisappear(perform: cleanupUnsavedShortcutIfNeeded)
         .onExitCommand(perform: handleExitCommand)
     }
@@ -98,20 +95,8 @@ struct ModeConfigEditorView: View {
 
         if case .add = mode {
             draft.applyAddModeDefaults(snapshot: snapshot)
-            draft.inheritUsableTranscriptionModelSelection(from: snapshot)
-        } else {
-            draft.ensureTranscriptionModelSelection(
-                fallback: snapshot.usableTranscriptionModels.first?.name
-            )
         }
-
         draft.ensurePromptSelection(firstPromptId: snapshot.firstPromptId)
-
-        if let selectedModelName = draft.selectedTranscriptionModelName,
-           let model = snapshot.transcriptionModel(named: selectedModelName),
-           TranscriptionLanguageSupport.supportsHints(for: model) {
-            draft.useCompatibleLanguage(for: model)
-        }
     }
 
     private func saveConfiguration() {

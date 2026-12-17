@@ -12,6 +12,7 @@ struct ModeConfigFormView: View {
     let openPromptEditor: (PromptEditorView.Mode) -> Void
 
     @EnvironmentObject private var aiService: AIService
+    @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
     @EnvironmentObject private var modeWarmupStore: ModeFormWarmupStore
     @FocusState private var isNameFieldFocused: Bool
 
@@ -19,16 +20,12 @@ struct ModeConfigFormView: View {
     @State private var isShowingDeleteConfirmation = false
     @State private var isContextAwarenessExpanded = false
 
-    private var effectiveModelName: String? {
-        draft.selectedTranscriptionModelName
-    }
-
     private var warmupSnapshot: ModeFormWarmupSnapshot {
         modeWarmupStore.snapshot
     }
 
     private var selectedTranscriptionModel: (any TranscriptionModel)? {
-        warmupSnapshot.transcriptionModel(named: effectiveModelName)
+        transcriptionModelManager.modelForNextRecording(in: warmupSnapshot.usableTranscriptionModels)
     }
 
     private var selectedPrompt: CustomPrompt? {
@@ -161,29 +158,15 @@ struct ModeConfigFormView: View {
 
     private var transcriptionSection: some View {
         Section("Transcription") {
-            if warmupSnapshot.usableTranscriptionModels.isEmpty {
-                Text("No transcription models available. Please connect to a cloud service or download a local model in the AI Models tab.")
-                    .foregroundColor(.secondary)
-            } else {
-                let modelBinding = Binding<String?>(
-                    get: { draft.selectedTranscriptionModelName },
-                    set: { name in
-                        guard name != draft.selectedTranscriptionModelName, let name,
-                              let model = warmupSnapshot.transcriptionModel(named: name) else { return }
-                        draft.selectTranscriptionModel(model)
-                    }
-                )
-
-                Picker("Model", selection: modelBinding) {
-                    ForEach(TranscriptionModelRegistry.modelsForSelection(warmupSnapshot.usableTranscriptionModels), id: \.name) { model in
-                        Text(model.displayName).tag(model.name as String?)
-                    }
-                }
-
+            if let model = selectedTranscriptionModel {
+                LabeledContent("Model for all apps", value: model.displayName)
+                    .help("Change the transcription model in the recorder or Model Catalog.")
                 realtimeToggle
+                languagePicker
+            } else {
+                Text("No transcription models available. Connect a provider or download a model in Model Catalog.")
+                    .foregroundColor(.secondary)
             }
-
-            languagePicker
 
             ExpandableSettingsRow(
                 title: "Transcription Formatting",
@@ -203,31 +186,25 @@ struct ModeConfigFormView: View {
     private var realtimeToggle: some View {
         if let model = selectedTranscriptionModel,
            TranscriptionRealtimeSupport.isAvailable(for: model) {
-            Toggle("Real-time", isOn: $draft.isRealtimeTranscriptionEnabled)
-                .disabled(TranscriptionRealtimeSupport.isRequired(for: model))
-                .onAppear {
-                    if TranscriptionRealtimeSupport.isRequired(for: model) {
-                        draft.isRealtimeTranscriptionEnabled = true
-                    }
-                }
-                .onChange(of: draft.isRealtimeTranscriptionEnabled) { _, _ in
+            Toggle("Real-time", isOn: Binding(
+                get: { TranscriptionRealtimeSupport.isEnabled(for: model, modeValue: draft.isRealtimeTranscriptionEnabled) },
+                set: {
+                    draft.isRealtimeTranscriptionEnabled = $0
                     draft.useCompatibleLanguage(for: model)
                 }
+            ))
+            .disabled(TranscriptionRealtimeSupport.isRequired(for: model))
         }
     }
 
     @ViewBuilder
     private var languagePicker: some View {
-        if languageSelectionDisabled() {
+        if let model = selectedTranscriptionModel, !TranscriptionLanguageSupport.supportsHints(for: model) {
             LabeledContent("Language") {
                 Text("Autodetected")
                     .foregroundColor(.secondary)
             }
-            .onAppear {
-                draft.selectedLanguage = "auto"
-            }
-        } else if let selectedModel = effectiveModelName,
-                  let modelInfo = warmupSnapshot.transcriptionModel(named: selectedModel),
+        } else if let modelInfo = selectedTranscriptionModel,
                   modelInfo.isMultilingualModel {
             let languageBinding = Binding<String?>(
                 get: { effectiveLanguage(for: modelInfo) },
@@ -263,18 +240,6 @@ struct ModeConfigFormView: View {
                 }
                 .labelsHidden()
             }
-            .onAppear {
-                draft.selectedLanguage = effectiveLanguage(for: modelInfo)
-            }
-        } else if let selectedModel = effectiveModelName,
-                  let modelInfo = warmupSnapshot.transcriptionModel(named: selectedModel),
-                  !modelInfo.isMultilingualModel {
-            EmptyView()
-                .onAppear {
-                    if draft.selectedLanguage == nil {
-                        draft.selectedLanguage = "en"
-                    }
-                }
         }
     }
 
@@ -627,13 +592,6 @@ struct ModeConfigFormView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-    }
-
-    private func languageSelectionDisabled() -> Bool {
-        guard let selectedModelName = effectiveModelName,
-              let model = warmupSnapshot.transcriptionModel(named: selectedModelName)
-        else { return false }
-        return !TranscriptionLanguageSupport.supportsHints(for: model)
     }
 
     private func availableLanguages(for model: any TranscriptionModel) -> [String: String] {

@@ -36,6 +36,63 @@ struct SurfThemeTests {
         try check(window, view)
     }
 
+    @Test func surferTracksHorizontalMouseAndKeepsTheWaveRunning() throws {
+        try withScene { window, view in
+            func ridingLayer(_ layer: CALayer) -> CALayer? {
+                if layer.animation(forKey: "line") != nil { return layer }
+                for child in layer.sublayers ?? [] {
+                    if let match = ridingLayer(child) { return match }
+                }
+                return nil
+            }
+            let root = try #require(view.layer)
+            let rider = try #require(ridingLayer(root))
+            let run = try #require(rider.superlayer)
+            let clip = try #require(rider.animation(forKey: "line") as? CAKeyframeAnimation)
+            let path = try #require(clip.values as? [NSValue])
+            let count = path.count - 1
+            #expect(view.trackingAreas.contains { $0.options.contains([.mouseMoved, .inVisibleRect]) })
+            var lastMove: NSEvent?
+            for (fraction, y) in [(0.8, 55.0), (0.5, 610), (0.2, 50), (0.2, 700), (0.7, 40)] {
+                let point = NSPoint(x: view.bounds.width * fraction, y: y)
+                let event = try #require(NSEvent.mouseEvent(with: .mouseMoved,
+                    location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+                lastMove = event
+                view.mouseMoved(with: event)
+                view.advanceSteering(by: 1)
+                #expect(run.speed == 0)
+                #expect(run.superlayer?.speed == 1)
+                #expect(run.superlayer?.animation(forKey: "heave") != nil)
+                let frame = (run.timeOffset - clip.beginTime) * Double(count) / clip.duration
+                let i = try #require(path.indices.dropLast().first { $0 == Int(frame) })
+                let a = path[i].pointValue.x, b = path[i+1].pointValue.x
+                #expect(abs(a + (b-a) * (frame - Double(i)) - 950 * fraction) < 0.1)
+                #expect(view.hitTest(point) == nil)
+                view.setFrameSize(NSSize(width: 1280, height: 800))
+            }
+            let before = run.timeOffset
+            view.mouseExited(with: try #require(lastMove))
+            #expect(run.speed == 1)
+            #expect(abs(run.convertTime(CACurrentMediaTime(), from: nil) - before) < 0.25)
+            let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 550, y: 220),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 0, pressure: 0))
+            view.mouseMoved(with: event)
+            view.advanceSteering(by: 0.016)
+            #expect(run.speed == 0)
+            window.setExposed(false)
+            #expect(run.speed == 1)
+            #expect(!hasMotion(root))
+            window.setExposed(true)
+            view.configure(selection: .history, dark: true, reduceMotion: true)
+            view.mouseMoved(with: event)
+            view.advanceSteering(by: 1)
+            #expect(!hasMotion(root))
+            #expect(run.speed == 1)
+        }
+    }
+
     @Test func surfWindowResizingRetainsOneSceneAndPassesClicksThrough() {
         withScene { _, view in
             let initialLayer = view.layer

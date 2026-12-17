@@ -22,11 +22,6 @@ extension ModeManager {
             var config = configurations[index]
             var changedConfig = false
 
-            if config.selectedTranscriptionModelName == nil {
-                config.selectedTranscriptionModelName = UserDefaults.standard.string(forKey: "CurrentTranscriptionModel")
-                changedConfig = true
-            }
-
             if config.selectedLanguage == nil {
                 config.selectedLanguage = UserDefaults.standard.string(forKey: "SelectedLanguage") ?? "en"
                 changedConfig = true

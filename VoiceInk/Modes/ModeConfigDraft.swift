@@ -10,7 +10,6 @@ struct ModeConfigDraft {
     var triggerWords: [String]
     var isAIEnhancementEnabled: Bool
     var selectedPromptId: UUID?
-    var selectedTranscriptionModelName: String?
     var isRealtimeTranscriptionEnabled: Bool
     var selectedLanguage: String?
     var isTextFormattingEnabled: Bool
@@ -26,11 +25,9 @@ struct ModeConfigDraft {
     var isDefault: Bool
     var isTranscriptionFormattingExpanded: Bool
 
-    private let modeManager: ModeManager
-    private var sourceConfig: ModeConfig?
+    private let sourceConfig: ModeConfig?
 
     init(mode: ConfigurationMode, modeManager: ModeManager) {
-        self.modeManager = modeManager
         switch mode {
         case .add:
             let inheritedConfig = modeManager.currentEffectiveConfiguration
@@ -44,7 +41,6 @@ struct ModeConfigDraft {
             triggerWords = []
             isAIEnhancementEnabled = false
             selectedPromptId = inheritedConfig?.selectedPrompt.flatMap { UUID(uuidString: $0) }
-            selectedTranscriptionModelName = inheritedConfig?.selectedTranscriptionModelName
             isRealtimeTranscriptionEnabled = true
             selectedLanguage = inheritedConfig?.selectedLanguage
             isTextFormattingEnabled = true
@@ -73,7 +69,6 @@ struct ModeConfigDraft {
             triggerWords = latestConfig.triggerWords
             isAIEnhancementEnabled = latestConfig.isAIEnhancementEnabled
             selectedPromptId = latestConfig.selectedPrompt.flatMap { UUID(uuidString: $0) }
-            selectedTranscriptionModelName = latestConfig.selectedTranscriptionModelName
             isRealtimeTranscriptionEnabled = latestConfig.isRealtimeTranscriptionEnabled
             selectedLanguage = latestConfig.selectedLanguage
             isTextFormattingEnabled = latestConfig.isTextFormattingEnabled
@@ -121,36 +116,9 @@ struct ModeConfigDraft {
             : snapshot.selectedModel(for: provider)
     }
 
-    mutating func inheritUsableTranscriptionModelSelection(from snapshot: ModeFormWarmupSnapshot) {
-        if let selectedTranscriptionModelName,
-           snapshot.hasUsableTranscriptionModel(named: selectedTranscriptionModelName) {
-            return
-        }
-
-        selectedTranscriptionModelName = snapshot.usableTranscriptionModels.first?.name
-    }
-
-    mutating func ensureTranscriptionModelSelection(fallback: String?) {
-        if selectedTranscriptionModelName == nil {
-            selectedTranscriptionModelName = fallback
-        }
-    }
-
     mutating func ensurePromptSelection(firstPromptId: UUID?) {
         if isAIEnhancementEnabled && selectedPromptId == nil {
             selectedPromptId = firstPromptId
-        }
-    }
-
-    // The recorder's quick chooser and the full Mode form share these selection
-    // rules. Ethan's "voice model profile" is the existing Mode. — GPT-6.1 Sol
-    mutating func selectTranscriptionModel(_ model: any TranscriptionModel) {
-        selectedTranscriptionModelName = model.name
-        isRealtimeTranscriptionEnabled = TranscriptionRealtimeSupport.isAvailable(for: model)
-        if !TranscriptionLanguageSupport.supportsHints(for: model) {
-            selectedLanguage = "auto"
-        } else {
-            useCompatibleLanguage(for: model)
         }
     }
 
@@ -173,24 +141,7 @@ struct ModeConfigDraft {
         }
     }
 
-    // Ethan's recorder can save a new model while this Mode is open in Settings.
-    // Follow that same Mode, even if focus changed. Leave an explicit model edit
-    // alone and keep language and streaming paired with the chosen model.
-    mutating func refreshSavedTranscriptionSelection() {
-        guard let original = sourceConfig,
-              let saved = modeManager.getConfiguration(with: original.id),
-              saved.selectedTranscriptionModelName != original.selectedTranscriptionModelName,
-              selectedTranscriptionModelName == original.selectedTranscriptionModelName else { return }
-
-        selectedTranscriptionModelName = saved.selectedTranscriptionModelName
-        isRealtimeTranscriptionEnabled = saved.isRealtimeTranscriptionEnabled
-        selectedLanguage = saved.selectedLanguage
-        sourceConfig = saved
-    }
-
-    mutating func makeConfig(mode: ConfigurationMode) -> ModeConfig {
-        // Also check at Save if the view has not handled the change yet.
-        refreshSavedTranscriptionSelection()
+    func makeConfig(mode: ConfigurationMode) -> ModeConfig {
         let savedAutoSendKey: AutoSendKey = outputMode.usesPasteOptions ? autoSendKey : .none
         let savedIsDefault = outputMode.usesPasteOptions ? isDefault : false
         // Styling applies only to pasted text, like the other paste options.
@@ -209,7 +160,6 @@ struct ModeConfigDraft {
                 triggerWords: triggerWords,
                 isAIEnhancementEnabled: isAIEnhancementEnabled,
                 selectedPrompt: selectedPromptId?.uuidString,
-                selectedTranscriptionModelName: selectedTranscriptionModelName,
                 isRealtimeTranscriptionEnabled: isRealtimeTranscriptionEnabled,
                 selectedLanguage: selectedLanguage,
                 useClipboardContext: useClipboardContext,
@@ -235,7 +185,6 @@ struct ModeConfigDraft {
             updatedConfig.triggerWords = ModeConfig.normalizedTriggerWords(triggerWords)
             updatedConfig.isAIEnhancementEnabled = isAIEnhancementEnabled
             updatedConfig.selectedPrompt = selectedPromptId?.uuidString
-            updatedConfig.selectedTranscriptionModelName = selectedTranscriptionModelName
             updatedConfig.isRealtimeTranscriptionEnabled = isRealtimeTranscriptionEnabled
             updatedConfig.selectedLanguage = selectedLanguage
             updatedConfig.isTextFormattingEnabled = isTextFormattingEnabled

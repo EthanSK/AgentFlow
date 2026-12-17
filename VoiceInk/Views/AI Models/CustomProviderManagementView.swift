@@ -27,7 +27,7 @@ struct CustomProviderManagementView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader(
                 title: "Configured Transcription Models",
-                subtitle: "Connected cloud and custom models available for selection inside Modes.",
+                subtitle: "Choose a transcription model for all apps at the top of Model Catalog.",
                 addHelp: "Add custom transcription model",
                 onAdd: onAddTranscriptionModel
             )

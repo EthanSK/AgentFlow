@@ -160,6 +160,7 @@ struct VoiceInkApp: App {
         whisperModelManager.createModelsDirectoryIfNeeded()
         whisperModelManager.loadAvailableModels()
         transcriptionModelManager.refreshAllAvailableModels()
+        TranscriptionModelManager.migrateLegacySelection(defaults: .standard, modes: ModeManager.shared.configurations)
         transcriptionModelManager.loadCurrentTranscriptionModel()
 
         _whisperModelManager = StateObject(wrappedValue: whisperModelManager)
@@ -383,6 +384,7 @@ struct VoiceInkApp: App {
                         }
                 } else {
                     OnboardingView(hasCompletedOnboardingV2: $hasCompletedOnboardingV2)
+                        .environmentObject(transcriptionModelManager)
                         .environmentObject(fluidAudioModelManager)
                         .environmentObject(aiService)
                         .environmentObject(enhancementService)

@@ -1,6 +1,7 @@
 """Focused reply tests; fake endpoints never contact OBS, ASR or a chat."""
 import asyncio
 import json
+import plistlib
 from pathlib import Path
 import tempfile
 import threading
@@ -9,7 +10,24 @@ import unittest
 from unittest.mock import patch
 
 import obs_replies as replies
-from transcribe_current import accept_completion, transcription_update, VoiceSettings
+from transcribe_current import current_settings, accept_completion, transcription_update, VoiceSettings
+
+
+class ModelTests(unittest.TestCase):
+    def test_global_choice_owns_speech_even_with_a_legacy_mode(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / "Library/Preferences/com.ethansk.VoiceInkPlusPlus.plist"
+            path.parent.mkdir(parents=True)
+            mode = dict(isDefault=True, isEnabled=True, selectedLanguage="fr", selectedTranscriptionModelName="old")
+            prefs = dict(CurrentTranscriptionModel="gpt-live-transcribe", LocalKeychain_openAIAPIKey="fixture",
+                         modeConfigurationsV2=json.dumps([mode]))
+            path.write_bytes(plistlib.dumps(prefs))
+            self.assertEqual(current_settings(Path(home)).language, "fr")
+            mode["selectedTranscriptionModelName"] = "gpt-live-transcribe"
+            prefs.update(CurrentTranscriptionModel="other", modeConfigurationsV2=json.dumps([mode]))
+            path.write_bytes(plistlib.dumps(prefs))
+            with self.assertRaises(ValueError):
+                current_settings(Path(home))
 
 
 class ClockTests(unittest.TestCase):

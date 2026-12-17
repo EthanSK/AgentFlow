@@ -6,7 +6,6 @@ struct ModeFormWarmupSnapshot {
     let aiModelsByProvider: [AIProvider: [String]]
     let selectedAIModelsByProvider: [AIProvider: String]
     let usableTranscriptionModels: [any TranscriptionModel]
-    let allTranscriptionModels: [any TranscriptionModel]
     let prompts: [CustomPrompt]
 
     static let empty = ModeFormWarmupSnapshot(
@@ -14,7 +13,6 @@ struct ModeFormWarmupSnapshot {
         aiModelsByProvider: [:],
         selectedAIModelsByProvider: [:],
         usableTranscriptionModels: [],
-        allTranscriptionModels: [],
         prompts: []
     )
 
@@ -37,7 +35,6 @@ struct ModeFormWarmupSnapshot {
         aiModelsByProvider = modelsByProvider
         selectedAIModelsByProvider = selectedModelsByProvider
         usableTranscriptionModels = transcriptionModelManager.usableModels
-        allTranscriptionModels = transcriptionModelManager.allAvailableModels
         prompts = enhancementService.allPrompts
     }
 
@@ -46,14 +43,12 @@ struct ModeFormWarmupSnapshot {
         aiModelsByProvider: [AIProvider: [String]],
         selectedAIModelsByProvider: [AIProvider: String],
         usableTranscriptionModels: [any TranscriptionModel],
-        allTranscriptionModels: [any TranscriptionModel],
         prompts: [CustomPrompt]
     ) {
         self.connectedAIProviders = connectedAIProviders
         self.aiModelsByProvider = aiModelsByProvider
         self.selectedAIModelsByProvider = selectedAIModelsByProvider
         self.usableTranscriptionModels = usableTranscriptionModels
-        self.allTranscriptionModels = allTranscriptionModels
         self.prompts = prompts
     }
 
@@ -67,15 +62,6 @@ struct ModeFormWarmupSnapshot {
 
     func selectedModel(for provider: AIProvider) -> String {
         selectedAIModelsByProvider[provider] ?? provider.defaultModel
-    }
-
-    func transcriptionModel(named name: String?) -> (any TranscriptionModel)? {
-        guard let name else { return nil }
-        return allTranscriptionModels.first { $0.name == name }
-    }
-
-    func hasUsableTranscriptionModel(named name: String) -> Bool {
-        usableTranscriptionModels.contains { $0.name == name }
     }
 }
 

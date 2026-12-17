@@ -4,6 +4,7 @@ import AppKit
 struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var hasCompletedOnboardingV2: Bool
+    @EnvironmentObject var transcriptionModelManager: TranscriptionModelManager
     @EnvironmentObject var fluidAudioModelManager: FluidAudioModelManager
     @EnvironmentObject var aiService: AIService
     @EnvironmentObject var enhancementService: AIEnhancementService
@@ -130,7 +131,10 @@ struct OnboardingView: View {
                         onShortcutChanged: {
                             coordinator.flow.refreshExperienceModeState(enhancementService: enhancementService)
                         },
-                        onAppear: coordinator.flow.activateExperienceModeForDemo
+                        onAppear: {
+                            transcriptionModelManager.chooseInitialModelIfNeeded()
+                            coordinator.flow.activateExperienceModeForDemo()
+                        }
                     )
                         .transition(.opacity)
                 case .contextAwareness:

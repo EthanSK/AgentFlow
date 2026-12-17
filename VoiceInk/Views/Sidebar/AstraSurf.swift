@@ -3,7 +3,7 @@ import QuartzCore
 
 /// Ethan’s “cutting the waves” is a continuous run, even between clicks.
 /// The board, rider and water all sample one periodic track. The compositor
-/// plays it without a display link, timer or per-frame SwiftUI updates. — GPT-6.3 Astra
+/// plays the idle loop without any timers or per-frame SwiftUI updates. — GPT-6.3 Astra
 @MainActor
 final class AstraSurf {
     let root = CALayer()
@@ -22,6 +22,14 @@ final class AstraSurf {
 
 
     private static let lap = 4.65
+    // Ethan's “follow the mouse” scrubs the same authored ride (including the
+    // board, pose and spray). Only vertical swell moves its centre off the line.
+    private let heave = CALayer()
+    private let run = CALayer()
+    private var epoch: CFTimeInterval = 0
+    private var track = [CGFloat]()
+    private var left = 0, right = 0
+    private var steering: (frame: Double, target: Double, returning: Bool)?
     private let rider = CALayer()
     private var sequence: [(CALayer, String, CAKeyframeAnimation)] = []
 
@@ -75,6 +83,11 @@ final class AstraSurf {
             return NSValue(caTransform3D: CATransform3DMakeAffineTransform(t.scaledBy(x: width, y: height)))
         }
         animate(ride, key: "sets", path: "transform", values: tide, duration: 12.8)
+        let lift = intervals.map { _, _, height in
+            let t = CGAffineTransform(translationX: 0, y: 720 * (1 - height))
+            return NSValue(caTransform3D: CATransform3DMakeAffineTransform(t.scaledBy(x: 1, y: height)))
+        }
+        animate(heave, key: "heave", path: "transform", values: lift, duration: 12.8)
         animate(swell, key: "tide", path: "position",
                 values: positions([(0, 0), (-9, -8), (-14, 1), (1, 7), (9, -3), (0, 0)]), duration: 4.3)
         animate(shoreBreak, key: "wash", path: "position",
@@ -85,11 +98,61 @@ final class AstraSurf {
         animate(silver, key: "phosphor", path: "opacity", values: [1, 0.36, 0.83, 0.54, 1], duration: 7.1)
         animate(gulls, key: "soar", path: "position",
                 values: positions([(0, 0), (36, -13), (54, 2), (-13, 10), (-32, 5), (0, 0)]), duration: 27)
-        let epoch = CACurrentMediaTime()
+        epoch = CACurrentMediaTime()
         for (layer, key, clip) in sequence {
             clip.beginTime = layer.convertTime(epoch, from: nil)
             layer.add(clip, forKey: key)
         }
+    }
+
+    // Each X occurs twice per lap. Stay on the current cut so moving a pixel
+    // can't switch poses or jump between the crest and the return run.
+    func steer(to fraction: CGFloat) {
+        guard isAnimating, fraction.isFinite else { return }
+        let n = track.count
+        let position = (run.convertTime(CACurrentMediaTime(), from: nil) - epoch) / Self.lap
+        var frame = (position - floor(position)) * Double(n)
+        if frame >= Double(left) { frame -= Double(n) }
+        let returning = steering?.returning ?? (frame > Double(right))
+        let x = min(track[right], max(track[left], fraction * root.bounds.width))
+        let start = returning ? right : left - n
+        let end = returning ? left : right
+        var target = Double(end)
+        for i in start..<end {
+            let a = track[(i + n) % n], b = track[(i + 1 + n) % n]
+            if a != b, (min(a, b)...max(a, b)).contains(x) {
+                target = Double(i) + Double((x - a) / (b - a))
+                break
+            }
+        }
+        steering = (steering?.frame ?? frame, target, returning)
+    }
+
+    @discardableResult
+    func advanceSteering(by elapsed: CFTimeInterval) -> Bool {
+        guard var state = steering else { return false }
+        state.frame += (state.target - state.frame) * (1 - exp(-24 * elapsed))
+        let moving = abs(state.target - state.frame) > 0.01
+        if !moving { state.frame = state.target }
+        steering = state
+        let lap = state.frame / Double(track.count)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        run.speed = 0
+        run.timeOffset = epoch + (lap - floor(lap)) * Self.lap
+        CATransaction.commit()
+        return moving
+    }
+
+    func resumeRide() {
+        steering = nil
+        guard run.speed == 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        run.beginTime = heave.convertTime(CACurrentMediaTime(), from: nil) - run.timeOffset
+        run.timeOffset = 0
+        run.speed = 1
+        CATransaction.commit()
     }
 
     func carve() {
@@ -110,7 +173,9 @@ final class AstraSurf {
 
     func stop() {
         guard isAnimating || isCarving else { return }
-        for layer in [camera, sky, ride, swell, reflection, silver, shoreBreak, lace, gulls] {
+        resumeRide()
+        run.beginTime = 0
+        for layer in [camera, sky, ride, heave, swell, reflection, silver, shoreBreak, lace, gulls] {
             layer.removeAllAnimations()
         }
         for (layer, key, _) in sequence { layer.removeAnimation(forKey: key) }
@@ -440,7 +505,12 @@ final class AstraSurf {
         let count = 114
         let frames = (0...count).map { RideFrame(CGFloat($0) / CGFloat(count)) }
         let poster = frames[0]
-        ride.addSublayer(rider)
+        track = frames.dropLast().map { $0.center.x }
+        left = track.indices.min(by: { track[$0] < track[$1] }) ?? 0
+        right = track.indices.max(by: { track[$0] < track[$1] }) ?? 0
+        art.addSublayer(heave)
+        heave.addSublayer(run)
+        run.addSublayer(rider)
         rider.position = poster.center
         cycle(rider, "line", "position", frames.map { NSValue(point: $0.center) })
 
@@ -497,7 +567,7 @@ final class AstraSurf {
                 let anchor = CGPoint(x: point.x, y: point.y + 5)
                 fan.position = anchor
                 fan.opacity = 0
-                ride.insertSublayer(fan, below: rider)
+                run.insertSublayer(fan, below: rider)
                 let reach: CGFloat = impact == 2 ? 0.56 : 1
                 let seed = 104*i + 67*plane
                 paint(fan, in: CGRect(x: -244, y: -193, width: 488, height: 222)) { p in

@@ -1719,6 +1719,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // provider socket is opened with this snapshot and never with a later one.
             guard let transcriptionConfiguration = ModeRuntimeResolver.transcriptionConfiguration(
                 mode: sendMode, transcriptionModelManager: self.transcriptionModelManager,
+                recordingModel: session.transcriptionConfiguration?.model,
                 requestInputSnapshotCache: requestInputSnapshotCache
             ) else {
                 NotificationManager.shared.showNotification(title: String(localized: "No AI Model Selected"), type: .error)

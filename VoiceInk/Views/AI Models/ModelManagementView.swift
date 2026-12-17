@@ -29,7 +29,7 @@ struct ModelManagementView: View {
     @StateObject private var customModelManager = CustomCloudModelManager.shared
     @StateObject private var customAIProviderManager = CustomAIProviderManager.shared
     @ObservedObject private var warmupCoordinator = WhisperModelWarmupCoordinator.shared
-    @ObservedObject private var modeManager = ModeManager.shared
+    @State private var modelSelectionFailed = false
 
     @State private var selectedFilter: ModelFilter = .local
     @State private var activePanel: ModelManagementPanel?
@@ -92,6 +92,7 @@ struct ModelManagementView: View {
                         intelMacWarningBanner
                     }
 
+                    globalTranscriptionPicker
                     availableModelsSection
                 }
                 .padding(.horizontal, 24)
@@ -161,6 +162,31 @@ struct ModelManagementView: View {
             AppPanelHeader(title: "Model Settings", onClose: closePanel)
 
             ModelSettingsPanel()
+        }
+    }
+
+    @ViewBuilder
+    private var globalTranscriptionPicker: some View {
+        let available = transcriptionModelManager.usableModels
+        if !available.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Transcription model for all apps", selection: Binding(
+                    get: { transcriptionModelManager.modelForNextRecording(in: available)?.name },
+                    set: { name in
+                        guard let name else { return }
+                        modelSelectionFailed = !transcriptionModelManager.selectTranscriptionModel(named: name)
+                    }
+                )) {
+                    ForEach(TranscriptionModelRegistry.modelsForSelection(available), id: \.name) { model in
+                        Text(model.displayName).tag(model.name as String?)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("models.transcriptionModel")
+                if modelSelectionFailed {
+                    Text("Model unavailable").foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -342,7 +368,7 @@ struct ModelManagementView: View {
     }
 
     private var selectedTranscriptionModelNames: Set<String> {
-        Set(modeManager.configurations.compactMap(\.selectedTranscriptionModelName))
+        transcriptionModelManager.currentTranscriptionModel.map { [$0.name] } ?? []
     }
 
     private var configuredCloudModels: [CloudModel] {

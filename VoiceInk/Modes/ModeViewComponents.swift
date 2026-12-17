@@ -114,22 +114,15 @@ struct ConfigurationRow: View {
         return enhancementService.allPrompts.first { $0.id == uuid }
     }
     
-    private var selectedModel: String? {
-        if let modelName = config.selectedTranscriptionModelName,
-           let model = transcriptionModelManager.allAvailableModels.first(where: { $0.name == modelName }) {
-            return model.displayName
-        }
-        return "Default"
-    }
-    
     private var selectedLanguage: String? {
-        if let langCode = config.selectedLanguage {
+        if let saved = config.selectedLanguage {
+            guard let model = transcriptionModelManager.currentTranscriptionModel else { return saved.uppercased() }
+            if !TranscriptionLanguageSupport.supportsHints(for: model) { return "Auto" }
+            let realtime = config.isRealtimeTranscriptionEnabled
+            let langCode = TranscriptionLanguageSupport.validLanguageOrFallback(saved, for: model, realtimeEnabled: realtime)
             if langCode == "auto" { return "Auto" }
             if langCode == "en" { return "English" }
-            
-            if let modelName = config.selectedTranscriptionModelName,
-               let model = transcriptionModelManager.allAvailableModels.first(where: { $0.name == modelName }),
-               let langName = TranscriptionLanguageSupport.languages(for: model, realtimeEnabled: config.isRealtimeTranscriptionEnabled)[langCode] {
+            if let langName = TranscriptionLanguageSupport.languages(for: model, realtimeEnabled: realtime)[langCode] {
                 return langName
             }
             return langCode.uppercased()
@@ -138,7 +131,6 @@ struct ConfigurationRow: View {
     }
 
     private var hasVisibleMetadata: Bool {
-        (selectedModel.map { $0 != "Default" } ?? false) ||
         (selectedLanguage.map { $0 != "Default" } ?? false) ||
         config.isAIEnhancementEnabled ||
         config.outputMode != .paste ||
@@ -263,23 +255,6 @@ struct ConfigurationRow: View {
                 Divider()
                 
                 HStack(spacing: 8) {
-                    if let model = selectedModel, model != "Default" {
-                        HStack(spacing: 4) {
-                            Image(systemName: "waveform")
-                                .font(.system(size: 10))
-                            Text(model)
-                                .font(.caption)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule()
-                            .fill(AppTheme.Surface.control))
-                        .overlay(
-                            Capsule()
-                                .stroke(AppTheme.Border.control, lineWidth: 0.5)
-                        )
-                    }
-
                     if let language = selectedLanguage, language != "Default" {
                         HStack(spacing: 4) {
                             Image(systemName: "globe")
