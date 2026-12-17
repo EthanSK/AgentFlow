@@ -51,6 +51,9 @@ struct ModeConfigEditorView: View {
             }
         }
         .onAppear(perform: prepareView)
+        .onReceive(NotificationCenter.default.publisher(for: .modeConfigurationsDidChange)) { _ in
+            draft.refreshSavedTranscriptionSelection()
+        }
         .onDisappear(perform: cleanupUnsavedShortcutIfNeeded)
         .onExitCommand(perform: handleExitCommand)
     }

@@ -175,7 +175,72 @@ import Testing
             #expect(session.transcriptionConfiguration?.language == "fr")
             #expect(session.transcriptionConfiguration?.requestContext.prompt == "frozen guidance")
             let saved = try #require(UserDefaults.standard.data(forKey: "modeConfigurationsV2"))
-            #expect(try JSONDecoder().decode([ModeConfig].self, from: saved).first == expected)
+            // ModeConfig equality compares only IDs. Check the settings that must survive launch.
+            let decoded = try JSONDecoder().decode([ModeConfig].self, from: saved)
+            let restored = try #require(decoded.first)
+            #expect(restored.id == expected.id)
+            #expect(restored.selectedTranscriptionModelName == expected.selectedTranscriptionModelName)
+            #expect(restored.isRealtimeTranscriptionEnabled == expected.isRealtimeTranscriptionEnabled)
+            #expect(restored.selectedLanguage == expected.selectedLanguage)
+            #expect(restored.autoSendKey == original.autoSendKey)
+            #expect(restored.selectedAIModel == original.selectedAIModel)
+        }
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func savedRecorderChoiceSurvivesOlderSettingsAndModeReload(refreshBeforeSave: Bool) async throws {
+        try await fixture { modes, models in
+            let app = AppConfig(bundleIdentifier: "test.browser", appName: "Browser")
+            let browser = ModeConfig(name: "Browser", appConfigs: [app], isAIEnhancementEnabled: false,
+                                     selectedTranscriptionModelName: first.name, selectedLanguage: "fr")
+            let other = ModeConfig(name: "Default", isAIEnhancementEnabled: false,
+                                   selectedTranscriptionModelName: first.name, isDefault: true)
+            modes.configurations = [browser, other]
+            modes.setActiveConfiguration(browser)
+            var editor = ModeConfigDraft(mode: .edit(browser), modeManager: modes)
+            editor.name = "My browser"
+            modes.setActiveConfiguration(other)
+            #expect(modes.selectTranscriptionModel(named: next.name, forModeID: browser.id, modelManager: models))
+            let picked = try #require(modes.getConfiguration(with: browser.id))
+            if refreshBeforeSave {
+                editor.refreshSavedTranscriptionSelection()
+                #expect(editor.selectedTranscriptionModelName == next.name)
+            }
+            let edited = editor.makeConfig(mode: .edit(browser))
+            modes.updateConfiguration(edited)
+
+            let data = try #require(UserDefaults.standard.data(forKey: "modeConfigurationsV2"))
+            modes.configurations = try JSONDecoder().decode([ModeConfig].self, from: data)
+            let restored = try #require(modes.getConfigurationForApp(app.bundleIdentifier))
+            #expect(restored.name == "My browser")
+            #expect(restored.selectedTranscriptionModelName == next.name)
+            #expect(restored.selectedLanguage == picked.selectedLanguage)
+            #expect(restored.isRealtimeTranscriptionEnabled == picked.isRealtimeTranscriptionEnabled)
+            #expect(modes.currentEffectiveConfiguration?.selectedTranscriptionModelName == first.name)
+            #expect(models.currentTranscriptionModel?.name == first.name)
+            #expect(ModeRuntimeResolver.transcriptionConfiguration(mode: restored,
+                transcriptionModelManager: models)?.model.name == next.name)
+        }
+    }
+
+    @MainActor @Test func laterExplicitModelEditsStillWinAndOtherModesStaySeparate() async throws {
+        try await fixture { modes, models in
+            let a = ModeConfig(name: "A", isAIEnhancementEnabled: false, selectedTranscriptionModelName: first.name)
+            let b = ModeConfig(name: "B", isAIEnhancementEnabled: false, selectedTranscriptionModelName: first.name)
+            modes.configurations = [a, b]
+            var editor = ModeConfigDraft(mode: .edit(a), modeManager: modes)
+            #expect(modes.selectTranscriptionModel(named: next.name, forModeID: b.id, modelManager: models))
+            editor.refreshSavedTranscriptionSelection()
+            #expect(editor.selectedTranscriptionModelName == first.name)
+            #expect(modes.selectTranscriptionModel(named: next.name, forModeID: a.id, modelManager: models))
+            editor.refreshSavedTranscriptionSelection()
+            #expect(editor.selectedTranscriptionModelName == next.name)
+            editor.selectTranscriptionModel(first)
+            modes.updateConfiguration(editor.makeConfig(mode: .edit(a)))
+            let data = try #require(UserDefaults.standard.data(forKey: "modeConfigurationsV2"))
+            let restored = try JSONDecoder().decode([ModeConfig].self, from: data)
+            #expect(restored.first { $0.id == a.id }?.selectedTranscriptionModelName == first.name)
+            #expect(restored.first { $0.id == b.id }?.selectedTranscriptionModelName == next.name)
         }
     }
 

@@ -26,9 +26,11 @@ struct ModeConfigDraft {
     var isDefault: Bool
     var isTranscriptionFormattingExpanded: Bool
 
+    private let modeManager: ModeManager
     private var sourceConfig: ModeConfig?
 
     init(mode: ConfigurationMode, modeManager: ModeManager) {
+        self.modeManager = modeManager
         switch mode {
         case .add:
             let inheritedConfig = modeManager.currentEffectiveConfiguration
@@ -171,7 +173,24 @@ struct ModeConfigDraft {
         }
     }
 
-    func makeConfig(mode: ConfigurationMode) -> ModeConfig {
+    // Ethan's recorder can save a new model while this Mode is open in Settings.
+    // Follow that same Mode, even if focus changed. Leave an explicit model edit
+    // alone and keep language and streaming paired with the chosen model.
+    mutating func refreshSavedTranscriptionSelection() {
+        guard let original = sourceConfig,
+              let saved = modeManager.getConfiguration(with: original.id),
+              saved.selectedTranscriptionModelName != original.selectedTranscriptionModelName,
+              selectedTranscriptionModelName == original.selectedTranscriptionModelName else { return }
+
+        selectedTranscriptionModelName = saved.selectedTranscriptionModelName
+        isRealtimeTranscriptionEnabled = saved.isRealtimeTranscriptionEnabled
+        selectedLanguage = saved.selectedLanguage
+        sourceConfig = saved
+    }
+
+    mutating func makeConfig(mode: ConfigurationMode) -> ModeConfig {
+        // Also check at Save if the view has not handled the change yet.
+        refreshSavedTranscriptionSelection()
         let savedAutoSendKey: AutoSendKey = outputMode.usesPasteOptions ? autoSendKey : .none
         let savedIsDefault = outputMode.usesPasteOptions ? isDefault : false
         // Styling applies only to pasted text, like the other paste options.

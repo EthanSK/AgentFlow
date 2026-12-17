@@ -167,18 +167,16 @@ struct ModeConfigFormView: View {
             } else {
                 let modelBinding = Binding<String?>(
                     get: { draft.selectedTranscriptionModelName },
-                    set: { draft.selectedTranscriptionModelName = $0 }
+                    set: { name in
+                        guard name != draft.selectedTranscriptionModelName, let name,
+                              let model = warmupSnapshot.transcriptionModel(named: name) else { return }
+                        draft.selectTranscriptionModel(model)
+                    }
                 )
 
                 Picker("Model", selection: modelBinding) {
                     ForEach(TranscriptionModelRegistry.modelsForSelection(warmupSnapshot.usableTranscriptionModels), id: \.name) { model in
                         Text(model.displayName).tag(model.name as String?)
-                    }
-                }
-                .onChange(of: draft.selectedTranscriptionModelName) { _, newModelName in
-                    if let modelName = newModelName,
-                       let model = warmupSnapshot.transcriptionModel(named: modelName) {
-                        draft.selectTranscriptionModel(model)
                     }
                 }
 
