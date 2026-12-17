@@ -1575,7 +1575,8 @@ These are the highest-cost mistakes from the audited session.
 12. **Never call a release shipped because source changed or an app compiled.** It must have a new
     build number, named tests, a signed installed artifact, a new verified PID/CDHash, and a real
     route trace. `/Applications/VoiceInk.app` must remain untouched.
-13. **Never infer the active transcription provider from `CurrentTranscriptionModel` or the legacy
+13. **Historical (through build 629).** Starting with build 630, transcription model selection is global. Verify the recording snapshot for the actual provider. Legacy Mode models no longer override it. The old diagnosis follows.
+    **Never infer the active transcription provider from `CurrentTranscriptionModel` or the legacy
     VoiceInk preference domain alone.** VoiceInk++ uses `com.ethansk.VoiceInkPlusPlus`, and each
     `modeConfigurationsV2` entry can override the top-level model and real-time setting. On
     2026-07-22 every active Mode selected Soniox V5 real-time even though the top-level value said

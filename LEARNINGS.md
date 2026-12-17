@@ -1,6 +1,15 @@
 # Learnings
 
 ---
+**Date:** 2026-12-17T20:14:00Z
+**Trigger:** Recording in another app used a different transcription model.
+**Symptom:** A Mode-specific picker looked like a single app-wide preference.
+**Cause:** The inherited Mode field overrode the global selection, including when the foreground app changed.
+**Fix:** Use the global model for every new capture. Keep a started recording's model across late destination lookup. Only explicit re-transcription can replace it mid-job. Legacy Mode model fields are inert after one-time migration.
+**Commit:** 4e0842f2f63cd357a9bac58e459539cde5f845af
+**Guard:** Exercise conflicting app/default records, a stale settings editor, restart, and explicit retry. Keep language and delivery independent. For horizontal mouse steering, sample the current leg of the existing surfer path and leave the waves on their own clock.
+
+---
 **Date:** 2026-12-17T02:16:58Z
 **Trigger:** Checking whether a recorder model selection survives a restart.
 **Symptom:** A plain relaunch restored the model, but an older open Mode editor could write its earlier model back while saving an unrelated change.
