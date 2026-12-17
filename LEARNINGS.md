@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-17T02:16:58Z
+**Trigger:** Checking whether a recorder model selection survives a restart.
+**Symptom:** A plain relaunch restored the model, but an older open Mode editor could write its earlier model back while saving an unrelated change.
+**Root cause:** The draft captured the model, language and real-time setting when opened. The recorder subsequently changed the persisted Mode. Mode equality compares IDs, so equality alone could not catch the overwrite.
+**Fix:** Follow saved changes for the draft's own Mode and recheck on Save. Apply model selection defaults on an explicit picker choice. Other Modes, the no-Mode default and existing captures keep their settings.
+**Commit:** dd6deb4d596db64ec7cd5ce833e17374b593c718
+**Guard:** A fresh-process offline reproduction using the Mode settings code retained the new choice on both paths after the fix. Check individual fields after decoding. For incident diagnosis, compare the recording-start app with the selected provider. History can label the result with the delivery Mode after a focus change.
+---
+
+---
 **Date:** 2026-12-16T13:15:59Z
 **Trigger:** The early report about the missing hover pointer referred to the version before the native cursor change.
 **Symptom:** A second arrow appeared over the floating recorder while another app was active.
