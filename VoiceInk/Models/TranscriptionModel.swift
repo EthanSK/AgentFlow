@@ -53,6 +53,14 @@ extension TranscriptionModel {
         hasher.combine(id)
     }
 
+    // Agent Flow shows published versions in the picker. GPT Live's numbered
+    // conversation releases do not identify the transcription model. — GPT-6.3 Astra
+    var selectionLabel: String {
+        guard provider == .openAI, name == OpenAITranscriptionConfiguration.liveModelName,
+              !name.contains(where: \.isNumber) else { return displayName }
+        return String(format: String(localized: "%@ (no version listed)"), displayName)
+    }
+
     var language: String {
         isMultilingualModel ? "Multilingual" : "English"
     }

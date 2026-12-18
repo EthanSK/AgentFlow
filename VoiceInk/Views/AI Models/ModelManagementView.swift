@@ -177,8 +177,10 @@ struct ModelManagementView: View {
                         modelSelectionFailed = !transcriptionModelManager.selectTranscriptionModel(named: name)
                     }
                 )) {
-                    ForEach(TranscriptionModelRegistry.modelsForSelection(available), id: \.name) { model in
-                        Text(model.displayName).tag(model.name as String?)
+                    ForEach(TranscriptionModelRegistry.modelsForSelection(
+                        available, currentName: transcriptionModelManager.currentTranscriptionModel?.name
+                    ), id: \.name) { model in
+                        Text(model.selectionLabel).tag(model.name as String?)
                     }
                 }
                 .pickerStyle(.menu)

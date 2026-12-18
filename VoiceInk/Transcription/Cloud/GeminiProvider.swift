@@ -8,13 +8,24 @@ struct GeminiProvider: CloudProvider {
     let languageCodes: [String]? = nil
     let includesAutoDetect: Bool = true
 
-    var models: [CloudModel] {
+    // Ethan wants only Live dictation and the two 2.5 choices offered.
+    // Keep old selections resolvable without changing their provider or
+    // sending previously file-only dictation over a live stream. — GPT-6.3 Astra
+    var models: [CloudModel] { Self.choices }
+
+    private static let choices = supportedModels.filter {
+        $0.supportsStreaming || $0.name.hasPrefix("gemini-2.5-")
+    }
+
+    static let supportedModels: [CloudModel] = {
         let speechModels = [true, false].flatMap { live in
-            GeminiTranscribeConfiguration.Style.allCases.map { style in
+            let modelID = live ? GeminiTranscribeConfiguration.liveModel : GeminiTranscribeConfiguration.fileModel
+            let version = modelID.split(separator: "-").last.map(String.init) ?? ""
+            return GeminiTranscribeConfiguration.Style.allCases.map { style in
                 let title = style == .smart ? "Smart" : "Verbatim"
                 return CloudModel(
-                    name: (live ? GeminiTranscribeConfiguration.liveModel : GeminiTranscribeConfiguration.fileModel) + "-" + style.rawValue.lowercased(),
-                    displayName: "Gemini Transcribe \(live ? "Live " : "")1 (\(title))",
+                    name: modelID + "-" + style.rawValue.lowercased(),
+                    displayName: "Gemini Transcribe \(live ? "Live " : "")\(version) (\(title))",
                     description: style == .smart
                         ? "Removes fillers, formats text and applies spoken edits to this recording. Commands intended for an agent may also be applied."
                         : "Transcribes spoken words without Smart voice edits. Includes language and Vocabulary hints.",
@@ -68,7 +79,7 @@ struct GeminiProvider: CloudProvider {
             supportedLanguages: LanguageDictionary.forProvider(isMultilingual: true, provider: .gemini)
         )
         ]
-    }
+    }()
 
     func transcribe(audioData: Data, fileName: String, apiKey: String, model: String, language: String?, prompt: String?, customVocabulary: [String]) async throws -> String {
         if let style = GeminiTranscribeConfiguration.style(for: model) {

@@ -2,18 +2,18 @@ import Foundation
 
 enum TranscriptionModelRegistry {
 
-    // Ethan wants the new dedicated speech models and GPT Live first in both
-    // model dropdowns. Sort only presentation: registry order also owns runtime
-    // fallback selection and must not silently change a Mode. — GPT-6.1 Sol
-    static func modelsForSelection(_ models: [any TranscriptionModel]) -> [any TranscriptionModel] {
-        let preferred = [
-            GeminiTranscribeConfiguration.smartLiveChoice,
-            OpenAITranscriptionConfiguration.liveModelName,
-            GeminiTranscribeConfiguration.liveModel + "-verbatim",
-            GeminiTranscribeConfiguration.fileModel + "-smart",
-            GeminiTranscribeConfiguration.fileModel + "-verbatim"
-        ]
-        return models.enumerated().sorted { lhs, rhs in
+    // The two pickers share GPT first and one contiguous Gemini group.
+    // Presentation order never decides the runtime fallback. A retired model
+    // remains visible only while it is the saved default. — GPT-6.3 Astra
+    static func modelsForSelection(_ models: [any TranscriptionModel], currentName: String? = nil) -> [any TranscriptionModel] {
+        var preferred = [OpenAITranscriptionConfiguration.liveModelName] + GeminiProvider().models.map(\.name)
+        if let currentName, !preferred.contains(currentName),
+           models.contains(where: { $0.provider == .gemini && $0.name == currentName }) {
+            preferred.append(currentName)
+        }
+        return models.enumerated().filter { _, model in
+            model.provider != .gemini || preferred.contains(model.name)
+        }.sorted { lhs, rhs in
             let left = preferred.firstIndex(of: lhs.element.name) ?? preferred.count
             let right = preferred.firstIndex(of: rhs.element.name) ?? preferred.count
             return left == right ? lhs.offset < rhs.offset : left < right
@@ -175,7 +175,9 @@ enum TranscriptionModelRegistry {
             )
         ]
 
-        let cloudModels: [any TranscriptionModel] = CloudProviderRegistry.allProviders.flatMap { $0.models }
+        let cloudModels: [any TranscriptionModel] = CloudProviderRegistry.allProviders.flatMap { provider in
+            provider.modelProvider == .gemini ? GeminiProvider.supportedModels : provider.models
+        }
         return nonCloudModels + cloudModels
     }()
 }

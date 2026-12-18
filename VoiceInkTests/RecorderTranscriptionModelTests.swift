@@ -269,10 +269,24 @@ import Testing
         let registry = TranscriptionModelRegistry.models
         let original = registry.map(\.name)
         let ordered = TranscriptionModelRegistry.modelsForSelection(registry)
-        let preferred = ["gemini-transcribe-live-1-smart", "gpt-live-transcribe",
-            "gemini-transcribe-live-1-verbatim", "gemini-transcribe-1-smart", "gemini-transcribe-1-verbatim"]
+        let preferred = ["gpt-live-transcribe", "gemini-transcribe-live-1-smart",
+            "gemini-transcribe-live-1-verbatim", "gemini-2.5-pro", "gemini-2.5-flash"]
         #expect(Array(ordered.prefix(5).map(\.name)) == preferred)
-        #expect(ordered.dropFirst(5).map(\.name) == original.filter { !preferred.contains($0) })
+        #expect(ordered.dropFirst(5).map(\.name) == registry.filter {
+            $0.provider != .gemini && !preferred.contains($0.name)
+        }.map(\.name))
+        let live = try #require(ordered.first)
+        #expect(live.selectionLabel == "GPT Live Transcribe (no version listed)")
+        #expect(live.displayName == "GPT Live Transcribe")
+        #expect(ordered.first { $0.provider == .nativeApple }?.selectionLabel == "Apple Speech")
+        let retired = ["gemini-transcribe-1-smart", "gemini-transcribe-1-verbatim",
+                       "gemini-3.1-pro-preview", "gemini-3-flash-preview"]
+        for name in retired {
+            let saved = try #require(registry.first { $0.name == name })
+            #expect(!saved.supportsStreaming)
+            let legacy = TranscriptionModelRegistry.modelsForSelection(registry, currentName: name)
+            #expect(legacy.filter { retired.contains($0.name) }.map(\.name) == [name])
+        }
         #expect(TranscriptionModelRegistry.models.map(\.name) == original)
         #expect(TranscriptionModelRegistry.modelsForSelection([]).isEmpty)
     }
@@ -295,20 +309,16 @@ import Testing
 
     @MainActor @Test(arguments: [false, true]) func clickOpensTheAvailableModelMenuBeforeSettingsHasBeenOpened(preferredSpeech: Bool) async throws {
         try await fixture { modes, models in
-            let next = preferredSpeech
-                ? CloudModel(name: "gpt-live-transcribe", displayName: "GPT Live Transcribe", description: "Offline fixture",
-                    provider: .custom, speed: 1, accuracy: 1, isMultilingual: true, supportsStreaming: true,
-                    supportedLanguages: ["en": "English"])
-                : self.next
+            let catalog = (OpenAIProvider().models + GeminiProvider().models).map { model in
+                CloudModel(name: model.name, displayName: model.selectionLabel, description: "Offline fixture",
+                    provider: .custom, speed: 1, accuracy: 1, isMultilingual: true,
+                    supportsStreaming: model.supportsStreaming, supportedLanguages: model.supportedLanguages)
+            }
+            let gpt = try #require(catalog.first)
+            let next = preferredSpeech ? gpt : self.next
             if preferredSpeech {
-                let smart = CloudModel(name: GeminiTranscribeConfiguration.smartLiveChoice,
-                    displayName: "Gemini Transcribe Live 1 (Smart)", description: "Offline fixture",
-                    provider: .custom, speed: 1, accuracy: 1, isMultilingual: true, supportsStreaming: true,
-                    supportedLanguages: ["en-GB": "English (UK)"])
-                // Connected-provider availability is separate from ordering. These
-                // offline rows exercise the real first popover and click without
-                // needing a secret or altering a machine's Keychain.
-                models.allAvailableModels = [first, next, smart]
+                // Real labels, no key or audio. Shuffling also exercises grouping.
+                models.allAvailableModels = [first] + Array(catalog.reversed())
             }
             let mode = ModeConfig(name: "Fixture", isAIEnhancementEnabled: false, selectedTranscriptionModelName: first.name)
             modes.configurations = [mode]; modes.activeConfiguration = mode
@@ -353,14 +363,15 @@ import Testing
             try png.write(to: path, options: .atomic)
             print("MODEL_PICKER_FIXTURE=\(path.path)")
             #expect(modes.getConfiguration(with: mode.id) == mode)
-            // Click the second row in this fixed two-model native fixture, using
-            // the rendered 326x213 popover verified alongside this regression.
+            // GPT leads the grouped catalog. The two custom rows keep their
+            // original order, so the new choice is second in that fixture.
             // These events go only to this disposable window, never the OS cursor.
             #expect(content.bounds.width >= 300 && content.bounds.height >= 190)
             let other = ModeConfig(name: "Later focus", isAIEnhancementEnabled: false)
             modes.configurations.append(other); modes.activeConfiguration = other
+            let rowCenter: CGFloat = preferredSpeech ? 104 : 142
             var point = content.convert(NSPoint(x: 120,
-                y: content.isFlipped ? 142 : content.bounds.height - 142), to: nil)
+                y: content.isFlipped ? rowCenter : content.bounds.height - rowCenter), to: nil)
             @MainActor func rowEvent(_ type: NSEvent.EventType) throws -> NSEvent {
                 try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: popup.windowNumber,

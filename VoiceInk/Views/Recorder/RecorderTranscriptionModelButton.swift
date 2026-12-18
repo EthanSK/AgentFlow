@@ -40,7 +40,9 @@ struct RecorderTranscriptionModelButton: View {
             hasSavedSelection = false
             // Item presentation delivers one coherent payload on the first click;
             // separate State writes can leave SwiftUI's first popover stale.
-            selection = Selection(models: TranscriptionModelRegistry.modelsForSelection(modelManager.usableModels))
+            selection = Selection(models: TranscriptionModelRegistry.modelsForSelection(
+                modelManager.usableModels, currentName: modelManager.currentTranscriptionModel?.name
+            ))
         } label: {
             modelIcon(displayedModel, size: buttonSize)
                 .contentShape(Rectangle())
@@ -54,11 +56,13 @@ struct RecorderTranscriptionModelButton: View {
                 if let recordingModel {
                     HStack(spacing: 8) {
                         modelIcon(recordingModel, size: 24)
-                        Text(recordingModel.displayName).font(.headline)
+                        Text(recordingModel.displayName).font(.headline).lineLimit(2)
+                        Spacer(minLength: 4)
+                        Text("This recording").font(.caption).foregroundStyle(.secondary).fixedSize()
                     }
                 }
                 HStack {
-                    Text("Select Model").font(.headline)
+                    Text("Default model").font(.headline)
                     Spacer()
                     Text("All apps").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -82,7 +86,7 @@ struct RecorderTranscriptionModelButton: View {
                             } label: {
                                 HStack(spacing: 9) {
                                     modelIcon(model, size: 26)
-                                    Text(model.displayName).lineLimit(2)
+                                    Text(model.selectionLabel).lineLimit(2)
                                     Spacer(minLength: 8)
                                     if modelManager.currentTranscriptionModel?.name == model.name {
                                         Image(systemName: "checkmark").foregroundStyle(AppTheme.Accent.primary)
@@ -139,7 +143,7 @@ struct RecorderTranscriptionModelButton: View {
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(14).frame(width: 300)
+            .padding(14).frame(width: 360)
             .background(SurfBackdrop())
         }
     }

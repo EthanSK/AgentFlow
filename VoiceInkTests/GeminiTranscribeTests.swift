@@ -5,12 +5,18 @@ import Testing
 @testable import VoiceInkPlusPlus
 
 struct GeminiTranscribeTests {
-    @Test func catalogKeepsSmartVerbatimLiveAndFileChoicesDistinct() throws {
+    @Test func catalogOffersOnlyLiveStylesAndGemini25() throws {
         let models = GeminiProvider().models
         let speech = models.filter { GeminiTranscribeConfiguration.style(for: $0.name) != nil }
-        #expect(speech.count == 4)
-        #expect(Set(speech.map(\.name)).count == 4)
-        #expect(speech.filter(\.supportsStreaming).count == 2)
+        #expect(models.map(\.name) == [
+            "gemini-transcribe-live-1-smart", "gemini-transcribe-live-1-verbatim",
+            "gemini-2.5-pro", "gemini-2.5-flash"
+        ])
+        #expect(models.map(\.selectionLabel) == [
+            "Gemini Transcribe Live 1 (Smart)", "Gemini Transcribe Live 1 (Verbatim)",
+            "Gemini 2.5 Pro", "Gemini 2.5 Flash"
+        ])
+        #expect(speech.count == 2 && speech.allSatisfy(\.supportsStreaming))
         #expect(models.contains { $0.name == "gemini-2.5-flash" && !$0.supportsStreaming })
         for model in speech {
             #expect(model.supportedLanguages["en-GB"] == "English (UK)")

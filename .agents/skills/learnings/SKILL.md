@@ -193,7 +193,14 @@ ban is on monetization and promotional runtime, not useful operational messaging
 `CommercialFreeDistributionTests` passing and update its forbidden surface list if upstream changes
 commercial symbol or file names.
 
-For a recorder stuck on **Transcribing**, diagnose the resolved provider before touching delivery code or downgrading the app. Read the active fork domain `com.ethansk.VoiceInkPlusPlus`, decode every `modeConfigurationsV2` entry, and inspect `selectedTranscriptionModelName`, `isRealtimeTranscriptionEnabled`, and `selectedLanguage`; Mode overrides are authoritative over top-level model/language values and are frozen per recording by `ModeRuntimeResolver`. Do not inspect only the legacy `com.prakashjoshipax.VoiceInk` domain. Correlate the resolved provider with `StreamingTranscriptionService` lines such as `Streaming start requested model=` and the first server/socket error. Before switching providers, run a direct end-to-end transcription against the proposed endpoint using synthetic, non-private speech and require a successful response within the normal latency range. Preserve the installed delivery binary when provider/account evidence explains the failure.
+When Ethan asks “is there a new version?” for Agent Flow dictation, “I just want the
+transcription thing.” Check the standalone speech-to-text API, its published versions,
+features and price against the saved model. A numbered conversational GPT Live release
+does not establish a transcription upgrade or a hidden backend change. Keep the
+transcription-only choice unless he explicitly asks for conversation or video.
+User-requested — 2026-12-18.
+
+For a recorder stuck on **Transcribing**, diagnose the resolved provider before touching delivery code or downgrading the app. Read the active fork domain `com.ethansk.VoiceInkPlusPlus`, not the legacy `com.prakashjoshipax.VoiceInk` domain. After migration, `CurrentTranscriptionModel` is global. Old Mode model names are inert. Check the resolved recording, its language and real-time settings, availability fallback and any explicit retry. Correlate the resolved provider with `StreamingTranscriptionService` lines such as `Streaming start requested model=` and the first server/socket error. Before switching providers, run a direct end-to-end transcription against the proposed endpoint using synthetic, non-private speech and require a successful response within the normal latency range. Preserve the installed delivery binary when provider/account evidence explains the failure.
 
 For zero-audio recordings, empty-buffer/HTTP 400 failures, or problems after Bluetooth/default audio
 route changes, read [references/audio-capture-recovery.md](references/audio-capture-recovery.md).
