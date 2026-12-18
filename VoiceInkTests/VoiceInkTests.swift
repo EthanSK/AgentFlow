@@ -6,7 +6,6 @@
 //
 
 import Testing
-import SwiftUI
 import AppKit
 import Carbon.HIToolbox
 import CoreAudio
@@ -2724,7 +2723,6 @@ struct VoiceInkTests {
         ))
         #expect(componentsSource.contains("ClipboardOnlyLabel()"))
         #expect(RecorderNoPasteFeedback.Reason.clipboardOnly.title == String(localized: "Won’t paste"))
-        #expect(RecorderContextColor.noPaste == AppTheme.Status.error)
         #expect(miniSource.contains(
             "completionDisposition: stateProvider.completionDisposition"
         ))

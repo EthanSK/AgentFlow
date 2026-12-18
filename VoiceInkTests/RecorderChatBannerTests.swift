@@ -5,6 +5,7 @@ import Testing
 
 struct RecorderChatBannerTests {
     @MainActor @Test func earlierClipboardJobKeepsProgressWhenAnotherRecordingStarts() throws {
+        #expect(RecorderContextColor.noPaste == AppTheme.Status.error)
         let current = RecordingSession()
         let recorder = Recorder()
         let assistant = AssistantSession()
