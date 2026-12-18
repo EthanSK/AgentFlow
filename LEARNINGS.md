@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-18T23:37:54Z
+**Trigger:** Changing the model menu or checking for a dictation upgrade.
+**Symptom:** A recorder could show two different models without explaining which would run next.
+**Root cause:** The header follows the active attempt and the checkmark follows the saved global model.
+**Fix:** Label both roles. Keep the menu separate from the provider registry so earlier saved Gemini choices and Live file recovery remain resolvable.
+**Commit:** 76ed1b81db6f13d3fab8d9612c4c8f3cf3f4b170
+**Guard:** Check both pickers, the first native click, retry isolation, version labels and the saved legacy choice. Verify standalone transcription versions against the provider catalog.
+---
+
+
+---
 **Date:** 2026-12-17T20:14:00Z
 **Trigger:** Recording in another app used a different transcription model.
 **Symptom:** A Mode-specific picker looked like a single app-wide preference.
