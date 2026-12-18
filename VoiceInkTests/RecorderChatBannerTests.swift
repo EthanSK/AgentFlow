@@ -4,6 +4,64 @@ import Testing
 @testable import VoiceInkPlusPlus
 
 struct RecorderChatBannerTests {
+    @MainActor @Test func earlierClipboardJobKeepsProgressWhenAnotherRecordingStarts() throws {
+        let current = RecordingSession()
+        let recorder = Recorder()
+        let assistant = AssistantSession()
+
+        @MainActor func card(_ session: RecordingSession) -> some View {
+            MiniRecorderView(stateProvider: session, liveTranscriptHeight: 56, liveTranscriptWidth: 640,
+                recorder: recorder, assistantSession: assistant, onRecordButtonTapped: {},
+                onCloseTapped: {}, onCancelTapped: {}, onAssistantFollowUp: { _ in })
+        }
+
+        for style in [TranscribingChip.Style.mini, .notch] {
+            let earlier = RecordingSession(phase: .transcribing)
+            earlier.liveRecordingState = .transcribing
+            earlier.completionDisposition = .clipboardOnly
+            let chip = TranscribingChip(session: earlier, style: style, onCancel: {})
+            let progress = try #require(chip.clipboardProgress)
+            #expect(progress.mode == .transcribing)
+            #expect(progress.showsNoPaste)
+            #expect(current.showsLiveWaveform)
+            let size = NSHostingView(rootView: chip).fittingSize
+            #expect(size.height + 6 <= MiniRecorderLayoutMetrics.stackedCardSpacing)
+            #expect(size.width <= MiniRecorderLayoutMetrics.processingChipWidth + 16)
+            switch style {
+            case .mini:
+                try attach(card(earlier), filename: "clipboard-main")
+                try attach(VStack(spacing: 6) {
+                    chip
+                    card(current)
+                }.padding(8), filename: "clipboard-overlap-mini")
+            case .notch:
+                try attach(VStack(spacing: 6) {
+                    NotchRecorderView(stateProvider: current, recorder: recorder, assistantSession: assistant,
+                        notchWidth: 180, notchHeight: 32, liveTranscriptHeight: 56, onRecordButtonTapped: {},
+                        onCloseTapped: {}, onCancelTapped: {}, onAssistantFollowUp: { _ in })
+                    chip
+                }.padding(8), filename: "clipboard-overlap-notch")
+            }
+
+            earlier.phase = .delivering
+            earlier.liveRecordingState = .enhancing
+            #expect(chip.clipboardProgress?.mode == .enhancing)
+            try attach(chip, filename: "clipboard-enhancing-\(style)")
+            earlier.completionDisposition = .normalDelivery
+            #expect(chip.clipboardProgress == nil)
+            #expect(ProcessingStatusDisplay(state: .enhancing, disposition: .normalDelivery)?.showsNoPaste == false)
+            earlier.completionDisposition = .clipboardOnly
+            earlier.shouldCancel = true
+            #expect(chip.clipboardProgress == nil)
+            try attach(chip, filename: "clipboard-cancelled-\(style)")
+        }
+        #expect(current.completionDisposition == .normalDelivery)
+        #expect(current.liveRecordingState == .recording)
+        for state in [RecordingState.idle, .starting, .recording, .paused, .busy] {
+            #expect(ProcessingStatusDisplay(state: state, disposition: .clipboardOnly) == nil)
+        }
+    }
+
     @MainActor @Test func recordingAndTranscribingShowTheWholeChatTitle() async throws {
         let title = "💻 Laptop speed and background tasks"
         let target = CodexRecordingTarget(id: UUID(), name: title, executable: URL(fileURLWithPath: "/unused"))
@@ -71,6 +129,11 @@ struct RecorderChatBannerTests {
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        if let output = ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] {
+            let folder = URL(fileURLWithPath: output, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try png.write(to: folder.appendingPathComponent(filename + ".png"), options: .atomic)
+        }
         #if compiler(>=6.2)
         Attachment.record(Array(png), named: filename + ".png")
         #endif

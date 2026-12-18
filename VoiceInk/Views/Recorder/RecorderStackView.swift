@@ -513,6 +513,11 @@ struct TranscribingChip: View {
     @AppStorage(RecorderCaptureOutlinePreference.preferenceKey)
     private var outlineEnabled = RecorderCaptureOutlinePreference.defaultValue
 
+    var clipboardProgress: ProcessingStatusDisplay? {
+        guard noPasteReason == .clipboardOnly else { return nil }
+        return ProcessingStatusDisplay(state: session.liveRecordingState, disposition: session.completionDisposition)
+    }
+
     private var label: String {
         if let noPasteReason { return noPasteReason.title }
         switch session.liveRecordingState {
@@ -528,25 +533,29 @@ struct TranscribingChip: View {
 
     var body: some View {
         let banner = session.codexBanner.map { RecorderChatBannerLayout($0, availableWidth: availableWidth, placement: .chip) }
+        let progress = clipboardProgress
         HStack(spacing: 8) {
-            // Reuse the existing spinning processing indicator for visual consistency.
-            if let noPasteReason {
-                Image(systemName: noPasteReason.symbol)
-                    .foregroundStyle(RecorderContextColor.noPaste)
-                    .frame(width: 14, height: 14)
+            if let progress {
+                progress
             } else {
-                ProcessingIndicator(color: .white.opacity(0.86))
-                    .frame(width: 14, height: 14)
-            }
+                if let noPasteReason {
+                    Image(systemName: noPasteReason.symbol)
+                        .foregroundStyle(RecorderContextColor.noPaste)
+                        .frame(width: 14, height: 14)
+                } else {
+                    ProcessingIndicator(color: .white.opacity(0.86))
+                        .frame(width: 14, height: 14)
+                }
 
-            if let banner, noPasteReason == nil {
-                RecorderChatBanner(layout: banner)
-            } else {
-                Text(label)
-                    .font(.system(size: MiniRecorderLayoutMetrics.processingFontSize, weight: .medium))
-                    .foregroundColor(noPasteReason == nil ? .white.opacity(0.82) : RecorderContextColor.noPaste)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                if let banner, noPasteReason == nil {
+                    RecorderChatBanner(layout: banner)
+                } else {
+                    Text(label)
+                        .font(.system(size: MiniRecorderLayoutMetrics.processingFontSize, weight: .medium))
+                        .foregroundColor(noPasteReason == nil ? .white.opacity(0.82) : RecorderContextColor.noPaste)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
 
             // The older card must retry its own audio, even when a newer capture
@@ -560,7 +569,7 @@ struct TranscribingChip: View {
                 .scaleEffect(0.82)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, progress == nil ? 7 : 3)
         .frame(width: max(banner?.cardWidth ?? 0,
             MiniRecorderLayoutMetrics.processingChipWidth + (style == .mini ? 0 : 16)), height: banner?.height)
         .onChange(of: banner?.height) { _, _ in onHeightChange() }

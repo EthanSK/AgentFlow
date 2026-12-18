@@ -6,6 +6,7 @@
 //
 
 import Testing
+import SwiftUI
 import AppKit
 import Carbon.HIToolbox
 import CoreAudio
@@ -2695,7 +2696,7 @@ struct VoiceInkTests {
         #expect(reservedHeight == 189)
     }
 
-    @Test func clipboardOnlySelectionRendersAsRedNoPasteHUDState() throws {
+    @MainActor @Test func clipboardOnlySelectionRendersAsRedNoPasteHUDState() throws {
         let stateProviderSource = try repositorySource(
             "VoiceInk/Views/Recorder/RecorderStateProvider.swift"
         )
@@ -2721,8 +2722,9 @@ struct VoiceInkTests {
         #expect(componentsSource.contains(
             "if completionDisposition == .clipboardOnly {"
         ))
-        #expect(componentsSource.contains("String(localized: \"Won’t paste\")"))
-        #expect(componentsSource.contains(".foregroundStyle(AppTheme.Status.error)"))
+        #expect(componentsSource.contains("ClipboardOnlyLabel()"))
+        #expect(RecorderNoPasteFeedback.Reason.clipboardOnly.title == String(localized: "Won’t paste"))
+        #expect(RecorderContextColor.noPaste == AppTheme.Status.error)
         #expect(miniSource.contains(
             "completionDisposition: stateProvider.completionDisposition"
         ))

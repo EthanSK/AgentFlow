@@ -9326,3 +9326,14 @@ After steering in a visible window, inspect the whole layer tree immediately
 after stopping. Resetting the four splash positions without disabling implicit
 actions left four position animations in the previous renderer. With those
 actions disabled the same check found none. — GPT-6.3 Astra
+
+## 2026-12-18 — Keep processing visible alongside Won’t paste
+
+A clipboard-only Stop can take as long to transcribe as a normal Stop. Both
+the main recorder and a card moved into the stack used to let the red delivery
+label replace all processing feedback. A retained completion showed that the
+first job still copied its result successfully. Use that job’s live recording
+state for progress, independently of its delivery choice and the new waveform.
+Preserve provisional double presses, cancellation, the terminal red receipt and
+per-card retry. The overlap regression in RecorderChatBannerTests exercises both
+stack styles, the enhancement transition and cancellation without live capture.

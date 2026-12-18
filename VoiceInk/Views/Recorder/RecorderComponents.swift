@@ -974,22 +974,11 @@ struct RecorderStatusDisplay: View {
 
     var body: some View {
         Group {
-            if completionDisposition == .clipboardOnly {
-                // Click two selects clipboard-only before its click-three window ends.
-                // Replace the ordinary waveform/spinner immediately so the HUD clearly
-                // confirms that this result will not paste; click three restores Pause.
-                HStack(spacing: 3) {
-                    Image(systemName: "nosign")
-                    Text(String(localized: "Won’t paste"))
-                }
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(AppTheme.Status.error)
-                .fixedSize(horizontal: true, vertical: false)
-                .transition(.opacity)
-            } else if currentState == .enhancing {
-                ProcessingStatusDisplay(mode: .enhancing, color: .white).transition(.opacity)
-            } else if currentState == .transcribing {
-                ProcessingStatusDisplay(mode: .transcribing, color: .white).transition(.opacity)
+            if let progress = ProcessingStatusDisplay(state: currentState, disposition: completionDisposition) {
+                progress.transition(.opacity)
+            } else if completionDisposition == .clipboardOnly {
+                // A provisional double press can still become Pause before Stop.
+                ClipboardOnlyLabel().transition(.opacity)
             } else if currentState == .recording {
                 // Observe the 30 Hz audio meter only in this tiny waveform subtree.
                 // The parent recorder cards include streaming text, icons, controls,

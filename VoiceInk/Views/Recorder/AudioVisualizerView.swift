@@ -138,13 +138,24 @@ enum AudioVisualizerLayout {
 // MARK: - Processing Status Display
 
 struct ProcessingStatusDisplay: View {
-    enum Mode {
+    enum Mode: Equatable {
         case transcribing
         case enhancing
     }
 
     let mode: Mode
-    let color: Color
+    let showsNoPaste: Bool
+
+    // “Won’t paste” describes delivery. The same recording can still be
+    // transcribing after a new one takes the main controls. — GPT-6.3 Astra
+    init?(state: RecordingState, disposition: RecordingCompletionDisposition) {
+        switch state {
+        case .transcribing: mode = .transcribing
+        case .enhancing: mode = .enhancing
+        default: return nil
+        }
+        showsNoPaste = disposition == .clipboardOnly
+    }
 
     private var label: LocalizedStringKey {
         switch mode {
@@ -160,16 +171,46 @@ struct ProcessingStatusDisplay: View {
         }
     }
 
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(label)
-                .foregroundColor(color)
-                .font(.system(size: MiniRecorderLayoutMetrics.processingFontSize, weight: .medium))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+    private var title: some View {
+        Text(label)
+            .foregroundColor(.white)
+            .font(.system(size: MiniRecorderLayoutMetrics.processingFontSize, weight: .medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
 
-            ProgressAnimation(color: color, animationSpeed: animationSpeed)
+    var body: some View {
+        Group {
+            if showsNoPaste {
+                HStack(spacing: 6) {
+                    ProcessingIndicator(color: .white.opacity(0.86))
+                        .accessibilityHidden(true)
+                    VStack(spacing: 0) {
+                        title
+                        ClipboardOnlyLabel()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                VStack(spacing: 4) {
+                    title
+                    ProgressAnimation(color: .white, animationSpeed: animationSpeed)
+                }
+            }
         }
         .frame(height: 28) // matches AudioVisualizer maxHeight to prevent layout shift
+    }
+}
+
+struct ClipboardOnlyLabel: View {
+    var body: some View {
+        let reason = RecorderNoPasteFeedback.Reason.clipboardOnly
+        HStack(spacing: 3) {
+            Image(systemName: reason.symbol).accessibilityHidden(true)
+            Text(reason.title)
+        }
+        .font(.system(size: 10, weight: .bold))
+        .foregroundStyle(RecorderContextColor.noPaste)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
