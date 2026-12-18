@@ -122,10 +122,15 @@ struct RecorderTranscriptionModelButton: View {
                         }
                         selection = nil
                     } label: {
-                        Label(String(format: String(localized: "Re-transcribe with %@"), choice.displayName),
-                              systemImage: "arrow.clockwise")
-                            .frame(maxWidth: .infinity)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                            Text(String(format: String(localized: "Re-transcribe with %@"), choice.displayName))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 3)
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("recorder.transcriptionModel.retranscribe")
