@@ -165,7 +165,8 @@ private struct ContextAwarenessModePill: View {
 }
 
 private struct ContextAwarenessModeHub: View {
-    @State private var borderRotation = Angle.degrees(0)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var moving = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -201,7 +202,7 @@ private struct ContextAwarenessModeHub: View {
                             AppTheme.Border.subtle.opacity(0.20)
                         ],
                         center: .center,
-                        angle: borderRotation
+                        angle: .degrees(moving ? 360 : 0)
                     ),
                     lineWidth: 1.6
                 )
@@ -213,10 +214,7 @@ private struct ContextAwarenessModeHub: View {
         )
         .shadow(color: AppTheme.Sidebar.modes.opacity(0.22), radius: 16, y: 8)
         .shadow(color: Color.white.opacity(0.18), radius: 7, y: -1)
-        .onAppear {
-            withAnimation(.linear(duration: 2.6).repeatForever(autoreverses: false)) {
-                borderRotation = .degrees(360)
-            }
-        }
+        .animation(moving ? .linear(duration: 5.2).repeatForever(autoreverses: false) : nil, value: moving)
+        .onChange(of: reduceMotion, initial: true) { _, reduced in moving = !reduced }
     }
 }

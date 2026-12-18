@@ -16,7 +16,6 @@ final class AstraSurf {
     private let reflection = CALayer()
     private let swell = CALayer()
     private let ride = CALayer()
-    private let lace = CALayer()
     private let shoreBreak = CALayer()
     private let gulls = CALayer()
 
@@ -43,7 +42,7 @@ final class AstraSurf {
         // including when crossing controls or turning back before settling.
         mutating func step(_ elapsed: CFTimeInterval) -> Bool {
             let dt = CGFloat(elapsed)
-            let rate: CGFloat = 18
+            let rate: CGFloat = 14
             let delta = value - target
             let slope = velocity + rate * delta
             let decay = exp(-rate * dt)
@@ -99,29 +98,25 @@ final class AstraSurf {
     func start() {
         guard !isAnimating else { return }
         shiftLight()
-        // Scale around the waterline, not the top of the window. The
-        // silhouette always extends past both edges of the viewport.
-        let intervals: [(CGFloat, CGFloat, CGFloat)] = [
-            (0, 1, 1), (35, 1.06, 1.09), (18, 1.05, 1.04), (-31, 1.08, 0.95),
-            (-16, 1.04, 1.01), (47, 1.10, 1.14), (22, 1.06, 1.07),
-            (-23, 1.03, 1.01), (0, 1, 1)
-        ]
-        let tide = intervals.map { x, width, height in
-            let t = CGAffineTransform(translationX: x + 475 * (1 - width), y: 720 * (1 - height))
-            return NSValue(caTransform3D: CATransform3DMakeAffineTransform(t.scaledBy(x: width, y: height)))
-        }
-        animate(ride, key: "sets", path: "transform", values: tide, duration: 12.8)
-        let lift = intervals.map { _, _, height in
-            let t = CGAffineTransform(translationX: 0, y: 720 * (1 - height))
+        // Carry the board and the two faces on the same tide. Overlapping
+        // sets roll through their peaks without a pause at every keyframe.
+        // Only the smaller shore ripple runs against that current. — GPT-6.3 Astra
+        let tide = (0...96).map { index -> NSValue in
+            let a = CGFloat(index % 96) * .pi / 48
+            let height = 1.03 + 0.067 * sin(2*a) + 0.026 * sin(3*a + 0.6)
+            let shift = 11 * sin(2*a - 0.9) + 7 * sin(3*a)
+            let t = CGAffineTransform(translationX: shift, y: 720 * (1 - height))
             return NSValue(caTransform3D: CATransform3DMakeAffineTransform(t.scaledBy(x: 1, y: height)))
         }
-        animate(heave, key: "heave", path: "transform", values: lift, duration: 12.8)
-        animate(swell, key: "tide", path: "position",
-                values: positions([(0, 0), (-9, -8), (-14, 1), (1, 7), (9, -3), (0, 0)]), duration: 4.3)
+        for (layer, key) in [(ride, "sets"), (heave, "heave")] {
+            let clip = CAKeyframeAnimation(keyPath: "transform")
+            clip.values = tide
+            clip.duration = 13.6
+            clip.repeatCount = .infinity
+            layer.add(clip, forKey: key)
+        }
         animate(shoreBreak, key: "wash", path: "position",
-                values: positions([(0, 0), (-20, -7), (2, -3), (17, 6), (0, 0)]), duration: 3.6)
-        animate(lace, key: "plume", path: "transform.translation.x",
-                values: [0, 6, -3, -8, 0], duration: 2.1)
+                values: positions([(0, 0), (-12, -5), (-5, -3), (9, 4), (0, 0)]), duration: 4.8)
         animate(reflection, key: "glint", path: "opacity", values: [1, 0.41, 0.96, 0.53, 1], duration: 4.3)
         animate(silver, key: "phosphor", path: "opacity", values: [1, 0.36, 0.83, 0.54, 1], duration: 7.1)
         animate(gulls, key: "soar", path: "position",
@@ -213,13 +208,13 @@ final class AstraSurf {
         // current lens and never changes the phase of the ride. — GPT-6.3 Astra
         let x = rider.presentation()?.position.x ?? rider.position.x
         let start = camera.presentation()?.transform ?? camera.transform
-        let push = CATransform3DMakeTranslation((475 - x) * 0.105, 0, 0)
-        let zoom = CATransform3DScale(push, 1.13, 1.13, 1)
-        let swing = CATransform3DRotate(zoom, x > 475 ? 0.035 : -0.035, 0, 0, 1)
+        let push = CATransform3DMakeTranslation((475 - x) * 0.039, 0, 0)
+        let zoom = CATransform3DScale(push, 1.055, 1.055, 1)
+        let swing = CATransform3DRotate(zoom, x > 475 ? 0.009 : -0.009, 0, 0, 1)
         let clip = CAKeyframeAnimation(keyPath: "transform")
-        clip.keyTimes = [0, 0.31, 1]
+        clip.keyTimes = [0, 0.41, 1]
         clip.values = [start, swing, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
-        clip.timingFunctions = [.init(name: .easeOut), .init(name: .easeInEaseOut)]
+        clip.timingFunctions = [.init(name: .easeInEaseOut), .init(name: .easeInEaseOut)]
         clip.duration = 0.76
         camera.add(clip, forKey: "cut")
     }
@@ -238,7 +233,7 @@ final class AstraSurf {
             anchor.position = .zero
         }
         CATransaction.commit()
-        for layer in [camera, sky, ride, heave, swell, reflection, silver, shoreBreak, lace, gulls] {
+        for layer in [camera, sky, ride, heave, swell, reflection, silver, shoreBreak, gulls] {
             layer.removeAllAnimations()
         }
         for (layer, key, _) in sequence { layer.removeAnimation(forKey: key) }
@@ -408,6 +403,7 @@ final class AstraSurf {
         art.addSublayer(ride)
         drawWave()
         drawShoreBreak()
+        drawBreaker()
         train(ride, baseline: 767, height: 23, period: 9.1, spacing: 382, color: 0x081B67)
         drawRun()
     }
@@ -460,45 +456,32 @@ final class AstraSurf {
             p.stroke(rim, 0x73FFEF, 0.62, 9)
             p.stroke(rim, 0xF4FFEC, 0.99, 2.6)
 
-            // Three distinct overlapping fingers of broken water curl over the surfer.
-            p.fill(curve(-26, 512, (34, 409, 166, 358, 251, 431),
-                         (312, 473, 296, 532, 253, 551), (275, 524, 276, 498, 255, 477),
-                         (273, 522, 249, 529, 238, 534), (254, 504, 235, 475, 207, 464),
-                         (222, 477, 223, 492, 216, 502), (193, 422, 88, 478, 48, 515),
-                         (62, 486, 71, 479, 98, 455), (53, 468, 24, 488, -26, 512)),
-                   0xB2FFF3, 0.98)
-            p.fill(curve(-12, 494, (69, 391, 177, 374, 253, 439), (286, 466, 297, 496, 274, 533),
-                         (282, 480, 224, 426, 173, 425), (116, 424, 89, 434, 58, 456),
-                         (84, 432, 95, 428, 108, 422), (68, 433, 24, 464, -12, 494)), 0xFFFDEB)
-            p.fill(curve(120, 425, (200, 399, 275, 459, 262, 515), (248, 476, 231, 447, 177, 441),
-                         (217, 452, 236, 473, 237, 494), (206, 444, 148, 431, 92, 449)), 0xF7FFF7)
         }
+    }
 
-        paint(swell, in: CGRect(x: -26, y: 333, width: 410, height: 300), layer: lace) { p in
-            for i in 0...158 {
-                let t = surfNoise(i, 1)
-                let a = -2.4 + t*2.62
-                let distance = surfNoise(i, 4)
-                let x = 157 + (124 + distance * 15) * cos(a)
-                let y = 514 + (105 + distance * 17) * sin(a)
-                let r = 0.5 + surfNoise(i, 2) * 7
-                p.disk(x, y, radius: r, i.isMultiple(of: 3) ? 0xAEFDEA : 0xFFFFF0, 0.92)
-                let throwDistance = 6 + surfNoise(i, 6) * (x < 207 ? 46 : 30)
-                let dx = throwDistance * cos(a)
-                let dy = throwDistance * sin(a)
-                p.disk(x + dx, y + dy, radius: r * 0.40, 0xFFFFED, 0.89)
-                if i.isMultiple(of: 9) {
-                    p.stroke(curve(x, y, (x + dx*0.5, y + dy*0.56, x + dx, y + dy - 12, x + dx*1.14, y + dy)),
-                             0xFFFFEC, 0.82, 1.3)
-                }
-            }
-            for i in 0...93 {
-                let a = CGFloat(i) * 0.033
-                let x = 212 - 99 * sin(a)
-                let y = 555 - 86 * cos(a)
-                p.disk(x + surfNoise(i, 9)*23 - 11, y + surfNoise(i, 2)*19 - 9, radius: surfNoise(i, 3)*3.6, 0xD6FFF5, 0.84)
-            }
+    /// The lip rolls over the hollow. Water accelerates on the way down
+    /// while wind carries the fine spray back off the top. — GPT-6.3 Astra
+    private func drawBreaker() {
+        let count = BreakerFrame.samples
+        let frames = (0...count).map { BreakerFrame(phase: CGFloat($0 % count) / CGFloat(count)) }
+        func stream(_ parent: CALayer, _ key: KeyPath<BreakerFrame, CGMutablePath>,
+                    _ color: UInt32, _ alpha: Float) {
+            let shape = CAShapeLayer()
+            shape.path = frames[0][keyPath: key]
+            shape.fillColor = surfPigment(color)
+            shape.opacity = alpha
+            parent.addSublayer(shape)
+            let clip = CAKeyframeAnimation(keyPath: "path")
+            clip.values = frames.map { $0[keyPath: key] }
+            clip.duration = 5.4
+            clip.repeatCount = .infinity
+            sequence.append((shape, "breaker", clip))
         }
+        stream(swell, \.sheet, 0x91FFF2, 0.95)
+        stream(swell, \.foam, 0xFFFEF0, 0.98)
+        stream(swell, \.streaks, 0xB1FFF7, 0.71)
+        stream(swell, \.spray, 0xFFFFFA, 0.91)
+        stream(shoreBreak, \.wash, 0xF0FFFA, 0.79)
     }
 
     private func drawShoreBreak() {
@@ -539,12 +522,6 @@ final class AstraSurf {
             }
         }
         paint(shoreBreak, in: CGRect(x: 0, y: 466, width: 1000, height: 330), layer: silver) { p in
-            for i in 0..<176 {
-                let x = 692 + surfNoise(i, 4)*294
-                let d = (x - 864)/165
-                let y = 550 + 63*d*d - pow(surfNoise(i, 6), 3)*73
-                p.disk(x, y, radius: 0.3 + 2.9*surfNoise(i, 5), 0xFFFCE9, 0.92)
-            }
             for i in 0..<52 {
                 let x = 103 + surfNoise(i, 12)*863
                 let y = 741 - 120*pow(x/941, 3) + surfNoise(i, 14)*74
@@ -742,8 +719,8 @@ private struct RideFrame {
     private static let line: [CGPoint] = [
         .init(x: 150, y: 614), .init(x: 228, y: 653), .init(x: 354, y: 696),
         .init(x: 488, y: 687), .init(x: 597, y: 651), .init(x: 694, y: 604),
-        .init(x: 771, y: 557), .init(x: 823, y: 493), .init(x: 844, y: 464),
-        .init(x: 825, y: 487), .init(x: 765, y: 578), .init(x: 675, y: 625),
+        .init(x: 771, y: 557), .init(x: 823, y: 510), .init(x: 844, y: 494),
+        .init(x: 825, y: 514), .init(x: 765, y: 578), .init(x: 675, y: 625),
         .init(x: 556, y: 654), .init(x: 422, y: 670), .init(x: 304, y: 660),
         .init(x: 206, y: 631), .init(x: 138, y: 590), .init(x: 113, y: 549),
         .init(x: 120, y: 552)
@@ -802,7 +779,10 @@ private struct RideFrame {
         let turn = sin(yaw)
         let before = Self.position(phase-0.005)
         let after = Self.position(phase+0.005)
-        let slope = atan2(after.y-before.y, max(1, abs(after.x-before.x)))
+        // At the apex both velocity components approach zero. Carry the
+        // deck through the turn instead of pitching up on a tiny delta.
+        let dx = after.x - before.x
+        let slope = atan2(after.y-before.y, hypot(dx, 5.5))
         let trim = slope * face * 0.74 - 0.1*face - 0.52*air + 0.43*hook
         wet = 1 - step(t, 6, 6.49) + step(t, 9.86, 10.2)
         let load = 0.76 + 1.6 * landing + 0.95 * hook + 0.6 * bump(t-2, 1.1) + 0.95 * bump(t-6, 0.65)

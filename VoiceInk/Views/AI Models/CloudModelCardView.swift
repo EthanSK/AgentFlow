@@ -5,6 +5,8 @@ import LLMkit
 // MARK: - Cloud Model Card View
 struct CloudModelCardView: View {
     let model: CloudModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var disclosure: Animation? { reduceMotion ? nil : .smooth(duration: 0.24) }
 
     @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
     @State private var isExpanded = false
@@ -122,7 +124,7 @@ struct CloudModelCardView: View {
                 modelStatusPill("Connected", systemImage: "checkmark.circle")
             } else {
                 Button(action: {
-                    withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
+                    withAnimation(disclosure) {
                         isExpanded.toggle()
                     }
                 }) {
@@ -263,7 +265,7 @@ struct CloudModelCardView: View {
                     verificationErrorDetail = nil
                     APIKeyManager.shared.saveAPIKey(key, forProvider: providerKey)
                     transcriptionModelManager.refreshAllAvailableModels()
-                    withAnimation(.easeInOut(duration: 0.3)) {
+                    withAnimation(disclosure) {
                         isExpanded = false
                     }
                 } else {
@@ -284,7 +286,7 @@ struct CloudModelCardView: View {
 
         transcriptionModelManager.refreshAllAvailableModels()
 
-        withAnimation(.easeInOut(duration: 0.3)) {
+        withAnimation(disclosure) {
             isExpanded = false
         }
     }

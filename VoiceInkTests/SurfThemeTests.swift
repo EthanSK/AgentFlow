@@ -326,6 +326,57 @@ struct SurfThemeTests {
         }
     }
 
+    @Test func breakingWaveLoopsWithoutChangingItsPathTopology() throws {
+        let frames = (0...BreakerFrame.samples).map {
+            BreakerFrame(phase: CGFloat($0 % BreakerFrame.samples) / CGFloat(BreakerFrame.samples))
+        }
+        func elements(_ path: CGPath) -> [CGPathElementType] {
+            var result: [CGPathElementType] = []
+            path.applyWithBlock { result.append($0.pointee.type) }
+            return result
+        }
+        for key in [\BreakerFrame.sheet, \.foam, \.spray, \.streaks, \.wash] {
+            let first = frames[0][keyPath: key]
+            let expected = elements(first)
+            #expect(first == frames[BreakerFrame.samples][keyPath: key])
+            #expect(first != frames[41][keyPath: key])
+            #expect(!expected.isEmpty)
+            #expect(frames.allSatisfy { elements($0[keyPath: key]) == expected })
+        }
+        let heights = frames.map { $0.sheet.boundingBoxOfPath.maxY }
+        #expect((heights.max() ?? 0) - (heights.min() ?? 0) > 45)
+    }
+
+    @Test func loadingDotsRollInSequenceAndRestWhenHiddenOrReduced() throws {
+        try withScene { window, view in
+            let dots = ProcessingDotsView(frame: CGRect(x: 5, y: 5, width: 23, height: 3))
+            view.addSubview(dots)
+            dots.configure(tint: NSColor.white.cgColor, interval: 0.18)
+            let layers = try #require(dots.layer?.sublayers)
+            let phases = layers.compactMap { $0.animation(forKey: "progress")?.beginTime }
+            #expect(phases.count == 5)
+            for (a, b) in zip(phases, phases.dropFirst()) { #expect(abs(b - a - 0.18) < 0.001) }
+            window.setExposed(false)
+            #expect(layers.allSatisfy { $0.animation(forKey: "progress") == nil })
+            window.setExposed(true)
+            #expect(layers.allSatisfy { $0.animation(forKey: "progress") != nil })
+            dots.configure(tint: NSColor.white.cgColor, interval: nil)
+            #expect(layers.allSatisfy { $0.animation(forKey: "progress") == nil && $0.opacity > 0 })
+            #expect(dots.hitTest(.zero) == nil)
+        }
+    }
+
+    @Test func playbackWaveFollowsOnlyNearbyBars() {
+        let pitch: CGFloat = 4
+        for index in [0, 44, 139, 199] {
+            let x = 3.75 + CGFloat(index) * pitch
+            #expect(WaveformBar.lift(at: index, pitch: pitch, hoverX: x) == 1)
+            #expect(WaveformBar.lift(at: index, pitch: pitch, hoverX: x + 11) == 0.5)
+            #expect(WaveformBar.lift(at: index, pitch: pitch, hoverX: x - 22) == 0)
+            #expect(WaveformBar.lift(at: index, pitch: pitch, hoverX: nil) == 0)
+        }
+    }
+
     @Test func titleAndAppIconFitBesideThePreviewButton() {
         let host = NSHostingView(rootView: AstraWordmark())
         let size = host.fittingSize

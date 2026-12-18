@@ -182,15 +182,15 @@ struct WaveformView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
+                    let pitch = max(1.5, geometry.size.width / CGFloat(max(1, samples.count)))
                     HStack(spacing: 0.5) {
                         ForEach(0..<samples.count, id: \.self) { index in
                             WaveformBar(
                                 sample: samples[index],
                                 isPlayed: CGFloat(index) / CGFloat(samples.count) <= CGFloat(currentTime / duration),
-                                totalBars: samples.count,
-                                geometryWidth: geometry.size.width,
-                                isHovering: isHovering,
-                                hoverProgress: hoverLocation / geometry.size.width
+                                pitch: pitch,
+                                index: index,
+                                hoverX: isHovering ? hoverLocation : nil
                             )
                         }
                     }
@@ -249,17 +249,24 @@ struct WaveformView: View {
 struct WaveformBar: View {
     let sample: Float
     let isPlayed: Bool
-    let totalBars: Int
-    let geometryWidth: CGFloat
-    let isHovering: Bool
-    let hoverProgress: CGFloat
-    
-    private var isNearHover: Bool {
-        let barPosition = geometryWidth / CGFloat(totalBars)
-        let hoverPosition = hoverProgress * geometryWidth
-        return abs(barPosition - hoverPosition) < 20
+    let pitch: CGFloat
+    let index: Int
+    let hoverX: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // Give each bar its actual centre, including the row's leading inset.
+    // The old shared coordinate made the whole waveform jump. — GPT-6.3 Astra
+    static func lift(at index: Int, pitch: CGFloat, hoverX: CGFloat?) -> CGFloat {
+        guard let hoverX else { return 0 }
+        let center = 2 + CGFloat(index) * pitch + (pitch - 0.5) / 2
+        let proximity = max(0, 1 - abs(center - hoverX) / 22)
+        return proximity * proximity * (3 - 2 * proximity)
     }
-    
+
+    private var lift: CGFloat {
+        reduceMotion ? 0 : Self.lift(at: index, pitch: pitch, hoverX: hoverX)
+    }
+
     var body: some View {
         Capsule()
             .fill(
@@ -273,11 +280,11 @@ struct WaveformBar: View {
                 )
             )
             .frame(
-                width: max((geometryWidth / CGFloat(totalBars)) - 0.5, 1),
+                width: pitch - 0.5,
                 height: max(CGFloat(sample) * 24, 2)
             )
-            .scaleEffect(y: isHovering && isNearHover ? 1.15 : 1.0)
-            .animation(.interpolatingSpring(stiffness: 300, damping: 15), value: isHovering && isNearHover)
+            .scaleEffect(y: 1 + 0.12 * lift)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.12), value: lift)
     }
 }
 
@@ -346,6 +353,7 @@ private enum OperationFeedback: Equatable {
 // MARK: - AudioPlayerView
 
 struct AudioPlayerView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let url: URL
     let transcription: Transcription?
     var onInfoTap: (() -> Void)?
@@ -426,9 +434,9 @@ struct AudioPlayerView: View {
                         icon: playerManager.isPlaying ? "pause.fill" : "play.fill",
                         action: { playerManager.isPlaying ? playerManager.pause() : playerManager.play() }
                     )
-                    .scaleEffect(isHovering ? 1.05 : 1.0)
+                    .scaleEffect(isHovering && !reduceMotion ? 1.035 : 1.0)
                     .onHover { hovering in
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.16)) {
                             isHovering = hovering
                         }
                     }

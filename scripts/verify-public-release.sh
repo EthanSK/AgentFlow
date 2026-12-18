@@ -14,8 +14,7 @@ version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist
 build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
 test "$bundle_id" = com.ethansk.VoiceInkPlusPlus
 test "$executable" = AgentFlow
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$plist")" = 'Agent Flow'
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = 'Agent Flow'
+bash "$(dirname "$0")/verify-app-name.sh" "$app"
 [[ "$build" =~ ^[1-9][0-9]*$ ]]
 test -x "$app/Contents/MacOS/$executable"
 

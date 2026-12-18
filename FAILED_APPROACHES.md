@@ -3162,3 +3162,14 @@ to the airborne board and back down on landing in the native scene. Fade
 the short trail out at takeoff and grow it only from wet positions on
 re-entry. Reconsider a continuous wake only if it stays on the water through
 the aerial and landing in both the full ride and mouse-steered turns.
+
+## 2026-12-18 — Checking the raw app name alone misses the icon label
+
+**Failure.** Using the spaced display name only in the base Info.plist while
+retaining AgentFlow.app passed a raw-plist check, but Finder displayed
+AgentFlow. Installing under another path would also invalidate path-based
+clients.
+
+**Replacement.** Match the raw display lookup key to the existing wrapper,
+supply the spaced label in each language including English, and verify both
+the file display name and the running application name.

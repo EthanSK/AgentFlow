@@ -6,6 +6,7 @@ struct OnboardingExperienceIntroCard: View {
     let hasShortcut: Bool
     let onShortcutChanged: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isVisible = false
 
     var body: some View {
@@ -28,11 +29,10 @@ struct OnboardingExperienceIntroCard: View {
         .padding(.vertical, 8)
         .fixedSize(horizontal: false, vertical: false)
         .opacity(isVisible ? 1 : 0)
-        .scaleEffect(isVisible ? 1 : 0.98)
-        .offset(y: isVisible ? 0 : 10)
+        .offset(y: isVisible || reduceMotion ? 0 : 5)
         .onAppear {
             isVisible = false
-            withAnimation(.easeInOut(duration: 0.3).delay(0.08)) {
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
                 isVisible = true
             }
         }

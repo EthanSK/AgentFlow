@@ -99,15 +99,15 @@ make local                          # builds whisper.cpp (cached after first tim
 # output: build.noindex/AgentFlow.app  (quarantine already stripped by the Makefile)
 ```
 
-AgentFlow contains no commercial license, trial, purchase, affiliate-promotion, or remote
+Agent Flow contains no commercial license, trial, purchase, affiliate-promotion, or remote
 promotional-announcement runtime. Do not reintroduce those upstream systems during a feature port.
 `make local` still injects the `LOCAL_BUILD` compile flag for standalone capabilities and uses
 ad-hoc `CODE_SIGN_IDENTITY = -`, so no paid Apple Developer certificate is needed. Mic /
 Accessibility / Screen-Recording are normal TCC grants on first launch.
 
 The built bundle is **`AgentFlow.app`** (output: `build.noindex/AgentFlow.app`) — the
-`PRODUCT_NAME` is `AgentFlow`; the user-visible name is **AgentFlow** via
-`CFBundleDisplayName`.
+`PRODUCT_NAME` is `Agent Flow`; the user-visible name is **Agent Flow** via the localized
+`CFBundleDisplayName` in `InfoPlist.xcstrings`. The unlocalized lookup key matches the wrapper stem so Finder can use that label without renaming the bundle.
 
 ### Install completed fixes into the running app (mandatory)
 
@@ -124,11 +124,11 @@ Never replace this installation with `make local`’s ad-hoc output or the histo
 certificate. If macOS actually rejects a correctly signed local candidate, report that exact
 trust failure rather than assuming all public-release checks are required first.
 
-A native AgentFlow fix is not complete when the source builds: install that exact build into
+A native Agent Flow fix is not complete when the source builds: install that exact build into
 `/Applications/AgentFlow.app` and relaunch it so Ethan is testing the corrected binary. Never
 replace or stop `/Applications/VoiceInk.app`, which is the separate official app.
 
-For the first AgentFlow release, `/Applications/VoiceInkPlusPlus.app` is the legacy path. After the
+For the first Agent Flow release, `/Applications/VoiceInkPlusPlus.app` is the legacy path. After the
 idle check and restart notice, use the same guarded replacement below, install the new-named
 bundle, and verify only one instance of bundle ID `com.ethansk.VoiceInkPlusPlus` is running. Keep
 that identifier, preferences, Keychain service, recordings and user settings unchanged; changing
@@ -147,11 +147,11 @@ automatically. The cooperative guard also protects pending transcription and del
 Existing authorization continues when the app reports that it can restart.
 User-corrected — 2026-12-05.
 
-Before every update that quits or replaces the running AgentFlow app, warn Ethan and give him a real
+Before every update that quits or replaces the running Agent Flow app, warn Ethan and give him a real
 five-second recovery window:
 
 ```sh
-osascript -e 'display notification "AgentFlow will restart in 5 seconds" with title "AgentFlow update"'
+osascript -e 'display notification "Agent Flow will restart in 5 seconds" with title "Agent Flow update"'
 sleep 5
 ```
 
@@ -208,22 +208,22 @@ If Ethan requests an older version, sign and verify the rebuilt Git commit
 through the same Agent Flow update procedure. Preserve the official VoiceInk
 installation, recordings, settings and prompts.
 
-## Standalone-fork identity — AgentFlow (separate app from the official VoiceInk)
+## Standalone-fork identity — Agent Flow (separate app from the official VoiceInk)
 
-This fork is branded **AgentFlow** with its **own** bundle ID so it installs and permissions
+This fork is branded **Agent Flow** with its **own** bundle ID so it installs and permissions
 **alongside** the official VoiceInk without colliding on TCC permissions, UserDefaults/prefs, keychain,
 or Application Support storage.
 
 - **Bundle id:** `com.ethansk.VoiceInkPlusPlus` (main app). Tests use
   `com.ethansk.VoiceInkPlusPlus.Tests` / `.UITests`. (Was `com.prakashjoshipax.VoiceInk` upstream.)
-- **Product name / file:** `AgentFlow` → builds `AgentFlow.app`.
-- **Display name (CFBundleDisplayName):** `AgentFlow` (what the user sees in the menu bar, Dock,
+- **Product name / file:** `Agent Flow` → builds `AgentFlow.app`.
+- **Localized display name (CFBundleDisplayName):** `Agent Flow` (what the user sees in the menu bar, Dock,
   About panel, window title).
 - **Self-storage moved to the new id:** Application Support folder
   (`~/Library/Application Support/com.ethansk.VoiceInkPlusPlus/`), the `Recordings` subfolder, and the
-  keychain service name (`com.ethansk.VoiceInkPlusPlus`) all use the stable ID, so AgentFlow keeps its
+  keychain service name (`com.ethansk.VoiceInkPlusPlus`) all use the stable ID, so Agent Flow keeps its
   own data/models/recordings/secrets separate from the official app.
-- **Prefs plist:** macOS auto-derives it from the bundle ID, so AgentFlow's prefs live at
+- **Prefs plist:** macOS auto-derives it from the bundle ID, so Agent Flow's prefs live at
   `~/Library/Preferences/com.ethansk.VoiceInkPlusPlus.plist` — no longer shared with the official app.
 - **Deliberately LEFT as the upstream id (don't change without provisioning):** the iCloud CloudKit
   container `iCloud.com.prakashjoshipax.VoiceInk` (entitlements + `VoiceInk.swift`). It must match a
@@ -243,8 +243,8 @@ identifier "com.ethansk.VoiceInkPlusPlus" and certificate leaf = H"..."
 
 (was `identifier "com.prakashjoshipax.VoiceInk" and ...`). Update any DR/codesign verification on the
 Mini to match `com.ethansk.VoiceInkPlusPlus`, and point any app-path references at
-`AgentFlow.app` (display name `AgentFlow`). The bundle ID and designated requirement remain stable
-through the AgentFlow name change; verify permissions rather than assuming they transfer or reset.
+`AgentFlow.app` (display name `Agent Flow`). The bundle ID and designated requirement remain stable
+through the Agent Flow name change; verify permissions rather than assuming they transfer or reset.
 
 The final outer-app signing step must also pass the checked-in
 `VoiceInk/VoiceInk.local.entitlements`. Replacing only the outer signature without that file can

@@ -9337,3 +9337,23 @@ state for progress, independently of its delivery choice and the new waveform.
 Preserve provisional double presses, cancellation, the terminal red receipt and
 per-card retry. The overlap regression in RecorderChatBannerTests exercises both
 stack styles, the enhancement transition and cancellation without live capture.
+
+## 2026-12-18 — Check the name under the icon and watch a complete wave
+
+**Trigger.** The application menu said “Agent Flow”, but Finder still showed the
+unspaced wrapper name. The installed English app had no localized display
+name, and the German and Simplified Chinese resources still named the upstream app.
+
+**Evidence.** A macOS bundle experiment varied the raw display name, bundle
+name and localized names. Finder used “Agent Flow” only when the raw display
+name matched the on-disk stem and a localized label was present. This refines
+the September branding check. Keep the executable and wrapper paths, use the
+localized labels in InfoPlist.xcstrings, and verify the generated app with
+FileManager.displayName, the menu and the package checks.
+
+**Motion.** Moving the spray as one picture made the crest look rigid. Inspect
+a complete turn and a held pointer separately. The breaker now samples water
+and foam paths on a common clock with a dry interval at particle wraparound.
+The standalone rendered scene left zero animations after hiding. The playback
+waveform needs each bar’s own position for hover. The distance to the first
+bar alone made every bar move together.

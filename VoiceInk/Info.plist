@@ -8,7 +8,7 @@
 	<integer>1</integer>
 	<key>HChatRecordingStartProtocol</key>
 	<integer>1</integer>
-	<!-- Public display name only: keep the executable, bundle ID and storage identity stable. -->
+	<!-- Finder matches the wrapper stem before using the spaced name in InfoPlist.xcstrings. Keep the executable, bundle ID and storage identity stable. -->
 	<key>CFBundleName</key>
 	<string>Agent Flow</string>
 	<!-- Only this app's signed production feed may install Agent Flow updates. -->

@@ -215,7 +215,7 @@ class ImportExportService {
 
             let savePanel = NSSavePanel()
             savePanel.allowedContentTypes = [UTType.json]
-            savePanel.nameFieldStringValue = "AgentFlow_Settings_Backup.json"
+            savePanel.nameFieldStringValue = "Agent Flow Settings Backup.json"
             savePanel.title = String(localized: "Export Agent Flow Settings")
             savePanel.message = String(localized: "Choose a location to save your settings.")
 

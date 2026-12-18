@@ -26,7 +26,8 @@ struct ShortcutPreviewView: View {
 struct KeyCapView: View {
     let text: String
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isPressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tap = 0
     
     private var keyColor: Color {
         colorScheme == .dark ? Color(white: 0.2) : .white
@@ -134,15 +135,12 @@ struct KeyCapView: View {
                     .offset(x: -1, y: -1)
                     .mask(RoundedRectangle(cornerRadius: 8))
             )
-            .scaleEffect(isPressed ? 0.95 : 1.0)
-            .animation(.spring(response: 0.2, dampingFraction: 0.6), value: isPressed)
-            .onTapGesture {
-                withAnimation {
-                    isPressed = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        isPressed = false
-                    }
-                }
+            .onTapGesture { if !reduceMotion { tap += 1 } }
+            .keyframeAnimator(initialValue: 1.0, trigger: tap) { key, scale in
+                key.scaleEffect(reduceMotion ? 1 : scale)
+            } keyframes: { _ in
+                CubicKeyframe(0.966, duration: 0.075)
+                CubicKeyframe(1, duration: 0.15)
             }
     }
 }

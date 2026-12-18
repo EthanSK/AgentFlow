@@ -15,8 +15,8 @@ struct SurfActionStyle: ButtonStyle {
         let down = enabled && configuration.isPressed
         let timing = Animation.smooth(duration: down ? 0.09 : 0.21)
         return configuration.label
-            .scaleEffect(down && !reduceMotion ? 0.967 : 1)
-            .opacity(down ? 0.66 : (enabled ? 1 : 0.5))
+            .scaleEffect(down && !reduceMotion ? 0.981 : 1)
+            .opacity(down ? 0.79 : (enabled ? 1 : 0.5))
             .animation(reduceMotion ? nil : timing, value: down)
     }
 }

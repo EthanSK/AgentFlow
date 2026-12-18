@@ -12,7 +12,14 @@ struct AgentFlowSetupTests {
         ) as? [String: Any]
         let project = try String(contentsOf: root.appendingPathComponent("VoiceInk.xcodeproj/project.pbxproj"))
         #expect(info?["CFBundleName"] as? String == "Agent Flow")
-        #expect(project.components(separatedBy: "INFOPLIST_KEY_CFBundleDisplayName = \"Agent Flow\";").count == 3)
+        #expect(project.components(separatedBy: "INFOPLIST_KEY_CFBundleDisplayName = \"$(EXECUTABLE_NAME)\";").count == 3)
+        // Check the built bundle too. A correct menu title alone can leave
+        // the app icon labeled with the unspaced filename. — GPT-6.3 Astra
+        let bundle = Bundle.main
+        #expect(bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Agent Flow")
+        #expect(bundle.object(forInfoDictionaryKey: "CFBundleName") as? String == "Agent Flow")
+        let label = FileManager.default.displayName(atPath: bundle.bundlePath)
+        #expect(label == "Agent Flow.app" || label == "Agent Flow")
         // Xcode generates CFBundleName from PRODUCT_NAME, even with a literal source plist.
         // Keep the human title separate from the stable executable and install wrapper.
         #expect(project.components(separatedBy: "PRODUCT_NAME = \"Agent Flow\";").count == 3)

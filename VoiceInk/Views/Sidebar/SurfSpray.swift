@@ -140,3 +140,111 @@ struct SurfImpact {
         }
     }
 }
+
+/// One cross-section of Ethan’s wave. The lip pitches forward before the
+/// heaviest water falls. Its inner edge trails the glassy outside. — GPT-6.3 Astra
+struct BreakerFrame {
+    let sheet = CGMutablePath()
+    let foam = CGMutablePath()
+    let streaks = CGMutablePath()
+    let spray = CGMutablePath()
+    let wash = CGMutablePath()
+
+    static let samples = 108
+
+    init(phase: CGFloat) {
+        let a = 2 * CGFloat.pi * phase
+        let push = 19 * sin(2*a) + 9 * sin(3*a + 0.7)
+        let fall = 0.5 + 0.5 * sin(2*a - 1.1)
+        let tip = CGPoint(x: 273 + push, y: 524 + 62 * fall * fall + 9 * sin(3*a - 0.5))
+        let lip = 391 - 9 * sin(2*a + 0.6) - 4 * cos(3*a)
+        let shoulder = 306 + push
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        sheet.move(to: point(-25, 514))
+        sheet.addCurve(to: point(225, lip + 26), control1: point(47, lip + 5), control2: point(144, lip - 18))
+        sheet.addCurve(to: tip, control1: point(shoulder, lip + 64), control2: point(shoulder, 500 + 51 * fall))
+        sheet.addCurve(to: point(240, 466), control1: point(tip.x + 7, tip.y - 26), control2: point(262, 491))
+        let tongue = point(227 + 0.48 * push, 522 + 24 * sin(2*a - 1.6))
+        sheet.addQuadCurve(to: tongue, control: point(259 + push, 498))
+        sheet.addCurve(to: point(51, 511), control1: point(237, 444), control2: point(116, 427))
+        sheet.addQuadCurve(to: point(92, 450), control: point(63, 473))
+        sheet.closeSubpath()
+
+        foam.move(to: point(-22, 500))
+        foam.addCurve(to: point(218, lip + 23), control1: point(47, lip), control2: point(148, lip - 15))
+        foam.addCurve(to: point(tip.x + 6, tip.y - 9),
+                      control1: point(shoulder + 12, lip + 66), control2: point(shoulder - 4, 504 + 47 * fall))
+        foam.addCurve(to: point(60, 458), control1: point(283 + push, 442), control2: point(169, 391))
+        foam.addQuadCurve(to: point(103, lip + 23), control: point(80, 432))
+        foam.closeSubpath()
+
+        // Travel around the barrel rather than sliding a single texture.
+        // Each strand thins to zero for at least one sample on either
+        // side of its wrap, so two successive strands never join in air.
+        func progress(_ i: Int, turns: Int) -> (CGFloat, CGFloat) {
+            let f = (phase * CGFloat(turns) + surfNoise(i, 78)).truncatingRemainder(dividingBy: 1)
+            let width = min(1, max(0, (min(f, 1-f) - CGFloat(turns) / CGFloat(Self.samples)) * 9))
+            return (f, width)
+        }
+        for i in 0..<26 {
+            let (u, weight) = progress(i, turns: 3 + i % 3)
+            let r = surfNoise(i, 36)
+            let angle = -2.9 + 3.3 * u
+            let radius = 126 - r * 30
+            func curl(_ theta: CGFloat, _ offset: CGFloat) -> CGPoint {
+                let x = 155 + (radius + offset)*cos(theta) + push * u * u
+                let y = 516 + (radius + offset)*sin(theta) + (lip - 391) * (1-u) + 46 * fall * pow(u, 4)
+                return point(x, y)
+            }
+            let ink = i.isMultiple(of: 3) ? streaks : foam
+            let reach = 0.12 + 0.41 * surfNoise(i, 15)
+            let start = curl(angle - reach, 0)
+            ink.move(to: start)
+            ink.addQuadCurve(to: curl(angle + reach, 0), control: curl(angle, radius * (1/cos(reach)-1) + 7 * weight))
+            ink.addQuadCurve(to: start, control: curl(angle, radius * (1/cos(reach)-1) - 4 * weight))
+            ink.closeSubpath()
+        }
+        for i in 0..<115 {
+            let (u, weight) = progress(100 + i, turns: 5 + i % 5)
+            let seed = surfNoise(i, 53)
+            let radius = (0.65 + 3.1 * surfNoise(i, 20)) * weight
+            let x: CGFloat, y: CGFloat
+            let path: CGMutablePath
+            if i < 44 {
+                let origin = 61 + 213 * seed
+                x = origin - (27 + 54 * surfNoise(i, 31)) * u
+                y = lip + 10 + 0.004 * pow(origin - 147, 2) - (31 + 137 * surfNoise(i, 32)) * u * (1 - u)
+                path = spray
+            } else if i < 87 {
+                // Fragments carry their release velocity down into the trough.
+                let past = a - u * 2 * .pi / CGFloat(5 + i % 5)
+                x = 255 + 19 * sin(2*past) + 9 * sin(3*past + 0.7) + 37 * seed + 29 * u
+                y = 458 + 24 * seed + 41 * u + 189 * u * u
+                path = spray
+            } else {
+                x = 926 - 160 * seed - 96 * u
+                y = 549 + 0.0018 * pow(x - 854, 2) - (24 + 86 * seed) * u * (1-u)
+                path = wash
+            }
+            let falling = i >= 44 && i < 87
+            let length = falling ? radius * (1 + 1.8*u) : radius
+            path.addEllipse(in: CGRect(x: x - radius, y: y - length, width: 2*radius, height: 2*length))
+        }
+        // The catch below the lip spreads sideways as the falling sheet
+        // thickens. A little white water drifts down the opposing shoulder.
+        for i in 0..<36 {
+            let (u, weight) = progress(i + 300, turns: 5)
+            let landing = i < 15
+            let x = landing ? 286 + push + CGFloat(i - 7) * 6 + 31 * u : 930 - 246 * u
+            let y = landing ? 641 + 11 * surfNoise(i, 27) : 551 + 0.003 * pow(x - 866, 2) + 18 * surfNoise(i, 31)
+            let dx = (10 + surfNoise(i, 19)*31) * weight
+            let dy = landing ? -2 : 0.006 * (x - 866) * dx
+            let h = (2 + 5 * surfNoise(i, 14)) * weight * (landing ? 0.3 + fall : 1)
+            let edge = landing ? spray : wash
+            edge.move(to: point(x - dx, y - dy))
+            edge.addQuadCurve(to: point(x + dx, y + dy), control: point(x, y - h))
+            edge.addQuadCurve(to: point(x - dx, y - dy), control: point(x, y + h * 0.5))
+            edge.closeSubpath()
+        }
+    }
+}

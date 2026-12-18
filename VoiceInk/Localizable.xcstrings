@@ -1578,19 +1578,19 @@
         }
       }
     },
-    "Add a custom fine-tuned whisper model to use with VoiceInk. Select the downloaded .bin file.": {
+    "Add a custom fine-tuned whisper model to use with Agent Flow. Select the downloaded .bin file.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein eigenes, feinjustiertes Whisper-Modell für VoiceInk hinzufügen. Wähle die heruntergeladene .bin-Datei aus."
+            "value": "Ein eigenes, feinjustiertes Whisper-Modell für Agent Flow hinzufügen. Wähle die heruntergeladene .bin-Datei aus."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加自定微调的 whisper 模型以在 VoiceInk 中使用。请选择已下载的 .bin 文件。"
+            "value": "添加自定微调的 whisper 模型以在 Agent Flow 中使用。请选择已下载的 .bin 文件。"
           }
         }
       }
@@ -1789,18 +1789,18 @@
         }
       }
     },
-    "Add microphones in the order VoiceInk should try them.": {
+    "Add microphones in the order Agent Flow should try them.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mikrofone in der Reihenfolge hinzufügen, in der VoiceInk sie verwenden soll."
+            "value": "Mikrofone in der Reihenfolge hinzufügen, in der Agent Flow sie verwenden soll."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按 VoiceInk 应依次尝试的顺序添加麦克风。"
+            "value": "按 Agent Flow 应依次尝试的顺序添加麦克风。"
           }
         }
       }
@@ -2306,18 +2306,18 @@
         }
       }
     },
-    "Allow VoiceInk to work across all your apps.": {
+    "Allow Agent Flow to work across all your apps.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erlaube VoiceInk, in all deinen Apps zu funktionieren."
+            "value": "Erlaube Agent Flow, in all deinen Apps zu funktionieren."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "允许 VoiceInk 在你的所有 App 中工作。"
+            "value": "允许 Agent Flow 在你的所有 App 中工作。"
           }
         }
       }
@@ -4059,18 +4059,18 @@
         }
       }
     },
-    "Control how VoiceInk handles your transcription data and audio recordings.": {
+    "Control how Agent Flow handles your transcription data and audio recordings.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steuere, wie VoiceInk deine Transkriptionsdaten und Audioaufnahmen verwaltet."
+            "value": "Steuere, wie Agent Flow deine Transkriptionsdaten und Audioaufnahmen verwaltet."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "控制 VoiceInk 如何处理你的转录数据和录音。"
+            "value": "控制 Agent Flow 如何处理你的转录数据和录音。"
           }
         }
       }
@@ -4316,18 +4316,18 @@
         }
       }
     },
-    "Create first mode to automate your VoiceInk workflow based on apps/website you are using": {
+    "Create first mode to automate your Agent Flow workflow based on apps/website you are using": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erstelle deinen ersten Modus, um deinen VoiceInk-Workflow basierend auf verwendeten Apps und Websites zu automatisieren"
+            "value": "Erstelle deinen ersten Modus, um deinen Agent Flow-Workflow basierend auf verwendeten Apps und Websites zu automatisieren"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "创建第一个模式，根据你正在使用的 App 或网站自动化你的 VoiceInk 工作流程"
+            "value": "创建第一个模式，根据你正在使用的 App 或网站自动化你的 Agent Flow 工作流程"
           }
         }
       }
@@ -5233,34 +5233,34 @@
         }
       }
     },
-    "Dismiss the VoiceInk recorder and cancel any active recording.": {
+    "Dismiss the Agent Flow recorder and cancel any active recording.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Aufnahme schließen und aktive Aufnahme abbrechen."
+            "value": "Agent Flow-Aufnahme schließen und aktive Aufnahme abbrechen."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭 VoiceInk 录音器，并取消所有正在进行的录音。"
+            "value": "关闭 Agent Flow 录音器，并取消所有正在进行的录音。"
           }
         }
       }
     },
-    "Dismiss VoiceInk Recorder": {
+    "Dismiss Agent Flow Recorder": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Aufnahme schließen"
+            "value": "Agent Flow-Aufnahme schließen"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭 VoiceInk 录音器"
+            "value": "关闭 Agent Flow 录音器"
           }
         }
       }
@@ -5633,18 +5633,18 @@
         }
       }
     },
-    "e.g. Prakash, VoiceInk": {
+    "e.g. Prakash, Agent Flow": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "z. B. Prakash, VoiceInk"
+            "value": "z. B. Prakash, Agent Flow"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "例如：Prakash, VoiceInk"
+            "value": "例如：Prakash, Agent Flow"
           }
         }
       }
@@ -6183,18 +6183,18 @@
         }
       }
     },
-    "Environment variables available: VOICEINK_SYSTEM_PROMPT, VOICEINK_USER_PROMPT, VOICEINK_FULL_PROMPT. VoiceInk also writes VOICEINK_FULL_PROMPT to stdin for every command.": {
+    "Environment variables available: VOICEINK_SYSTEM_PROMPT, VOICEINK_USER_PROMPT, VOICEINK_FULL_PROMPT. Agent Flow also writes VOICEINK_FULL_PROMPT to stdin for every command.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verfügbare Umgebungsvariablen: VOICEINK_SYSTEM_PROMPT, VOICEINK_USER_PROMPT, VOICEINK_FULL_PROMPT. VoiceInk schreibt außerdem VOICEINK_FULL_PROMPT für jeden Befehl nach stdin."
+            "value": "Verfügbare Umgebungsvariablen: VOICEINK_SYSTEM_PROMPT, VOICEINK_USER_PROMPT, VOICEINK_FULL_PROMPT. Agent Flow schreibt außerdem VOICEINK_FULL_PROMPT für jeden Befehl nach stdin."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可用的环境变量：VOICEINK_SYSTEM_PROMPT、VOICEINK_USER_PROMPT、VOICEINK_FULL_PROMPT。VoiceInk 还会在每次执行命令时将 VOICEINK_FULL_PROMPT 写入 stdin。"
+            "value": "可用的环境变量：VOICEINK_SYSTEM_PROMPT、VOICEINK_USER_PROMPT、VOICEINK_FULL_PROMPT。Agent Flow 还会在每次执行命令时将 VOICEINK_FULL_PROMPT 写入 stdin。"
           }
         }
       }
@@ -6263,18 +6263,18 @@
         }
       }
     },
-    "Experience VoiceInk": {
+    "Experience Agent Flow": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk erleben"
+            "value": "Agent Flow erleben"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "体验 VoiceInk"
+            "value": "体验 Agent Flow"
           }
         }
       }
@@ -6425,18 +6425,18 @@
         }
       }
     },
-    "Export VoiceInk Settings": {
+    "Export Agent Flow Settings": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Einstellungen exportieren"
+            "value": "Agent Flow-Einstellungen exportieren"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导出 VoiceInk 设置"
+            "value": "导出 Agent Flow 设置"
           }
         }
       }
@@ -7230,18 +7230,18 @@
         }
       }
     },
-    "Have feedback, a bug report, or something that feels off? Send a note with system information by email, or join Discord for community discussion. Every report helps make VoiceInk more reliable and easier to use.": {
+    "Have feedback, a bug report, or something that feels off? Send a note with system information by email, or join Discord for community discussion. Every report helps make Agent Flow more reliable and easier to use.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hast du Feedback, einen Fehlerbericht oder stimmt etwas nicht? Sende eine E-Mail mit Systeminformationen oder tritt dem Discord bei. Jeder Bericht hilft, VoiceInk zuverlässiger und einfacher nutzbar zu machen."
+            "value": "Hast du Feedback, einen Fehlerbericht oder stimmt etwas nicht? Sende eine E-Mail mit Systeminformationen oder tritt dem Discord bei. Jeder Bericht hilft, Agent Flow zuverlässiger und einfacher nutzbar zu machen."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "有反馈、错误报告，或觉得哪里不对劲？可以通过电子邮件发送附带系统信息的留言，或加入 Discord 参与社区讨论。每一条报告都会让 VoiceInk 更可靠、更易用。"
+            "value": "有反馈、错误报告，或觉得哪里不对劲？可以通过电子邮件发送附带系统信息的留言，或加入 Discord 参与社区讨论。每一条报告都会让 Agent Flow 更可靠、更易用。"
           }
         }
       }
@@ -7438,18 +7438,18 @@
         }
       }
     },
-    "Import VoiceInk Settings": {
+    "Import Agent Flow Settings": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Einstellungen importieren"
+            "value": "Agent Flow-Einstellungen importieren"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入 VoiceInk 设置"
+            "value": "导入 Agent Flow 设置"
           }
         }
       }
@@ -7663,18 +7663,18 @@
         }
       }
     },
-    "It is recommended to restart VoiceInk for all changes to take full effect.": {
+    "It is recommended to restart Agent Flow for all changes to take full effect.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es wird empfohlen, VoiceInk neu zu starten, damit alle Änderungen vollständig wirksam werden."
+            "value": "Es wird empfohlen, Agent Flow neu zu starten, damit alle Änderungen vollständig wirksam werden."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "建议重新启动 VoiceInk，以使所有更改完全生效。"
+            "value": "建议重新启动 Agent Flow，以使所有更改完全生效。"
           }
         }
       }
@@ -8776,18 +8776,18 @@
         }
       }
     },
-    "Modes help you set up VoiceInk for different writing tasks, workflows, and scenarios.": {
+    "Modes help you set up Agent Flow for different writing tasks, workflows, and scenarios.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modi helfen Ihnen, VoiceInk für verschiedene Schreibaufgaben, Arbeitsabläufe und Szenarien einzurichten."
+            "value": "Modi helfen Ihnen, Agent Flow für verschiedene Schreibaufgaben, Arbeitsabläufe und Szenarien einzurichten."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模式可帮助你针对不同的写作任务、工作流程和使用场景来设置 VoiceInk。"
+            "value": "模式可帮助你针对不同的写作任务、工作流程和使用场景来设置 Agent Flow。"
           }
         }
       }
@@ -10465,18 +10465,18 @@
         }
       }
     },
-    "Pick the microphone VoiceInk should use for recordings.": {
+    "Pick the microphone Agent Flow should use for recordings.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle das Mikrofon aus, das VoiceInk für Aufnahmen verwenden soll."
+            "value": "Wähle das Mikrofon aus, das Agent Flow für Aufnahmen verwenden soll."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选取 VoiceInk 录音时应使用的麦克风。"
+            "value": "选取 Agent Flow 录音时应使用的麦克风。"
           }
         }
       }
@@ -10886,18 +10886,18 @@
         }
       }
     },
-    "Quit VoiceInk": {
+    "Quit Agent Flow": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk beenden"
+            "value": "Agent Flow beenden"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "退出 VoiceInk"
+            "value": "退出 Agent Flow"
           }
         }
       }
@@ -11705,18 +11705,18 @@
         }
       }
     },
-    "Required for VoiceInk shortcuts and app-wide controls to work properly.": {
+    "Required for Agent Flow shortcuts and app-wide controls to work properly.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erforderlich für VoiceInk-Tastaturkürzel und app-weite Steuerung."
+            "value": "Erforderlich für Agent Flow-Tastaturkürzel und app-weite Steuerung."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 的快捷键和全局控制需要此权限才能正常工作。"
+            "value": "Agent Flow 的快捷键和全局控制需要此权限才能正常工作。"
           }
         }
       }
@@ -11785,18 +11785,18 @@
         }
       }
     },
-    "Restart VoiceInk after enabling Screen Recording.": {
+    "Restart Agent Flow after enabling Screen Recording.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk nach dem Aktivieren der Bildschirmaufnahme neu starten."
+            "value": "Agent Flow nach dem Aktivieren der Bildschirmaufnahme neu starten."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启用屏幕录制后，请重新启动 VoiceInk。"
+            "value": "启用屏幕录制后，请重新启动 Agent Flow。"
           }
         }
       }
@@ -13168,18 +13168,18 @@
         }
       }
     },
-    "Start or stop the VoiceInk recorder for voice transcription.": {
+    "Start or stop the Agent Flow recorder for voice transcription.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Aufnahme für Sprachtranskription starten oder stoppen."
+            "value": "Agent Flow-Aufnahme für Sprachtranskription starten oder stoppen."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启动或停止 VoiceInk 录音器，以进行语音转录。"
+            "value": "启动或停止 Agent Flow 录音器，以进行语音转录。"
           }
         }
       }
@@ -13259,7 +13259,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开始第一次录音，看看 VoiceInk 为你节省了多少。"
+            "value": "开始第一次录音，看看 Agent Flow 为你节省了多少。"
           }
         }
       }
@@ -13649,18 +13649,18 @@
         }
       }
     },
-    "Thank you for using VoiceInk": {
+    "Thank you for using Agent Flow": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Danke, dass du VoiceInk verwendest"
+            "value": "Danke, dass du Agent Flow verwendest"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "感谢你使用 VoiceInk"
+            "value": "感谢你使用 Agent Flow"
           }
         }
       }
@@ -13825,18 +13825,18 @@
         }
       }
     },
-    "The key worked, but VoiceInk could not save it securely.": {
+    "The key worked, but Agent Flow could not save it securely.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Schlüssel funktioniert, aber VoiceInk konnte ihn nicht sicher speichern."
+            "value": "Der Schlüssel funktioniert, aber Agent Flow konnte ihn nicht sicher speichern."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "密钥有效，但 VoiceInk 无法安全地存储它。"
+            "value": "密钥有效，但 Agent Flow 无法安全地存储它。"
           }
         }
       }
@@ -14301,18 +14301,18 @@
         }
       }
     },
-    "Toggle VoiceInk Recorder": {
+    "Toggle Agent Flow Recorder": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Aufnahme umschalten"
+            "value": "Agent Flow-Aufnahme umschalten"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "切换 VoiceInk 录音器"
+            "value": "切换 Agent Flow 录音器"
           }
         }
       }
@@ -14641,18 +14641,18 @@
         }
       }
     },
-    "Try a few short samples and see how VoiceInk works before you start.": {
+    "Try a few short samples and see how Agent Flow works before you start.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Probiere ein paar kurze Beispiele aus und sieh dir an, wie VoiceInk funktioniert."
+            "value": "Probiere ein paar kurze Beispiele aus und sieh dir an, wie Agent Flow funktioniert."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开始之前，先试几个简短的示例，看看 VoiceInk 是如何工作的。"
+            "value": "开始之前，先试几个简短的示例，看看 Agent Flow 是如何工作的。"
           }
         }
       }
@@ -14837,19 +14837,19 @@
         }
       }
     },
-    "Use VoiceInk now.": {
+    "Use Agent Flow now.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk jetzt nutzen."
+            "value": "Agent Flow jetzt nutzen."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "立即使用 VoiceInk。"
+            "value": "立即使用 Agent Flow。"
           }
         }
       }
@@ -15196,402 +15196,402 @@
         }
       }
     },
-    "VoiceInk": {
+    "Agent Flow": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk"
+            "value": "Agent Flow"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk"
+            "value": "Agent Flow"
           }
         }
       }
     },
-    "VoiceInk app is not available": {
+    "Agent Flow app is not available": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-App ist nicht verfügbar"
+            "value": "Agent Flow-App ist nicht verfügbar"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk App 不可用"
+            "value": "Agent Flow App 不可用"
           }
         }
       }
     },
-    "VoiceInk automatically understands what you are working with and selects your preferred setup. You can always configure this by editing or creating new modes.": {
+    "Agent Flow automatically understands what you are working with and selects your preferred setup. You can always configure this by editing or creating new modes.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk erkennt automatisch, woran du arbeitest, und wählt deine bevorzugte Konfiguration aus. Du kannst dies jederzeit anpassen, indem du Modi bearbeitest oder neue erstellst."
+            "value": "Agent Flow erkennt automatisch, woran du arbeitest, und wählt deine bevorzugte Konfiguration aus. Du kannst dies jederzeit anpassen, indem du Modi bearbeitest oder neue erstellst."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 会自动识别你正在处理的内容，并选用你偏好的设置。你随时可以通过编辑或创建新模式来进行配置。"
+            "value": "Agent Flow 会自动识别你正在处理的内容，并选用你偏好的设置。你随时可以通过编辑或创建新模式来进行配置。"
           }
         }
       }
     },
-    "VoiceInk can select the right mode from the app you are using and the rules you configure.": {
+    "Agent Flow can select the right mode from the app you are using and the rules you configure.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk kann anhand der verwendeten App und der konfigurierten Regeln den passenden Modus auswählen."
+            "value": "Agent Flow kann anhand der verwendeten App und der konfigurierten Regeln den passenden Modus auswählen."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 可以根据你正在使用的 App 和你配置的规则选择合适的模式。"
+            "value": "Agent Flow 可以根据你正在使用的 App 和你配置的规则选择合适的模式。"
           }
         }
       }
     },
-    "VoiceInk couldn't access its storage location. Your transcriptions will not be saved between sessions.": {
+    "Agent Flow couldn't access its storage location. Your transcriptions will not be saved between sessions.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk konnte nicht auf den Speicherort zugreifen. Deine Transkriptionen werden nicht zwischen Sitzungen gespeichert."
+            "value": "Agent Flow konnte nicht auf den Speicherort zugreifen. Deine Transkriptionen werden nicht zwischen Sitzungen gespeichert."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 无法访问其存储位置。你的转录记录将无法跨会话存储。"
+            "value": "Agent Flow 无法访问其存储位置。你的转录记录将无法跨会话存储。"
           }
         }
       }
     },
-    "VoiceInk Insights": {
+    "Agent Flow Insights": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Einblicke"
+            "value": "Agent Flow-Einblicke"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 使用分析"
+            "value": "Agent Flow 使用分析"
           }
         }
       }
     },
-    "VoiceInk is also open source, so you can inspect every single line of code.": {
+    "Agent Flow is also open source, so you can inspect every single line of code.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk ist auch Open Source, sodass du jede Codezeile einsehen kannst."
+            "value": "Agent Flow ist auch Open Source, sodass du jede Codezeile einsehen kannst."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 还是开源软件，你可以查看每一行代码。"
+            "value": "Agent Flow 还是开源软件，你可以查看每一行代码。"
           }
         }
       }
     },
-    "VoiceInk is Context-Aware": {
+    "Agent Flow is Context-Aware": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk erkennt den Kontext"
+            "value": "Agent Flow erkennt den Kontext"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 支持上下文感知"
+            "value": "Agent Flow 支持上下文感知"
           }
         }
       }
     },
-    "VoiceInk is context-aware.": {
+    "Agent Flow is context-aware.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk erkennt den Kontext."
+            "value": "Agent Flow erkennt den Kontext."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 支持上下文感知。"
+            "value": "Agent Flow 支持上下文感知。"
           }
         }
       }
     },
-    "VoiceInk is Open Source": {
+    "Agent Flow is Open Source": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk ist Open Source"
+            "value": "Agent Flow ist Open Source"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 是开源软件"
+            "value": "Agent Flow 是开源软件"
           }
         }
       }
     },
-    "VoiceInk is private by default": {
+    "Agent Flow is private by default": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk ist standardmäßig privat"
+            "value": "Agent Flow ist standardmäßig privat"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 默认保护隐私"
+            "value": "Agent Flow 默认保护隐私"
           }
         }
       }
     },
-    "VoiceInk is private by default. No data leaves your device unless you opt in.": {
+    "Agent Flow is private by default. No data leaves your device unless you opt in.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk ist standardmäßig privat. Keine Daten verlassen dein Gerät, sofern du dem nicht zustimmst."
+            "value": "Agent Flow ist standardmäßig privat. Keine Daten verlassen dein Gerät, sofern du dem nicht zustimmst."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 默认保护隐私。除非你主动选择，否则任何数据都不会离开你的设备。"
+            "value": "Agent Flow 默认保护隐私。除非你主动选择，否则任何数据都不会离开你的设备。"
           }
         }
       }
     },
-    "VoiceInk Modes": {
+    "Agent Flow Modes": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Modi"
+            "value": "Agent Flow-Modi"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 模式"
+            "value": "Agent Flow 模式"
           }
         }
       }
     },
-    "VoiceInk modes include Dictation, Enhance, Email, Assistant, Rewrite, Ask, Summarize, and Translate.": {
+    "Agent Flow modes include Dictation, Enhance, Email, Assistant, Rewrite, Ask, Summarize, and Translate.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Modi umfassen Diktat, Verbesserung, E-Mail, Assistent, Umschreiben, Fragen, Zusammenfassen und Übersetzen."
+            "value": "Agent Flow-Modi umfassen Diktat, Verbesserung, E-Mail, Assistent, Umschreiben, Fragen, Zusammenfassen und Übersetzen."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 的模式包括听写、润色、邮件、助手、改写、提问、总结和翻译。"
+            "value": "Agent Flow 的模式包括听写、润色、邮件、助手、改写、提问、总结和翻译。"
           }
         }
       }
     },
-    "VoiceInk reads visible screen content to improve the accuracy of transcripts.": {
+    "Agent Flow reads visible screen content to improve the accuracy of transcripts.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk liest sichtbare Bildschirminhalte, um die Genauigkeit der Transkripte zu verbessern."
+            "value": "Agent Flow liest sichtbare Bildschirminhalte, um die Genauigkeit der Transkripte zu verbessern."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 会读取屏幕上的可见内容，以提高转录的准确性。"
+            "value": "Agent Flow 会读取屏幕上的可见内容，以提高转录的准确性。"
           }
         }
       }
     },
-    "VoiceInk recorder dismissed": {
+    "Agent Flow recorder dismissed": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Aufnahme geschlossen"
+            "value": "Agent Flow-Aufnahme geschlossen"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 录音器已关闭"
+            "value": "Agent Flow 录音器已关闭"
           }
         }
       }
     },
-    "VoiceInk recorder toggled": {
+    "Agent Flow recorder toggled": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Aufnahme umgeschaltet"
+            "value": "Agent Flow-Aufnahme umgeschaltet"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已切换 VoiceInk 录音器"
+            "value": "已切换 Agent Flow 录音器"
           }
         }
       }
     },
-    "VoiceInk recording service is not available": {
+    "Agent Flow recording service is not available": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Aufnahmedienst ist nicht verfügbar"
+            "value": "Agent Flow-Aufnahmedienst ist nicht verfügbar"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 录音服务不可用"
+            "value": "Agent Flow 录音服务不可用"
           }
         }
       }
     },
-    "VoiceInk sessions completed": {
+    "Agent Flow sessions completed": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk-Sitzungen abgeschlossen"
+            "value": "Agent Flow-Sitzungen abgeschlossen"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已完成的 VoiceInk 会话"
+            "value": "已完成的 Agent Flow 会话"
           }
         }
       }
     },
-    "VoiceInk temporarily uses the clipboard to paste transcription. When enabled, it restores your previous clipboard content after the selected delay. When disabled, the pasted transcription stays on your clipboard.": {
+    "Agent Flow temporarily uses the clipboard to paste transcription. When enabled, it restores your previous clipboard content after the selected delay. When disabled, the pasted transcription stays on your clipboard.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk nutzt die Zwischenablage vorübergehend zum Einfügen der Transkription. Wenn aktiviert, wird der frühere Inhalt der Zwischenablage nach der gewählten Verzögerung wiederhergestellt. Wenn deaktiviert, bleibt die Transkription in der Zwischenablage."
+            "value": "Agent Flow nutzt die Zwischenablage vorübergehend zum Einfügen der Transkription. Wenn aktiviert, wird der frühere Inhalt der Zwischenablage nach der gewählten Verzögerung wiederhergestellt. Wenn deaktiviert, bleibt die Transkription in der Zwischenablage."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 会临时使用剪贴板来粘贴转录内容。打开后，它会在所选延迟后恢复你之前的剪贴板内容。关闭后，粘贴的转录内容会保留在剪贴板中。"
+            "value": "Agent Flow 会临时使用剪贴板来粘贴转录内容。打开后，它会在所选延迟后恢复你之前的剪贴板内容。关闭后，粘贴的转录内容会保留在剪贴板中。"
           }
         }
       }
     },
-    "VoiceInk uses Accessibility to type transcriptions directly into any app.": {
+    "Agent Flow uses Accessibility to type transcriptions directly into any app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk verwendet Bedienungshilfen, um Transkriptionen direkt in jede App einzugeben."
+            "value": "Agent Flow verwendet Bedienungshilfen, um Transkriptionen direkt in jede App einzugeben."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 使用辅助功能将转录内容直接输入到任何 App 中。"
+            "value": "Agent Flow 使用辅助功能将转录内容直接输入到任何 App 中。"
           }
         }
       }
     },
-    "VoiceInk uses LLMs to enhance transcripts and perform AI actions. Set up an API key before continuing.": {
+    "Agent Flow uses LLMs to enhance transcripts and perform AI actions. Set up an API key before continuing.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk verwendet LLMs, um Transkripte zu verbessern und KI-Aktionen auszuführen. Richte einen API-Schlüssel ein, bevor du fortfährst."
+            "value": "Agent Flow verwendet LLMs, um Transkripte zu verbessern und KI-Aktionen auszuführen. Richte einen API-Schlüssel ein, bevor du fortfährst."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 使用大语言模型润色转录记录并执行 AI 操作。请先设置 API 密钥再继续。"
+            "value": "Agent Flow 使用大语言模型润色转录记录并执行 AI 操作。请先设置 API 密钥再继续。"
           }
         }
       }
     },
-    "VoiceInk uses your microphone to capture your voice.": {
+    "Agent Flow uses your microphone to capture your voice.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk verwendet dein Mikrofon, um deine Stimme aufzunehmen."
+            "value": "Agent Flow verwendet dein Mikrofon, um deine Stimme aufzunehmen."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 使用你的麦克风来采集语音。"
+            "value": "Agent Flow 使用你的麦克风来采集语音。"
           }
         }
       }
     },
-    "VoiceInk vs. typing by hand": {
+    "Agent Flow vs. typing by hand": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk vs. Tippen von Hand"
+            "value": "Agent Flow vs. Tippen von Hand"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 与手动打字对比"
+            "value": "Agent Flow 与手动打字对比"
           }
         }
       }
     },
-    "VoiceInk will download NVIDIA's Parakeet model to set up fast local transcription.": {
+    "Agent Flow will download NVIDIA's Parakeet model to set up fast local transcription.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk lädt das Parakeet-Modell von NVIDIA herunter, um schnelle lokale Transkription einzurichten."
+            "value": "Agent Flow lädt das Parakeet-Modell von NVIDIA herunter, um schnelle lokale Transkription einzurichten."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoiceInk 将下载 NVIDIA 的 Parakeet 模型，以设置快速的本地转录。"
+            "value": "Agent Flow 将下载 NVIDIA 的 Parakeet 模型，以设置快速的本地转录。"
           }
         }
       }
@@ -15873,18 +15873,18 @@
         }
       }
     },
-    "You have saved %@ with VoiceInk": {
+    "You have saved %@ with Agent Flow": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du hast %@ mit VoiceInk gespart"
+            "value": "Du hast %@ mit Agent Flow gespart"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你已使用 VoiceInk 节省了 %@"
+            "value": "你已使用 Agent Flow 节省了 %@"
           }
         }
       }
@@ -15969,18 +15969,18 @@
         }
       }
     },
-    "Your VoiceInk journey starts with your first recording.": {
+    "Your Agent Flow journey starts with your first recording.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine VoiceInk-Reise beginnt mit der ersten Aufnahme."
+            "value": "Deine Agent Flow-Reise beginnt mit der ersten Aufnahme."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的 VoiceInk 之旅从第一次录音开始。"
+            "value": "你的 Agent Flow 之旅从第一次录音开始。"
           }
         }
       }

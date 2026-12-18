@@ -324,7 +324,8 @@ struct RecorderCancelButton: View {
 // MARK: - Processing Indicator
 
 struct ProcessingIndicator: View {
-    @State private var rotation: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var running = false
     let color: Color
 
     var body: some View {
@@ -332,54 +333,88 @@ struct ProcessingIndicator: View {
             .trim(from: 0.1, to: 0.9)
             .stroke(color, lineWidth: 1.5)
             .frame(width: 12, height: 12)
-            .rotationEffect(.degrees(rotation))
-            .onAppear {
-                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) {
-                    rotation = 360
-                }
-            }
+            .rotationEffect(.degrees(running ? 360 : 0))
+            .animation(running ? .linear(duration: 1).repeatForever(autoreverses: false) : nil, value: running)
+            .onChange(of: reduceMotion, initial: true) { _, reduced in running = !reduced }
     }
 }
 
 // MARK: - Progress Dot Animation
 
+/// A single travelling highlight instead of dots that all blink off together.
+/// This sits under the processing label, separate from the live waveform. — GPT-6.3 Astra
 struct ProgressAnimation: View {
     let color: Color
     let animationSpeed: Double
 
-    private let dotCount = 5
-    private let dotSize: CGFloat = 3
-    private let dotSpacing: CGFloat = 2
-
-    @State private var currentDot = 0
-    @State private var timer: Timer?
-
-    init(color: Color = .white, animationSpeed: Double = 0.3) {
-        self.color = color
-        self.animationSpeed = animationSpeed
-    }
-
     var body: some View {
-        HStack(spacing: dotSpacing) {
-            ForEach(0..<dotCount, id: \.self) { index in
-                RoundedRectangle(cornerRadius: dotSize / 2)
-                    .fill(color.opacity(index <= currentDot ? 0.85 : 0.25))
-                    .frame(width: dotSize, height: dotSize)
-            }
-        }
-        .onAppear { startAnimation() }
-        .onDisappear {
-            timer?.invalidate()
-            timer = nil
+        ProcessingDots(color: color, interval: animationSpeed)
+            .frame(width: 23, height: 3)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ProcessingDots: NSViewRepresentable {
+    let color: Color
+    let interval: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeNSView(context: Context) -> ProcessingDotsView { ProcessingDotsView() }
+
+    func updateNSView(_ view: ProcessingDotsView, context: Context) {
+        view.configure(tint: NSColor(color).cgColor, interval: reduceMotion ? nil : interval)
+    }
+}
+
+/// Reuse the same visibility rules as the surf scene. A still row remains
+/// legible when the panel is mirrored or Reduce Motion is enabled. — GPT-6.3 Astra
+@MainActor final class ProcessingDotsView: SurfMotionView {
+    private let dots = (0..<5).map { _ in CALayer() }
+    private var interval: Double?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        for (index, dot) in dots.enumerated() {
+            dot.frame = CGRect(x: index * 5, y: 0, width: 3, height: 3)
+            dot.cornerRadius = 1.5
+            dot.opacity = 0.76
+            layer?.addSublayer(dot)
         }
     }
 
-    private func startAnimation() {
-        timer?.invalidate()
-        currentDot = 0
-        timer = Timer.scheduledTimer(withTimeInterval: animationSpeed, repeats: true) { _ in
-            currentDot = (currentDot + 1) % (dotCount + 2)
-            if currentDot > dotCount { currentDot = -1 }
+    required init?(coder: NSCoder) { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func configure(tint: CGColor, interval: Double?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for dot in dots { dot.backgroundColor = tint }
+        CATransaction.commit()
+        if self.interval != interval {
+            stopMotion()
+            self.interval = interval
+        }
+        updateMotion()
+    }
+
+    override func stopMotion() {
+        for dot in dots { dot.removeAnimation(forKey: "progress") }
+    }
+
+    override func updateMotion() {
+        guard let interval, isVisibleForMotion else { stopMotion(); return }
+        guard dots[0].animation(forKey: "progress") == nil else { return }
+        let now = CACurrentMediaTime()
+        for (index, dot) in dots.enumerated() {
+            let sweep = CAKeyframeAnimation(keyPath: "opacity")
+            sweep.values = [0.32, 1, 0.66, 0.32, 0.32]
+            sweep.keyTimes = [0, 0.21, 0.38, 0.64, 1]
+            sweep.duration = interval * Double(dots.count + 2)
+            sweep.beginTime = dot.convertTime(now, from: nil) - sweep.duration + Double(index) * interval
+            sweep.repeatCount = .infinity
+            dot.add(sweep, forKey: "progress")
         }
     }
 }

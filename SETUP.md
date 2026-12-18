@@ -26,7 +26,7 @@ and companion apps; it is an example, not a requirement for your Mac.
 
 ## First installation
 
-Download [the latest Agent Flow release](https://github.com/EthanSK/AgentFlow/releases/latest), unzip it and move `AgentFlow.app` to Applications. The universal app is Developer ID signed, Apple notarized and stapled. Open it and finish the permissions and model setup below. [Release checksums](https://github.com/EthanSK/AgentFlow/releases/latest) are public.
+Download [the latest Agent Flow release](https://github.com/EthanSK/AgentFlow/releases/latest), unzip it and move **Agent Flow** to Applications. The universal app is Developer ID signed, Apple notarized and stapled. Open it and finish the permissions and model setup below. [Release checksums](https://github.com/EthanSK/AgentFlow/releases/latest) are public.
 
 **Intel Macs:** use a supported cloud transcription provider with your own key. The app's Models page warns that local models do not work reliably on Intel. Apple-silicon Macs can use the downloaded local model without a provider key. A universal executable does not guarantee equal local-model support on both architectures.
 
