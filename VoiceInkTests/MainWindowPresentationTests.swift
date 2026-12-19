@@ -393,7 +393,8 @@ struct MainWindowPresentationTests {
                 }
             }
             .padding(16)
-            .frame(width: 950, height: 500, alignment: .top)
+            .frame(width: MainWindowLayout.logicalWidth, height: MainWindowLayout.logicalMinimumHeight,
+                   alignment: .top)
             .background(SurfScene(selection: .history))
             .environment(\.colorScheme, scheme)
             try withWindow(view) { window in

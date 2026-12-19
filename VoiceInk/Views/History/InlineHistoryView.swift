@@ -503,7 +503,10 @@ struct HistoryEntryHeading: View {
         Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.primary.opacity(0.82))
-            .lineLimit(1)
+            // Keep the time visible in the narrow History window, including
+            // longer local date formats and recording durations. — GPT-6.3 Astra
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var failure: some View {

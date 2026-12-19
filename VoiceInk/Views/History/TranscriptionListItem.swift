@@ -13,7 +13,7 @@ struct TranscriptionListItem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Toggle("", isOn: Binding(
                     get: { isChecked },
                     set: { _ in onToggleCheck() }
@@ -22,7 +22,7 @@ struct TranscriptionListItem: View {
                 .labelsHidden()
 
                 HistoryEntryHeading(transcription: transcription)
-                Spacer()
+                Spacer(minLength: 0)
                 if transcription.duration > 0 {
                     Text(transcription.duration.formatTiming())
                         .font(.system(size: 10, weight: .medium))
@@ -33,6 +33,7 @@ struct TranscriptionListItem: View {
                                 .fill(AppTheme.Surface.cardFill)
                         )
                         .foregroundColor(.secondary)
+                        .fixedSize()
                 }
                 HistoryAudioRetryButton(transcription: transcription)
                 HistoryCopyButtons(text: message.text,
