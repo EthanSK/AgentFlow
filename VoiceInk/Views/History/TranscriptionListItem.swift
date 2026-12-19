@@ -21,10 +21,7 @@ struct TranscriptionListItem: View {
                 .toggleStyle(CircularCheckboxStyle())
                 .labelsHidden()
 
-                Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+                HistoryEntryHeading(transcription: transcription)
                 Spacer()
                 if transcription.duration > 0 {
                     Text(transcription.duration.formatTiming())

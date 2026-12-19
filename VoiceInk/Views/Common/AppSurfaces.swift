@@ -69,7 +69,10 @@ struct HistoryGlass: View {
         let dusk = Color(red: 0.96, green: 0.45, blue: 0.65)
         let solid = opaque || contrast == .increased
         ZStack {
+            // Let the wave show through History without fading the transcript
+            // or the controls. Keep the solid accessibility surface. — GPT-6.3 Astra
             card.fill(AppTheme.Surface.cardFill)
+                .opacity(solid ? 1 : (dark ? 0.76 : 0.82))
             if !solid {
                 card.fill(RadialGradient(colors: [rim.opacity(dark ? 0.10 : 0.05), .clear],
                                          center: .topLeading, startRadius: 0, endRadius: 235))

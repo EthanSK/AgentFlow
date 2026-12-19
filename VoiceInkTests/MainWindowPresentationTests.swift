@@ -343,6 +343,74 @@ struct MainWindowPresentationTests {
         }
     }
 
+    @MainActor @Test func historyFailureBadgeFollowsTheSavedOutcomeEvenWithADraft() throws {
+        let row = Transcription(text: "Failed is a word in this transcript.", duration: 4,
+                                realtimeDraftText: "A saved draft")
+        for status: TranscriptionStatus? in [.completed, .failed, .pending, .recoverableDraft,
+                                             .recoveredAfterInterruption, .canceled, .canceledWithResult, nil] {
+            row.transcriptionStatus = status?.rawValue
+            let renderer = ImageRenderer(content: HistoryEntryHeading(transcription: row)
+                .frame(width: 240, height: 32, alignment: .leading)
+                .background(.white).environment(\.colorScheme, .light))
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            var red = 0
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+                for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if color.redComponent > 0.55 && color.greenComponent < 0.3 && color.blueComponent < 0.4 {
+                        red += 1
+                    }
+                }
+            }
+            #expect((red > 60) == (status == .failed))
+        }
+    }
+
+    @MainActor @Test func historyCardsKeepFailureVisibleAcrossLayouts() throws {
+        let success = Transcription(text: "Meet me by the steps just before high tide.", duration: 6,
+                                    transcriptionStatus: .completed)
+        let failure = Transcription(text: "Transcription failed. The service was unavailable.", duration: 10,
+                                    transcriptionStatus: .failed)
+        let retained = Transcription(text: "Transcription failed. The request timed out.", duration: 18,
+                                     realtimeDraftText: "We can try the sheltered side of the bay.",
+                                     transcriptionStatus: .failed)
+        for scheme in [ColorScheme.dark, .light] {
+            let view = HStack(alignment: .top, spacing: 12) {
+                VStack {
+                    TranscriptionListItem(transcription: failure, isSelected: true, isChecked: false,
+                                          onSelect: {}, onToggleCheck: {})
+                    TranscriptionListItem(transcription: success, isSelected: false, isChecked: true,
+                                          onSelect: {}, onToggleCheck: {})
+                }
+                .frame(width: 284)
+                .background(AppTheme.Surface.window)
+                VStack(spacing: 12) {
+                    ForEach([success, failure, retained], id: \.id) { row in
+                        HistoryCardRow(transcription: row, isExpanded: row.id == retained.id,
+                                       isChecked: false, onToggleExpand: {}, onToggleCheck: {}, onShowInfo: {})
+                            .historyCardSurface()
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 950, height: 500, alignment: .top)
+            .background(SurfScene(selection: .history))
+            .environment(\.colorScheme, scheme)
+            try withWindow(view) { window in
+                let host = try #require(window.contentView)
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                #expect(bitmap.pixelsWide >= 950)
+                if let directory = ProcessInfo.processInfo.environment["VIPP_TEST_HISTORY_LAZY_SNAPSHOTS"] {
+                    let destination = URL(fileURLWithPath: directory)
+                    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+                    let data = try #require(bitmap.representation(using: .png, properties: [:]))
+                    try data.write(to: destination.appendingPathComponent("history-cards-\(scheme).png"))
+                }
+            }
+        }
+    }
+
     @MainActor @Test func historyRetryIsTopLevelAndDoesNotExpandOrCheckTheRow() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         try Data([0]).write(to: url)

@@ -476,6 +476,50 @@ extension View {
     }
 }
 
+/// Ethan wants to spot a failed recording before reading its preview. Both
+/// History layouts use the saved outcome, even when a draft survived. — GPT-6.3 Astra
+struct HistoryEntryHeading: View {
+    let transcription: Transcription
+
+    var body: some View {
+        if transcription.transcriptionStatus == TranscriptionStatus.failed.rawValue {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    failure
+                    timestamp
+                }
+                .fixedSize()
+                VStack(alignment: .leading, spacing: 3) {
+                    failure
+                    timestamp
+                }
+            }
+        } else {
+            timestamp
+        }
+    }
+
+    private var timestamp: some View {
+        Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.primary.opacity(0.82))
+            .lineLimit(1)
+    }
+
+    private var failure: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
+            Text("Failed")
+        }
+        .font(.system(size: 11, weight: .bold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color(red: 0.73, green: 0.115, blue: 0.20), in: Capsule())
+        .fixedSize()
+    }
+}
+
 // MARK: - History Card Row
 
 struct HistoryCardRow: View {
@@ -551,10 +595,7 @@ struct HistoryCardRow: View {
 
             Button(action: onToggleExpand) {
                 HStack {
-                    Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                    HistoryEntryHeading(transcription: transcription)
                     Spacer()
                 }
                 .contentShape(Rectangle())
