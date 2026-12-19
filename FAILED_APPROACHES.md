@@ -1,5 +1,9 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-19 — Assume a stacked status badge leaves enough space for the time
+
+In the first 284-point History render (e3b33117), moving Failed above a one-line date still left “19 Dec at…” in the available width. Even a successful entry could lose part of its time. Keep the duration intact and let the date wrap. Inspect both compact rows alongside the wide cards as in 038eb094.
+
 ## 2026-12-15 — Rely on the initial recorder bitmap alone to start timing the fade
 
 The first full 624 preflight failed on the animated Mini panel. Its largest sampling gap was 106 ms. Replaying one delayed event outside the fade passed. In an isolated app under a short burst of 106 ms main-loop stalls, the original test saw only full opacity and zero. The same load with a bounded scheduling check before retirement captured the panel at 47.5% opacity. The burst proves a way to miss the required frame. It does not identify the work behind the first gap.

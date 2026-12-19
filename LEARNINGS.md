@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-19T20:18:19Z
+**Trigger:** Spot a failed transcription at a glance in either History layout.
+**Symptom:** A failed recording can have a readable draft. The first 284-point compact preview clipped the time beside the new badge.
+**Root cause:** The preview and outcome are independent. A single-line timestamp had too little room beside the badge, duration and action buttons.
+**Fix:** Share HistoryEntryHeading between the two layouts. Read transcriptionStatus, keep the Failed label intact and wrap the date when space runs out. Apply translucency to the card fill alone.
+**Commit:** 038eb09479c72e913e0ef17e35a36508ea21f1d7
+**Guard:** Check historyFailureBadgeFollowsTheSavedOutcomeEvenWithADraft and inspect the dark and light renders from historyCardsKeepFailureVisibleAcrossLayouts for both the time and status.
+---
+
+
+---
 **Date:** 2026-12-18T23:37:54Z
 **Trigger:** Changing the model menu or checking for a dictation upgrade.
 **Symptom:** A recorder could show two different models without explaining which would run next.
