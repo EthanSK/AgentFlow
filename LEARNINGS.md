@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-20T19:23:26Z
+**Trigger:** Select text in Codex during Pause to use Ask in side chat.
+**Symptom:** Agent Flow could take the keyboard back while paused, even on a triple click whose first read found no text.
+**Root cause:** Pause and ordinary keyboard-only typing both set microphoneOff. Selection reads and queued focus attempts can outlast a quick Pause and Resume.
+**Fix:** Carry the original Codex gesture time from LiveSelectionCapture through RecorderTypingFocus. Check actual Pause and the last resume before each automatic return. NewChatRecordingService reports pause from the active session and announces entry to Model Bar without sending selection data.
+**Commit:** febf290361df92d23dc6edecbc8d8d4f09d0a25e
+**Guard:** pausedCodexSelectionKeepsContextAndLeavesKeyboardAlone, queuedAndLateCodexReturnsCannotCrossPauseAndResume, onlyStatusReportsPauseAndOnlyOnAPausedSession and pauseSignalSurvivesImmediateResumeAndOnlyFiresOnEntry.
+---
+
+
+---
 **Date:** 2026-12-19T20:18:19Z
 **Trigger:** Spot a failed transcription at a glance in either History layout.
 **Symptom:** A failed recording can have a readable draft. The first 284-point compact preview clipped the time beside the new badge.

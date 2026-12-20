@@ -1,5 +1,9 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-20 — Infer Pause from a silent microphone
+
+Both keyboard-only typing and Pause set `microphoneOff`. The voice-only capture check excludes paused sessions too. Using either flag for Codex focus would misclassify one of those states. Checking only when the text arrives also misses a Pause followed by a quick Resume. Keep the original gesture time through the empty triple-click and queued return paths. See `queuedAndLateCodexReturnsCannotCrossPauseAndResume` in febf2903.
+
 ## 2026-12-19 — Assume a stacked status badge leaves enough space for the time
 
 In the first 284-point History render (e3b33117), moving Failed above a one-line date still left “19 Dec at…” in the available width. Even a successful entry could lose part of its time. Keep the duration intact and let the date wrap. Inspect both compact rows alongside the wide cards as in 038eb094.
