@@ -76,6 +76,44 @@ struct GeminiTranscribeTests {
         #expect(!selected.contains("multi\nline"))
     }
 
+    @Test @MainActor func geminiLiveStylesPreserveSpeechTimingAroundLateContext() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for style in GeminiTranscribeConfiguration.Style.allCases {
+            let session = RecordingSession()
+            var decoder = GeminiTranscriptAccumulator(style: style)
+            // Replay Gemini previews through the recorder's normal callback boundary.
+            // The dates are arrival times, never provider word offsets. — GPT-6.3 Astra
+            for (index, text) in ["first", "first second", "first second third"].enumerated() {
+                let preview = try #require(decoder.receive(["interimInputTranscription": ["text": text]]))
+                session.recordSpeechActivity(preview, at: start.addingTimeInterval(Double(index)))
+                session.partialTranscript = preview
+            }
+            let shot = try #require(LiveSelectionReference(screenshotURL: URL(fileURLWithPath: "/tmp/later.png")))
+            let selection = try #require(LiveSelectionReference("earlier highlight"))
+            session.recordLiveSelection(shot.timed(at: start.addingTimeInterval(1.5)))
+            session.recordLiveSelection(selection.timed(at: start.addingTimeInterval(0.5)))
+            session.endLiveSelectionCapture(at: start.addingTimeInterval(3))
+
+            // Smart replaces the document. Verbatim appends completed segments.
+            _ = decoder.receive(["inputTranscription": ["text": "first second"]])
+            let last = style == .smart ? "first second third" : "third"
+            _ = decoder.receive(["inputTranscription": ["text": last]])
+            let final = try #require(decoder.completedText(in: ["generationComplete": true]))
+            let xml = LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
+                                                          with: final, includeTiming: true)
+            let events = AgentFlowPromptViewer.events(xml)
+            #expect(events.map(\.tag) == ["speech", "codex_selection", "speech", "local_screenshot", "speech"])
+            let speech = events.filter { $0.tag == "speech" }
+            #expect(speech.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) } == ["first", "second", "third"])
+            let times = ["1800000000.000", "1800000001.000", "1800000002.000"]
+            #expect(speech.compactMap { $0.attributes["start_at"] } == times)
+            #expect(speech.compactMap { $0.attributes["end_at"] } == times)
+            #expect(speech.allSatisfy {
+                $0.attributes["timing"] == "approximate" && $0.attributes["timing_basis"] == "transcript_updates"
+            })
+        }
+    }
+
     @Test func smartFinalReplacesEarlierTextAndInterimNeverBecomesFinal() {
         var accumulator = GeminiTranscriptAccumulator(style: .smart)
         #expect(accumulator.receive(["interimInputTranscription": ["text": "delete the paragraph"]]) == "delete the paragraph")
