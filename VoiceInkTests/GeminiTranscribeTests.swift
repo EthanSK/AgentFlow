@@ -84,7 +84,8 @@ struct GeminiTranscribeTests {
             // Replay Gemini previews through the recorder's normal callback boundary.
             // The dates are arrival times, never provider word offsets. — GPT-6.3 Astra
             for (index, text) in ["first", "first second", "first second third"].enumerated() {
-                let preview = try #require(decoder.receive(["interimInputTranscription": ["text": text]]))
+                let update = decoder.receive(["interimInputTranscription": ["text": text]])
+                let preview = try #require(update)
                 session.recordSpeechActivity(preview, at: start.addingTimeInterval(Double(index)))
                 session.partialTranscript = preview
             }
