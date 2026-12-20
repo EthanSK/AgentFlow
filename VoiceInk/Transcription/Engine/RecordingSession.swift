@@ -419,9 +419,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     // callback synchronously re-enters `endTypingRun()` and must reuse that
     // boundary's placement instead of a later live partial.
     private var typedRunCommitPlacement: TypedRunPlacement?
-    private var speechRunStartedAt: Date? { didSet { hudContextPreviewCache = nil } }
-    private var lastSpeechActivityAt: Date? { didSet { hudContextPreviewCache = nil } }
-    private var pendingSpeechAnchor = "" { didSet { hudContextPreviewCache = nil } }
+    private var pendingSpeechTiming: LiveSelectionReference? { didSet { hudContextPreviewCache = nil } }
     private var speechTimingTask: Task<Void, Never>?
     private var contextCaptureEndedAt: Date?
     private struct HUDContextHeightKey: Hashable {
@@ -554,9 +552,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         // The editable run is never in this committed list, so it cannot appear
         // twice (editor plus read-only timeline) or jump while it is edited.
         var references = liveSelectionReferences
-        if let started = speechRunStartedAt, let ended = lastSpeechActivityAt {
-            references.append(.speechTiming(after: pendingSpeechAnchor, startedAt: started, endedAt: ended))
-        }
+        if let pendingSpeechTiming { references.append(pendingSpeechTiming) }
         references = annotatedReferences(references, endedAt: nil)
         // Display edits only; the provider partial, recovery journal and capture
         // anchors remain original evidence. Final processing uses the same reducer.
@@ -574,9 +570,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     /// to avoid showing it twice, so it is not a durable recovery source.
     var liveSelectionReferencesForRecovery: [LiveSelectionReference] {
         var references = liveSelectionReferences
-        if let started = speechRunStartedAt, let ended = lastSpeechActivityAt {
-            references.append(.speechTiming(after: pendingSpeechAnchor, startedAt: started, endedAt: ended))
-        }
+        if let pendingSpeechTiming { references.append(pendingSpeechTiming) }
         // Still-editable words are recoverable as if committed at this snapshot,
         // i.e. after all speech the snapshot is interleaved with.
         references += uncommittedTypedRunReferences
@@ -587,7 +581,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     /// the observed live words of its anchor; it never claims audio/word alignment.
     private enum TypedRunPlacement {
         /// Enter, blur, or a highlight/screenshot: the live speech observed at that boundary.
-        case after(String)
+        case after(String, limit: Int? = nil, index: Int? = nil)
         /// Capture end (or a snapshot of a still-editable run): after every captured
         /// word, including a final provider tail that never appeared as a partial.
         case afterAllSpeech
@@ -598,7 +592,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
               let run = LiveSelectionReference(typedText: typedInput) else { return nil }
         let placed: LiveSelectionReference
         switch placement {
-        case .after(let speech): placed = run.anchored(after: speech)
+        case .after(let speech, let limit, _): placed = run.anchored(after: speech).limitingSpeech(to: limit)
         case .afterAllSpeech: placed = run.anchoredAfterAllSpeech(observed: partialTranscript)
         }
         // First and latest real edits, never the commit/seal time.
@@ -661,7 +655,13 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         if !typedInput.isEmpty { typedInput = "" }
         typedRunStartedAt = nil
         typedRunLatestEditAt = nil
-        if let run { liveSelectionReferences.append(run) }
+        if let run {
+            if case .after(_, _, let index?) = placement {
+                liveSelectionReferences.insert(run, at: index)
+            } else {
+                liveSelectionReferences.append(run)
+            }
+        }
     }
 
     /// Commit at a boundary that the session, not the editor, observed. A focused
@@ -687,9 +687,11 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             outlineActivity?.addText(units: bytes - outlineSpeechHighWaterBytes, at: date)
             outlineSpeechHighWaterBytes = bytes
         }
-        if speechRunStartedAt == nil { speechRunStartedAt = date }
-        lastSpeechActivityAt = date
-        pendingSpeechAnchor = transcript
+        if pendingSpeechTiming == nil {
+            pendingSpeechTiming = .speechTiming(after: transcript, startedAt: date, endedAt: date)
+        } else {
+            pendingSpeechTiming?.recordSpeechUpdate(transcript, at: date)
+        }
         speechTimingTask?.cancel()
         speechTimingTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(5)) } catch { return }
@@ -700,13 +702,9 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     func flushSpeechTiming() {
         speechTimingTask?.cancel()
         speechTimingTask = nil
-        guard let started = speechRunStartedAt, let ended = lastSpeechActivityAt else { return }
-        liveSelectionReferences.append(.speechTiming(
-            after: pendingSpeechAnchor, startedAt: started, endedAt: ended
-        ))
-        speechRunStartedAt = nil
-        lastSpeechActivityAt = nil
-        pendingSpeechAnchor = ""
+        guard let pendingSpeechTiming else { return }
+        liveSelectionReferences.append(pendingSpeechTiming)
+        self.pendingSpeechTiming = nil
     }
 
     // Make the realtime HUD visible as soon as the frozen Mode selects a streaming
@@ -1108,8 +1106,13 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         // interleaving keeps anchors monotonic, so a later prose anchor would push
         // this gesture-time highlight forward. A pre-attachment highlight is placed
         // before all speech separately, so its prose simply commits at live speech.
-        sealFocusedEditorAndCommitTypingRun(.after(precedesSpeech ? partialTranscript : gestureSpeech))
-        let anchored = reference.anchored(after: precedesSpeech ? "" : gestureSpeech)
+        let limit = precedesSpeech ? nil : reference.screenshotSpeechLimit(
+            in: liveSelectionReferences, pending: pendingSpeechTiming
+        )
+        let anchored = reference.anchored(after: precedesSpeech ? "" : gestureSpeech).limitingSpeech(to: limit)
+        let slot = precedesSpeech ? nil : anchored.captureIndex(in: liveSelectionReferences)
+        sealFocusedEditorAndCommitTypingRun(.after(precedesSpeech ? partialTranscript : gestureSpeech,
+                                                   limit: limit, index: slot))
         // Distinct highlights at the same speech anchor are still a reading
         // trail. Preserve every gesture in capture order, even across silence
         // or a screenshot; the receiving agent decides which cues matter.
@@ -1118,7 +1121,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             // marker or typed run. Its chronology still precedes those words.
             liveSelectionReferences.insert(anchored, at: 0)
         } else {
-            liveSelectionReferences.append(anchored)
+            liveSelectionReferences.insert(anchored, at: anchored.captureIndex(in: liveSelectionReferences))
         }
         noteRealtimeSessionActivity()
         typingFocus.returnAfterContext(focusReturn)

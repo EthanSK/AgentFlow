@@ -2709,6 +2709,95 @@ struct RecorderTypedInputTests {
         #expect(plain == "typed & exact")
     }
 
+    @Test @MainActor func splitSpeechUsesObservedUpdatesAcrossContextAndRecovery() throws {
+        let session = RecordingSession()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func hear(_ text: String, _ offset: TimeInterval) {
+            session.recordSpeechActivity(text, at: start.addingTimeInterval(offset))
+            session.partialTranscript = text
+        }
+        hear("first", 0)
+        hear("first part", 0.5)
+        let id = UUID()
+        let drag = start.addingTimeInterval(1)
+        let selected = try #require(LiveSelectionReference("A & <B>"))
+        session.recordLiveSelection(selected.timed(at: drag).identifiedForCapture(id))
+        hear("first part second", 1.5)
+        session.updateTypedInput("typed", at: start.addingTimeInterval(1.6))
+        session.endTypingRun()
+        hear("first part second third", 2)
+        let shot = try #require(LiveSelectionReference(screenshotURL: URL(fileURLWithPath: "/tmp/one & two.png")))
+        session.recordLiveSelection(shot.timed(at: start.addingTimeInterval(2.5)))
+        hear("first part second third fourth", 3)
+        session.recordLiveSelection(selected.timed(at: start.addingTimeInterval(3.1)))
+        session.recordLiveSelection(selected.timed(at: start.addingTimeInterval(3.2)))
+        hear("first part second third fourth fifth", 4)
+        let image = try #require(LiveSelectionReference(codexSelectionImageURL: URL(fileURLWithPath: "/tmp/drag.png")))
+        #expect(session.attachLiveSelectionImage(image.timed(at: drag), after: id, spokenAnchor: "first part"))
+        let recovery = LiveSelectionReference.interleaving(session.liveSelectionReferencesForRecovery,
+            with: session.partialTranscript, includeTiming: true)
+        session.endLiveSelectionCapture(at: start.addingTimeInterval(5))
+        let xml = LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
+            with: session.partialTranscript, includeTiming: true)
+        #expect(xml == recovery)
+        #expect(XMLParser(data: Data("<root>\\(xml)</root>".utf8)).parse())
+        let events = AgentFlowPromptViewer.events(xml)
+        #expect(events.map(\\.tag) == ["speech", "codex_selection", "app_selection_image", "speech",
+            "typed_text", "speech", "local_screenshot", "speech", "codex_selection", "codex_selection", "speech"])
+        let speech = events.filter { $0.tag == "speech" }
+        #expect(speech.map(\\.text) == ["first part", "second", "third", "fourth", "fifth"])
+        #expect(speech.map { $0.attributes["start_at"] } == ["1800000000.000", "1800000001.500",
+                                                            "1800000002.000", "1800000003.000", "1800000004.000"])
+        #expect(speech.map { $0.attributes["end_at"] } == ["1800000000.500", "1800000001.500",
+                                                          "1800000002.000", "1800000003.000", "1800000004.000"])
+        #expect(speech.allSatisfy { $0.attributes["timing_basis"] == "transcript_updates" })
+        #expect(events[1].attributes["captured_at"] == events[2].attributes["captured_at"])
+        #expect(!LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
+            with: session.partialTranscript).contains("timing_basis"))
+    }
+
+    @Test @MainActor func lateScreenshotUsesSaveTimeAcrossSpeechAndSelection() throws {
+        let session = RecordingSession()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        session.recordSpeechActivity("before", at: start)
+        session.partialTranscript = "before"
+        session.recordSpeechActivity("before after", at: start.addingTimeInterval(2))
+        session.partialTranscript = "before after"
+        let selection = try #require(LiveSelectionReference("later"))
+        session.recordLiveSelection(selection.timed(at: start.addingTimeInterval(3)))
+        session.flushSpeechTiming()
+        let shot = try #require(LiveSelectionReference(screenshotURL: URL(fileURLWithPath: "/tmp/earlier.png")))
+        session.recordLiveSelection(shot.timed(at: start.addingTimeInterval(1)), spokenAnchor: "before after")
+        session.endLiveSelectionCapture()
+        let xml = LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
+            with: session.partialTranscript, includeTiming: true)
+        let events = AgentFlowPromptViewer.events(xml)
+        #expect(events.map(\\.tag) == ["speech", "local_screenshot", "speech", "codex_selection"])
+        #expect(events.filter { $0.tag == "speech" }.map(\\.text) == ["before", "after"])
+        #expect(events.first?.attributes["end_at"] == "1800000000.000")
+        #expect(events.last?.attributes["captured_at"] == "1800000003.000")
+    }
+
+    @Test @MainActor func speechEditsRemapUpdateCountsAndKeepFinalTailBroad() throws {
+        let session = RecordingSession()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        session.recordSpeechActivity("keep wrong", at: start)
+        session.partialTranscript = "keep wrong"
+        session.recordLiveSelection(try #require(LiveSelectionReference("quote")).timed(at: start.addingTimeInterval(1)))
+        let last = "keep wrong backspace next"
+        session.recordSpeechActivity(last, at: start.addingTimeInterval(2))
+        session.partialTranscript = last
+        session.endLiveSelectionCapture()
+        let edits = SpokenBackspace.apply(last + " tail")
+        let refs = session.liveSelectionReferencesForDelivery.map { $0.reanchored(after: edits) }
+        let xml = LiveSelectionReference.interleaving(refs, with: edits.text, includeTiming: true)
+        let speech = AgentFlowPromptViewer.events(xml).filter { $0.tag == "speech" }
+        #expect(speech.map(\\.text) == ["keep", "next", "tail"])
+        #expect(speech.first?.attributes["end_at"] == "1800000000.000")
+        #expect(speech.last?.attributes["timing_basis"] == "run_fallback")
+        #expect(speech.last?.attributes["end_at"] == "1800000002.000")
+    }
+
     @Test @MainActor func timingFlushUsesLastActivityNotDebounceExpiryAndDoesNotDuplicate() {
         let session = RecordingSession()
         let date = Date(timeIntervalSince1970: 1_800_000_000)

@@ -82,6 +82,13 @@ struct LiveSelectionReference: Equatable, Sendable {
     private var runStartedAt: Date?
     private var speechBoundary = false
     private var speechTimingSource = "approximate"
+    // The live transcript is cumulative. Keep only counts and callback times,
+    // never a copy of every growing transcript. — GPT-6.3 Astra
+    private struct SpeechUpdate: Equatable, Sendable {
+        let words: Int
+        let at: Date
+    }
+    private var speechUpdates: [SpeechUpdate] = []
     private var potentialTTS = false
     private var spokenPrefix = ""
     // Anchors are immutable snapshots. Counting the entire cumulative prefix on
@@ -200,10 +207,14 @@ struct LiveSelectionReference: Equatable, Sendable {
 
     func anchored(after spokenText: String) -> Self {
         var copy = self
-        copy.spokenPrefix = spokenText
-        copy.anchoredWordCount = spokenText.split(whereSeparator: \.isWhitespace).count
-        copy.followsAllSpeech = false
+        copy.setAnchor(spokenText)
         return copy
+    }
+
+    private mutating func setAnchor(_ spokenText: String) {
+        spokenPrefix = spokenText
+        anchoredWordCount = spokenText.split(whereSeparator: \.isWhitespace).count
+        followsAllSpeech = false
     }
 
     /// For a boundary known to come after all captured audio (capture end).
@@ -229,7 +240,69 @@ struct LiveSelectionReference: Equatable, Sendable {
         marker.typedText = nil
         marker.speechBoundary = true
         marker.speechTimingSource = sessionWindow ? "session_window" : "approximate"
-        return marker.anchored(after: transcript).timed(at: endedAt, startedAt: startedAt)
+        marker.runStartedAt = startedAt
+        if sessionWindow {
+            marker.setAnchor(transcript)
+            marker.capturedAt = endedAt
+        } else {
+            marker.recordSpeechUpdate(transcript, at: endedAt)
+        }
+        return marker
+    }
+
+    mutating func recordSpeechUpdate(_ transcript: String, at date: Date) {
+        setAnchor(transcript)
+        capturedAt = date
+        speechUpdates.append(SpeechUpdate(words: anchoredWordCount, at: date))
+    }
+
+    // A highlight can split one recognition run into many XML fragments. Use
+    // actual updates on either side of the split. A revised prefix or a final
+    // tail can lack such a boundary. Keep the broad run in that case instead
+    // of interpolating audio times from word counts. — GPT-6.3 Astra
+    private func fragmentWindow(after lower: Int, through upper: Int) -> (start: Date, end: Date)? {
+        guard upper <= anchoredWordCount, let start = runStartedAt, let end = capturedAt,
+              let first = speechUpdates.firstIndex(where: { $0.words > lower }),
+              let last = upper == anchoredWordCount ? speechUpdates.indices.last
+                  : speechUpdates.firstIndex(where: { $0.words >= upper }),
+              first <= last, speechUpdates[last].words == upper,
+              speechUpdates[first...last].allSatisfy({ $0.words > lower && $0.words <= upper })
+        else { return nil }
+        let from = first == 0 ? start : speechUpdates[first].at
+        let to = speechUpdates[last].at
+        guard start <= from, from <= to, to <= end else { return nil }
+        return (from, to)
+    }
+
+    // macOS can publish screenshot metadata after more words have appeared.
+    // A delayed scan must not pull those words in front of the picture. Use the
+    // same observed counts as speech export, including across Pause. — GPT-6.3 Astra
+    func screenshotSpeechLimit(in references: [Self], pending: Self?) -> Int? {
+        guard isScreenshot, let saved = capturedAt else { return nil }
+        if let pending, let update = pending.speechUpdates.last(where: { $0.at <= saved }) {
+            return update.words
+        }
+        for run in references.reversed() where run.speechBoundary {
+            if let update = run.speechUpdates.last(where: { $0.at <= saved }) { return update.words }
+        }
+        return pending != nil || references.contains(where: { !$0.speechUpdates.isEmpty }) ? 0 : nil
+    }
+
+    // Reads of a gesture and a screenshot can finish in either order. Keep
+    // same-time captures stable, including a drag's text and picture. Typing
+    // is placed at commit, never sorted by its last edit. — GPT-6.3 Astra
+    func captureIndex(in references: [Self]) -> Int {
+        guard let capturedAt else { return references.endIndex }
+        return references.firstIndex {
+            $0.isTypedText ? $0.spokenWordCount > spokenWordCount : ($0.capturedAt ?? capturedAt) > capturedAt
+        } ?? references.endIndex
+    }
+
+    func limitingSpeech(to count: Int?) -> Self {
+        guard let count, count < anchoredWordCount else { return self }
+        var copy = self
+        copy.anchoredWordCount = count
+        return copy
     }
 
     /// Recognition callbacks can be late or revised; these are conservative utterance
@@ -286,6 +359,11 @@ struct LiveSelectionReference: Equatable, Sendable {
     func reanchored(after edits: SpokenBackspace.Result) -> Self {
         var copy = self
         copy.anchoredWordCount = edits.wordCount(before: anchoredWordCount)
+        if edits.commandCount > 0 {
+            copy.speechUpdates = speechUpdates.map {
+                SpeechUpdate(words: edits.wordCount(before: $0.words), at: $0.at)
+            }
+        }
         return copy
     }
 
@@ -457,7 +535,7 @@ struct LiveSelectionReference: Equatable, Sendable {
             // stays unavailable rather than receiving invented dates.
             let timing = speechTimings.first(where: { $0.spokenWordCount >= wordCount })
                 ?? speechTimings.last
-            guard let started = timing?.runStartedAt, let ended = timing?.capturedAt,
+            guard let timing, let started = timing.runStartedAt, let ended = timing.capturedAt,
                   started <= ended else {
                 return "<speech timing=\"unavailable\">\n\n"
                     + xmlEscaped(speech, attribute: false) + "\n\n</speech>"
@@ -465,11 +543,19 @@ struct LiveSelectionReference: Equatable, Sendable {
             // Recognition callbacks are delayed and may revise words. These are
             // observed transcript-activity ranges, never precise audio alignment.
             // session_window explicitly means the broader composing-session bounds.
-            let timingSource = timing?.speechTimingSource ?? "approximate"
-            let tag = timing?.potentialTTS == true ? "potential_tts" : "speech"
-            let note = timing?.potentialTTS == true
+            let window = timing.fragmentWindow(after: lastWordCount, through: wordCount)
+            let basis: String
+            if let window, window.start != started || window.end != ended {
+                basis = " timing_basis=\"transcript_updates\""
+            } else if window == nil, timing.speechTimingSource == "approximate" {
+                basis = " timing_basis=\"run_fallback\""
+            } else {
+                basis = ""
+            }
+            let tag = timing.potentialTTS ? "potential_tts" : "speech"
+            let note = timing.potentialTTS
                 ? " overlap_timing=\"utterance_window\" reason=\"possible_unrelated_tts\" note=\"May include unrelated text-to-speech from another chat; ignore only words that do not fit my request. My own speech may be included.\"" : ""
-            return "<\(tag) start_at=\"\(timestamp(started))\" end_at=\"\(timestamp(ended))\" timing=\"\(timingSource)\"\(note)>\n\n"
+            return "<\(tag) start_at=\"\(timestamp(window?.start ?? started))\" end_at=\"\(timestamp(window?.end ?? ended))\"\(basis) timing=\"\(timing.speechTimingSource)\"\(note)>\n\n"
                 + xmlEscaped(speech, attribute: false) + "\n\n</\(tag)>"
         }
         for reference in references {
