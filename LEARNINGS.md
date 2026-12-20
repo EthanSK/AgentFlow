@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-20T21:26:38Z
+**Trigger:** Speak across highlights, typing and screenshots in one recognition run.
+**Symptom:** Separate speech fragments could carry the same broad interval. A late selection image could appear after a newer screenshot.
+**Root cause:** Only the first and last transcript updates survived a run. Context completion order could differ from the original gesture or file creation order.
+**Fix:** Keep word counts and dates on the existing speech marker. For splits supported by observed updates, use timing_basis=transcript_updates. Mark unsupported splits or a final unstreamed tail as run_fallback. Both remain approximate and cannot prove when words were spoken. Limit late context to the speech observed by capture time and keep text and image from one drag together. Preserve edit times and typing commit order.
+**Commit:** a75f30bd6b0903ec329d44631cc986716b8379e8
+**Guard:** RecorderTypedInputTests.splitSpeechUsesObservedUpdatesAcrossContextAndRecovery, delayedSelectionImageStaysAheadOfNewerScreenshot, lateScreenshotUsesSaveTimeAcrossSpeechAndSelection, speechEditsRemapUpdateCountsAndKeepFinalTailBroad, productionPipelineArchivesTypedRunsWhereTheyWereCommitted.
+---
+
+
+---
 **Date:** 2026-12-20T19:23:26Z
 **Trigger:** Select text in Codex during Pause to use Ask in side chat.
 **Symptom:** Agent Flow could take the keyboard back while paused, even on a triple click whose first read found no text.
