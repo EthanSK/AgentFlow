@@ -8,6 +8,7 @@
 **Fix:** Keep word counts and dates on the existing speech marker. For splits supported by observed updates, use timing_basis=transcript_updates. Mark unsupported splits or a final unstreamed tail as run_fallback. Both remain approximate and cannot prove when words were spoken. Limit late context to the speech observed by capture time and keep text and image from one drag together. Preserve edit times and typing commit order.
 **Commit:** a75f30bd6b0903ec329d44631cc986716b8379e8
 **Guard:** RecorderTypedInputTests.splitSpeechUsesObservedUpdatesAcrossContextAndRecovery, delayedSelectionImageStaysAheadOfNewerScreenshot, lateScreenshotUsesSaveTimeAcrossSpeechAndSelection, speechEditsRemapUpdateCountsAndKeepFinalTailBroad, productionPipelineArchivesTypedRunsWhereTheyWereCommitted.
+**Verification:** A highlight can fall inside the outer bounds of two identical speech windows. Check both windows separately and compare capture times across all text selections, selection images and screenshots. Matching the saved XML to the delivered markers only checks delivery. Even in-order transcript updates can lag the recorded words. GeminiTranscribeTests.geminiLiveStylesPreserveSpeechTimingAroundLateContext (bd96b718) checks Smart and Verbatim with reversed context delivery and synthetic preview times. Use the original audio to check speech alignment.
 ---
 
 
