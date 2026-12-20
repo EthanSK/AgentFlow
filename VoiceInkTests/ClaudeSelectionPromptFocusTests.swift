@@ -38,7 +38,7 @@ struct ClaudeSelectionPromptFocusTests {
                                  encoding: .utf8)
         let commit = try #require(capture.range(of: "self.onCapture(captured.timed"))
         let prepare = try #require(capture.range(of: "await ClaudeSelectionPromptFocus.prepare"))
-        let returnToTyping = try #require(capture.range(of: "self.onReturnTypingFocus()",
+        let returnToTyping = try #require(capture.range(of: "self.onReturnTypingFocus(.automatic)",
                                                        range: prepare.upperBound..<capture.endIndex))
         #expect(commit.lowerBound < prepare.lowerBound && prepare.lowerBound < returnToTyping.lowerBound)
         let stop = try #require(capture.range(of: "func stop()"))

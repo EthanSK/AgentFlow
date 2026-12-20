@@ -361,6 +361,15 @@ final class RecorderTypingFocus: ObservableObject {
     private weak var preferredEditor: RecorderTypingTextView?
     private let editors = NSHashTable<RecorderTypingTextView>.weakObjects()
     private let automaticReturnEnabled: () -> Bool
+    // A Codex selection can finish reading after Pause or even after Resume.
+    // Keep its original gesture time through every automatic retry. — GPT-6.3 Astra
+    enum ContextReturn {
+        case automatic
+        case codex(gestureStartedAt: Date)
+        case deferred
+    }
+
+    private let canReturnFromCodex: (Date) -> Bool
     private let canAutomaticallyReturn: () -> Bool
     private let canFocus: () -> Bool
     private let mouseButtonsPressed: () -> Bool
@@ -381,6 +390,7 @@ final class RecorderTypingFocus: ObservableObject {
     init(automaticReturnEnabled: @escaping () -> Bool = {
         RecorderTypingFocus.automaticReturnEnabled(in: .standard)
     }, canAutomaticallyReturn: @escaping () -> Bool = { true },
+         canReturnFromCodex: @escaping (Date) -> Bool = { _ in true },
          canFocus: @escaping () -> Bool = { true },
          mouseButtonsPressed: @escaping () -> Bool = { NSEvent.pressedMouseButtons != 0 },
          postKeyboardReturnState: @escaping (Bool) -> Void = { returnsKeyboard in
@@ -392,6 +402,7 @@ final class RecorderTypingFocus: ObservableObject {
          retryDelay: UInt64 = 50_000_000, maximumAttempts: Int = 40) {
         self.automaticReturnEnabled = automaticReturnEnabled
         self.canAutomaticallyReturn = canAutomaticallyReturn
+        self.canReturnFromCodex = canReturnFromCodex
         self.canFocus = canFocus
         self.mouseButtonsPressed = mouseButtonsPressed
         self.postKeyboardReturnState = postKeyboardReturnState
@@ -449,13 +460,22 @@ final class RecorderTypingFocus: ObservableObject {
         postKeyboardReturnState(returnsKeyboard)
     }
 
-    func returnAfterContext() {
+    private func allowsReturn(_ source: ContextReturn) -> Bool {
+        guard automaticReturnEnabled(), canAutomaticallyReturn() else { return false }
+        switch source {
+        case .automatic: return true
+        case .codex(let startedAt): return canReturnFromCodex(startedAt)
+        case .deferred: return false
+        }
+    }
+
+    func returnAfterContext(_ source: ContextReturn = .automatic) {
         // Remembered typing opt-in is not current typing mode. Microphone-on
         // speech must leave the system/Codex caret alone after every highlight.
-        guard isEnabled, automaticReturnEnabled(), canAutomaticallyReturn() else { return }
+        guard isEnabled, allowsReturn(source) else { return }
         // An initial highlight can arrive before the editor mounts. It must not
         // replace the pending explicit startup with a return to a nil editor.
-        scheduleReturn(initial: initialFocusPending)
+        scheduleReturn(initial: initialFocusPending, source: source)
     }
 
     func disable(releaseKeyboard: Bool = true) {
@@ -471,7 +491,7 @@ final class RecorderTypingFocus: ObservableObject {
         }
     }
 
-    private func scheduleReturn(initial: Bool) {
+    private func scheduleReturn(initial: Bool, source: ContextReturn = .automatic) {
         generation &+= 1
         let expectedGeneration = generation
         returnTask?.cancel()
@@ -506,7 +526,7 @@ final class RecorderTypingFocus: ObservableObject {
                       self.generation == expectedGeneration else { return }
                 // Recheck the explicit opt-out at the actual focus boundary;
                 // it cannot cancel an explicitly requested keyboard-mode start.
-                guard initial || (self.automaticReturnEnabled() && self.canAutomaticallyReturn()) else {
+                guard initial || self.allowsReturn(source) else {
                     outcome = "automatic-return-disabled-or-voice-only"
                     return
                 }

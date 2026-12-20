@@ -426,6 +426,50 @@ struct NewChatRecordingTests {
         #expect(NewChatRecordingRequest.decode(object: id.uuidString, userInfo: missing) == nil)
     }
 
+    @Test func onlyStatusReportsPauseAndOnlyOnAPausedSession() throws {
+        let f = Fixture()
+        f.coordinator.receive(.init(id: UUID(), sentAt: f.time, action: .recordingStatus))
+        var status = try #require(f.statuses.last)
+        let session = RecordingSession()
+        session.microphoneOff = true
+        for state in [RecordingState.recording, .paused, .recording] {
+            session.liveRecordingState = state
+            let reply = status.replyFields(providerPID: 42, recording: false, starting: false,
+                                           paused: session.liveRecordingState == .paused)
+            #expect(reply["paused"] as? Bool == (state == .paused))
+            #expect(reply["recording"] as? Bool == false)
+            #expect(reply["stopping"] as? Bool == false)
+        }
+        for action in [NewChatRecordingRequest.Action.start, .startRecording, .stopRecording,
+                       .sendToCurrentCodexChat, .sendToNewCodexChat] {
+            status.action = action
+            #expect(status.replyFields(providerPID: 42, recording: false, starting: false, paused: true)["paused"] == nil)
+        }
+        #expect(f.starts == 0 && f.launched.isEmpty && f.intents.isEmpty)
+    }
+
+    @Test func pauseSignalSurvivesImmediateResumeAndOnlyFiresOnEntry() {
+        let session = RecordingSession()
+        var names: [String] = []
+        var payloads: [[String: Int]] = []
+        let token = NewChatRecordingService.observePause(session.$liveRecordingState) { name, fields in
+            names.append(name.rawValue)
+            payloads.append(fields)
+        }
+        defer { token.cancel() }
+        session.microphoneOff = true
+        session.liveRecordingState = .recording
+        #expect(names.isEmpty)
+        session.liveRecordingState = .paused
+        session.liveRecordingState = .paused
+        session.liveRecordingState = .recording
+        #expect(names.count == 1)
+        session.liveRecordingState = .paused
+        session.liveRecordingState = .idle
+        #expect(names == Array(repeating: "com.ethansk.agentflow.recordingPaused.v1", count: 2))
+        #expect(payloads == Array(repeating: ["version": 1, "providerPid": Int(getpid())], count: 2))
+    }
+
     @Test func hchatStateReplyPreservesLegacySchemaAndNeverContradictsRecording() {
         let old = NewChatRecordingStatus(id: UUID(), target: .codex, phase: .ready, reason: .none)
         let fields = old.replyFields(providerPID: 42, recording: true, starting: true)

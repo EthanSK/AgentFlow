@@ -254,6 +254,10 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         }
     }
 
+    // Leave a paused Codex highlight available for Ask in side chat. A gesture
+    // spanning Pause must not reclaim the keyboard after Resume. — GPT-6.3 Astra
+    private var lastResume = Date.distantPast
+
     // Fine-grained recorder UI state for THIS card (idle/recording/transcribing/enhancing).
     // The pipeline pushes .enhancing here via onStateChange; the card's RecorderStatusDisplay
     // reads it to show the right spinner/waveform. Conforms to RecorderStateProvider so the
@@ -261,6 +265,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     @Published var liveRecordingState: RecordingState {
         didSet {
             let now = Date()
+            if oldValue == .paused && liveRecordingState == .recording { lastResume = now }
             if liveRecordingState.isProcessing && !oldValue.isProcessing {
                 outlineProcessingStartedAt = now
             } else if !liveRecordingState.isProcessing {
@@ -466,6 +471,9 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     // scheduling and again before a queued return could reclaim the keyboard.
     lazy var typingFocus = RecorderTypingFocus(canAutomaticallyReturn: { [weak self] in
         self?.microphoneOff == true && self?.microphoneTransitionPending == false
+    }, canReturnFromCodex: { [weak self] startedAt in
+        guard let self else { return false }
+        return self.liveRecordingState != .paused && startedAt > self.lastResume
     }, canFocus: { [weak self] in
         self?.canTypeInHUD == true && self?.captureFinishRequested == false
     })
@@ -1064,9 +1072,9 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         guard liveSelectionCapture == nil else { return }
         let capture = LiveSelectionCapture(
             speechSnapshot: { [weak self] in self?.partialTranscript ?? "" },
-            onCapture: { [weak self] reference, precedesSpeech, spokenAnchor, deferTypingFocus in
+            onCapture: { [weak self] reference, precedesSpeech, spokenAnchor, focusReturn in
                 self?.recordLiveSelection(reference, precedesSpeech: precedesSpeech,
-                                          spokenAnchor: spokenAnchor, deferTypingFocus: deferTypingFocus)
+                                          spokenAnchor: spokenAnchor, focusReturn: focusReturn)
             },
             onLabels: { [weak self] captureID, reference in
                 self?.updateLiveSelectionLabels(captureID: captureID, reference: reference)
@@ -1074,8 +1082,8 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             onImage: { [weak self] textCaptureID, image, spokenAnchor in
                 self?.attachLiveSelectionImage(image, after: textCaptureID, spokenAnchor: spokenAnchor) ?? false
             },
-            onReturnTypingFocus: { [weak self] in
-                self?.typingFocus.returnAfterContext()
+            onReturnTypingFocus: { [weak self] source in
+                self?.typingFocus.returnAfterContext(source)
             }
         )
         liveSelectionCapture = capture
@@ -1088,7 +1096,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     /// attached (while reading, then pressing start). Its read can finish after
     /// the first live words arrive, so it is anchored before all speech instead.
     func recordLiveSelection(_ reference: LiveSelectionReference, precedesSpeech: Bool = false,
-                             spokenAnchor: String? = nil, deferTypingFocus: Bool = false) {
+                             spokenAnchor: String? = nil, focusReturn: RecorderTypingFocus.ContextReturn = .automatic) {
         guard phase == .recording, !shouldCancel,
               liveRecordingState == .starting || liveRecordingState.isRecordingOrPaused else { return }
         // Freeze the live speech visible at selection mouse-up or screenshot
@@ -1113,7 +1121,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             liveSelectionReferences.append(anchored)
         }
         noteRealtimeSessionActivity()
-        if !deferTypingFocus { typingFocus.returnAfterContext() }
+        typingFocus.returnAfterContext(focusReturn)
         // Last, so the existing commit, stream and focus steps keep their order.
         acknowledgeAcceptedContext(reference, precedesSpeech: precedesSpeech)
     }

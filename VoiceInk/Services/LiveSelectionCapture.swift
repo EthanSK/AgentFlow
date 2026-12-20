@@ -1282,7 +1282,7 @@ final class LiveSelectionCapture {
 
     /// `precedesSpeech` is true only for a highlight made before this capture
     /// attached; the session anchors it before all dictated words.
-    private let onCapture: (LiveSelectionReference, Bool, String, Bool) -> Void
+    private let onCapture: (LiveSelectionReference, Bool, String, RecorderTypingFocus.ContextReturn) -> Void
     private let onLabels: (_ captureID: UUID, _ reference: LiveSelectionReference) -> Void
     /// Places a Codex drag image directly after its gesture's already
     /// committed text. Returns false when that text or capture is gone; the
@@ -1290,7 +1290,7 @@ final class LiveSelectionCapture {
     private let onImage: (_ textCaptureID: UUID, _ image: LiveSelectionReference, _ spokenAnchor: String) -> Bool
     /// Returns to the typing HUD after preparing a highlighted Claude pane, or
     /// when a Codex triple click's first read found no text to trigger a return.
-    private let onReturnTypingFocus: () -> Void
+    private let onReturnTypingFocus: (RecorderTypingFocus.ContextReturn) -> Void
     private let speechSnapshot: () -> String
     /// True between start() and stop(). Replaces this object's former private
     /// NSEvent monitor: edges now arrive from the shared watcher only while attached.
@@ -1310,11 +1310,11 @@ final class LiveSelectionCapture {
 
     init(speechSnapshot: @escaping () -> String,
          onCapture: @escaping (_ reference: LiveSelectionReference, _ precedesSpeech: Bool,
-                               _ spokenAnchor: String, _ deferTypingFocus: Bool) -> Void,
+                               _ spokenAnchor: String, _ focusReturn: RecorderTypingFocus.ContextReturn) -> Void,
          onLabels: @escaping (_ captureID: UUID, _ reference: LiveSelectionReference) -> Void,
          onImage: @escaping (_ textCaptureID: UUID, _ image: LiveSelectionReference,
                              _ spokenAnchor: String) -> Bool = { _, _, _ in false },
-         onReturnTypingFocus: @escaping () -> Void) {
+         onReturnTypingFocus: @escaping (RecorderTypingFocus.ContextReturn) -> Void) {
         self.speechSnapshot = speechSnapshot
         self.onCapture = onCapture
         self.onLabels = onLabels
@@ -1452,7 +1452,7 @@ final class LiveSelectionCapture {
                     guard self.screenshotBaseline.insert(url.lastPathComponent).inserted,
                           let reference = LiveSelectionReference(screenshotURL: url) else { continue }
                     self.onCapture(reference.timed(at: created), created < activationTime,
-                                   created < activationTime ? "" : self.speechSnapshot(), false)
+                                   created < activationTime ? "" : self.speechSnapshot(), .automatic)
                 }
             }
         }
@@ -1668,6 +1668,10 @@ final class LiveSelectionCapture {
         let isCodex = CodexConversationContextReader.isSupportedCodexApplication(
             app, fileManager: .default
         )
+        // Text, image-only drags and an unreadable triple-click all belong to
+        // the same selection. Pausing affects only focus, never capture. — GPT-6.3 Astra
+        let focusReturn: RecorderTypingFocus.ContextReturn = isCodex
+            ? .codex(gestureStartedAt: gestureStartedAt) : .automatic
         captureTask?.cancel()
         let readRequestedAt = DispatchTime.now().uptimeNanoseconds
         captureTask = Task { @MainActor [weak self] in
@@ -1752,7 +1756,7 @@ final class LiveSelectionCapture {
                         guard Self.returnsTypingFocusAfterEmptyRead(
                             clickCount: clickCount, isCodex: isCodex, precedesSpeech: precedesSpeech
                         ) else { return }
-                        self?.onReturnTypingFocus()
+                        self?.onReturnTypingFocus(focusReturn)
                     }
                 )
                 selectedText = result.text
@@ -1795,7 +1799,7 @@ final class LiveSelectionCapture {
                     return
                 }
                 commitStartedAt = DispatchTime.now().uptimeNanoseconds
-                self.onCapture(image.timed(at: selectedAt), precedesSpeech, spokenAnchor, false)
+                self.onCapture(image.timed(at: selectedAt), precedesSpeech, spokenAnchor, focusReturn)
                 outcome = "emitted-to-session"
                 LiveSelectionDiagnostics.captured(tier: .codexRegionImage, source: nil,
                     evidence: .atGesture, attempt: 1, bundleID: bundleID, startedAt: startedAt)
@@ -1817,7 +1821,7 @@ final class LiveSelectionCapture {
                 && accessibility?.candidate != nil && gesture != nil
             commitStartedAt = DispatchTime.now().uptimeNanoseconds
             self.onCapture(captured.timed(at: selectedAt).identifiedForCapture(captureID),
-                           precedesSpeech, spokenAnchor, shouldPrepareClaudePrompt)
+                           precedesSpeech, spokenAnchor, shouldPrepareClaudePrompt ? .deferred : focusReturn)
             outcome = "emitted-to-session"
             if shouldPrepareClaudePrompt, let gesture {
                 // Save the highlight before Claude can clear it. In typing-only
@@ -1829,7 +1833,7 @@ final class LiveSelectionCapture {
                         && Self.canRead(identity)
                 }
                 if !Task.isCancelled, self.isAttached, Self.isFrontmost(sourcePID) {
-                    self.onReturnTypingFocus()
+                    self.onReturnTypingFocus(.automatic)
                 }
             }
             if isCodex, let receipt = Self.selectionReceipt(sourcePID: sourcePID, selectedAt: selectedAt,

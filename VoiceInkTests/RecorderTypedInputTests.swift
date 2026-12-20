@@ -3172,6 +3172,74 @@ struct RecorderTypedInputTests {
         session.typingFocus.disable(releaseKeyboard: false)
     }
 
+    @Test @MainActor func pausedCodexSelectionKeepsContextAndLeavesKeyboardAlone() async throws {
+        let session = RecordingSession()
+        let window = TypingFocusProbeWindow()
+        let editor = RecorderTypingTextView()
+        window.contentView = editor
+        session.typingFocus.enable(editor)
+        defer { session.typingFocus.disable(releaseKeyboard: false) }
+        session.liveRecordingState = .paused
+        session.microphoneOff = true
+        let source = RecorderTypingFocus.ContextReturn.codex(gestureStartedAt: Date())
+        let text = try #require(LiveSelectionReference("selected text"))
+        session.recordLiveSelection(text, focusReturn: source)
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(session.liveSelectionReferences.count == 1)
+        #expect(window.focusRequests == 0)
+        // A triple click's first empty AX read asks without committing anything.
+        try #require(LiveSelectionCapture.returnsTypingFocusAfterEmptyRead(
+            clickCount: 3, isCodex: true, precedesSpeech: false))
+        session.typingFocus.returnAfterContext(source)
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(window.focusRequests == 0)
+        let image = try #require(LiveSelectionReference(codexSelectionImageURL:
+            URL(fileURLWithPath: "/tmp/selection.png")))
+        session.recordLiveSelection(image, focusReturn: source)
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(session.liveSelectionReferences.count == 2 && window.focusRequests == 0)
+
+        // Pause must still allow explicit typing and ordinary non-Codex selections.
+        session.typingFocus.requestInitialFocus(preferredEditor: editor)
+        try await waitForCompletion { window.focusRequests == 1 }
+        window.dropFocus()
+        session.recordLiveSelection(text)
+        try await waitForCompletion { window.focusRequests == 2 }
+        #expect(window.firstResponder === editor)
+    }
+
+    @Test @MainActor func queuedAndLateCodexReturnsCannotCrossPauseAndResume() async throws {
+        let session = RecordingSession()
+        session.microphoneOff = true
+        let window = TypingFocusProbeWindow()
+        let editor = RecorderTypingTextView()
+        window.contentView = editor
+        session.typingFocus.enable(editor)
+        defer { session.typingFocus.disable(releaseKeyboard: false) }
+        let started = Date()
+        let source = RecorderTypingFocus.ContextReturn.codex(gestureStartedAt: started)
+        let text = try #require(LiveSelectionReference("captured during a gesture"))
+        session.recordLiveSelection(text, focusReturn: source)
+        session.liveRecordingState = .paused
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(window.focusRequests == 0)
+
+        let duringPause = Date()
+        session.liveRecordingState = .recording
+        session.recordLiveSelection(text, focusReturn: .codex(gestureStartedAt: duringPause))
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(window.focusRequests == 0 && session.liveSelectionReferences.count == 2)
+        // Even when both transitions finish before the queued task runs.
+        session.typingFocus.returnAfterContext(.codex(gestureStartedAt: Date()))
+        session.liveRecordingState = .paused
+        session.liveRecordingState = .recording
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(window.focusRequests == 0)
+        session.recordLiveSelection(text, focusReturn: .codex(gestureStartedAt: Date()))
+        try await waitForCompletion { window.focusRequests == 1 }
+        #expect(window.firstResponder === editor)
+    }
+
     @Test @MainActor func queuedTypingReturnCannotCrossIntoVoiceOrMicrophoneStartup() async throws {
         for microphoneStarting in [false, true] {
             let session = RecordingSession()

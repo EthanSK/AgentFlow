@@ -99,7 +99,8 @@ struct NewChatRecordingStatus: Equatable {
 
     // Preserve the old Double Top response exactly. Only the explicitly typed recording-only
     // wire advertises state/capability fields; an orchestration receipt isn't audio proof. — Codex
-    func replyFields(providerPID: Int32, recording: Bool, starting: Bool, stopping: Bool = false) -> [String: Any] {
+    func replyFields(providerPID: Int32, recording: Bool, starting: Bool, stopping: Bool = false,
+                     paused: Bool = false) -> [String: Any] {
         var fields: [String: Any] = ["version": 1, "phase": phase.rawValue, "reason": reason.rawValue]
         if let target { fields["target"] = target.rawValue }
         if action != .start {
@@ -113,6 +114,7 @@ struct NewChatRecordingStatus: Equatable {
             fields["recording"] = !stopping && recording
             fields["starting"] = !stopping && !recording && starting
             fields["stopping"] = stopping
+            if action == .recordingStatus { fields["paused"] = paused }
         }
         return fields
     }

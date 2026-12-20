@@ -15,6 +15,17 @@ final class NewChatRecordingService: ObservableObject {
     static let launchResultName = Notification.Name("com.ethansk.AgenticMouse.newChat.result.v1")
     static let cancelName = Notification.Name("com.ethansk.AgenticMouse.newChat.cancel.v1")
 
+    static let pausedName = Notification.Name("com.ethansk.agentflow.recordingPaused.v1")
+
+    // Model Bar cancels pending Codex focus on entry, even if Resume precedes
+    // its next status read. No Stop, playback, text or destination data. — GPT-6.3 Astra
+    static func observePause(_ states: Published<RecordingState>.Publisher,
+                             post: @escaping (Notification.Name, [String: Int]) -> Void) -> AnyCancellable {
+        states.removeDuplicates().dropFirst().filter { $0 == .paused }.sink { _ in
+            post(pausedName, ["version": 1, "providerPid": Int(getpid())])
+        }
+    }
+
     private weak var engine: VoiceInkEngine?
     private weak var recorderUI: RecorderUIManager?
     private let center: DistributedNotificationCenter
@@ -94,6 +105,10 @@ final class NewChatRecordingService: ObservableObject {
             MainActor.assumeIsolated { self?.receiveLaunchResult(note) }
         })
 
+        Self.observePause(engine.$recordingState) { name, fields in
+            center.postNotificationName(name, object: nil, userInfo: fields, deliverImmediately: true)
+        }.store(in: &subscriptions)
+
         // @Published emits before assignment. Read the actual post-change engine
         // on the next main-loop turn; no timer or per-frame AX scan is needed.
         engine.$recordingState.dropFirst().receive(on: DispatchQueue.main)
@@ -148,7 +163,10 @@ final class NewChatRecordingService: ObservableObject {
         if case .voice = engine?.newChatRecordingCapture { hasVoice = true } else { hasVoice = false }
         let fields = status.replyFields(providerPID: getpid(),
             recording: hasVoice && state == .recording,
-            starting: hasVoice && state == .starting, stopping: stopping)
+            starting: hasVoice && state == .starting, stopping: stopping,
+            // Paused sessions have microphoneOff set and no voice capture lease.
+            // Mic-off typing by itself must never count as Pause. — GPT-6.3 Astra
+            paused: engine?.activeRecordingSession?.liveRecordingState == .paused)
         if status.action != .recordingStatus {
             // Lifecycle only. Never include prompt, app, clipboard or microphone contents.
             vippLog.notice("Recording control action=\(status.action.rawValue, privacy: .public) phase=\(status.phase.rawValue, privacy: .public) reason=\(status.reason.rawValue, privacy: .public) stopping=\(stopping, privacy: .public)")
