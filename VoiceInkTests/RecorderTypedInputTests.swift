@@ -1696,10 +1696,10 @@ struct RecorderTypedInputTests {
         #expect(output.capturedAudioFlags == [true])
         let archive = try #require(archivedPrompts.first)
         let ordered = [
-            "<speech start_at=\"1800000000.000\" end_at=\"1800000003.000\" timing=\"approximate\">\n\nSpeech before typing and while typing\n\n</speech>",
+            "<speech start_at=\"1800000000.000\" end_at=\"1800000002.000\" timing_basis=\"transcript_updates\" timing=\"approximate\">\n\nSpeech before typing and while typing\n\n</speech>",
             "<typed_text start_at=\"1800000001.000\" end_at=\"1800000001.000\">\n\ntyped during speech\n\n</typed_text>",
-            "\n\nthen after Enter\n\n</speech>",
-            "\n\nplus unstreamed tail\n\n</speech>",
+            "<speech start_at=\"1800000003.000\" end_at=\"1800000003.000\" timing_basis=\"transcript_updates\" timing=\"approximate\">\n\nthen after Enter\n\n</speech>",
+            "<speech start_at=\"1800000000.000\" end_at=\"1800000003.000\" timing_basis=\"run_fallback\" timing=\"approximate\">\n\nplus unstreamed tail\n\n</speech>",
             "<typed_text start_at=\"1800000004.000\" end_at=\"1800000004.000\">\n\nleft open at stop\n\n</typed_text>"
         ]
         let positions = try ordered.map { try #require(archive.range(of: $0)).lowerBound }
@@ -2776,6 +2776,51 @@ struct RecorderTypedInputTests {
         #expect(events.filter { $0.tag == "speech" }.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) } == ["before", "after"])
         #expect(events.first?.attributes["end_at"] == "1800000000.000")
         #expect(events.last?.attributes["captured_at"] == "1800000003.000")
+    }
+
+    @Test @MainActor func delayedSelectionImageStaysAheadOfNewerScreenshot() throws {
+        let session = RecordingSession()
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        let image = try #require(LiveSelectionReference(codexSelectionImageURL: URL(fileURLWithPath: "/tmp/drag.png")))
+        let shot = try #require(LiveSelectionReference(screenshotURL: URL(fileURLWithPath: "/tmp/shot.png")))
+        session.recordSpeechActivity("first", at: t.addingTimeInterval(1.029))
+        session.partialTranscript = "first"
+        session.recordLiveSelection(shot.timed(at: t.addingTimeInterval(1.644)))
+        session.recordLiveSelection(image.timed(at: t), spokenAnchor: "first")
+        session.recordSpeechActivity("first next", at: t.addingTimeInterval(2))
+        session.partialTranscript = "first next"
+        session.endLiveSelectionCapture()
+        let xml = LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
+            with: session.partialTranscript, includeTiming: true)
+        let events = AgentFlowPromptViewer.events(xml)
+        #expect(events.map { $0.tag } == ["app_selection_image", "speech", "local_screenshot", "speech"])
+        #expect(events.first?.attributes["captured_at"] == "1800000000.000")
+        #expect(events.last?.attributes["start_at"] == "1800000002.000")
+    }
+
+    @Test @MainActor func preStartContextAndLateDragCompanionKeepTheirCapturePositions() throws {
+        let session = RecordingSession()
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        let shot = try #require(LiveSelectionReference(screenshotURL: URL(fileURLWithPath: "/tmp/shot.png")))
+        let selected = try #require(LiveSelectionReference("quote"))
+        session.recordSpeechActivity("one", at: t)
+        session.partialTranscript = "one"
+        session.recordLiveSelection(selected.timed(at: t.addingTimeInterval(-2)), precedesSpeech: true)
+        session.recordLiveSelection(shot.timed(at: t.addingTimeInterval(-1)), precedesSpeech: true)
+        let id = UUID()
+        let drag = t.addingTimeInterval(1)
+        session.recordSpeechActivity("one two", at: t.addingTimeInterval(2))
+        session.partialTranscript = "one two"
+        session.recordLiveSelection(selected.timed(at: drag).identifiedForCapture(id), spokenAnchor: "one two")
+        let image = try #require(LiveSelectionReference(codexSelectionImageURL: URL(fileURLWithPath: "/tmp/drag.png")))
+        #expect(session.attachLiveSelectionImage(image.timed(at: drag), after: id, spokenAnchor: "one two"))
+        session.endLiveSelectionCapture()
+        let refs = session.liveSelectionReferencesForDelivery
+        #expect(refs.map { $0.spokenWordCount } == [0, 0, 1, 1, 2])
+        let xml = LiveSelectionReference.interleaving(refs, with: session.partialTranscript, includeTiming: true)
+        #expect(AgentFlowPromptViewer.events(xml).map { $0.tag } == [
+            "codex_selection", "local_screenshot", "speech", "codex_selection", "app_selection_image", "speech"
+        ])
     }
 
     @Test @MainActor func speechEditsRemapUpdateCountsAndKeepFinalTailBroad() throws {

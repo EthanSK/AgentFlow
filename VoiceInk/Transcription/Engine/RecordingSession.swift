@@ -1106,7 +1106,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         // interleaving keeps anchors monotonic, so a later prose anchor would push
         // this gesture-time highlight forward. A pre-attachment highlight is placed
         // before all speech separately, so its prose simply commits at live speech.
-        let limit = precedesSpeech ? nil : reference.screenshotSpeechLimit(
+        let limit = precedesSpeech ? nil : reference.observedSpeechLimit(
             in: liveSelectionReferences, pending: pendingSpeechTiming
         )
         let anchored = reference.anchored(after: precedesSpeech ? "" : gestureSpeech).limitingSpeech(to: limit)
@@ -1116,13 +1116,8 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         // Distinct highlights at the same speech anchor are still a reading
         // trail. Preserve every gesture in capture order, even across silence
         // or a screenshot; the receiving agent decides which cues matter.
-        if precedesSpeech {
-            // An asynchronous initial-selection read can finish after a timing
-            // marker or typed run. Its chronology still precedes those words.
-            liveSelectionReferences.insert(anchored, at: 0)
-        } else {
-            liveSelectionReferences.insert(anchored, at: anchored.captureIndex(in: liveSelectionReferences))
-        }
+        let index = anchored.captureIndex(in: liveSelectionReferences, precedesSpeech: precedesSpeech)
+        liveSelectionReferences.insert(anchored, at: index)
         noteRealtimeSessionActivity()
         typingFocus.returnAfterContext(focusReturn)
         // Last, so the existing commit, stream and focus steps keep their order.
@@ -1228,7 +1223,9 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
               let index = liveSelectionReferences.firstIndex(where: { $0.captureID == textCaptureID }) else {
             return false
         }
-        liveSelectionReferences.insert(image.anchored(after: spokenAnchor), at: index + 1)
+        let text = liveSelectionReferences[index]
+        let companion = image.anchored(after: spokenAnchor).limitingSpeech(to: text.spokenWordCount)
+        liveSelectionReferences.insert(companion, at: index + 1)
         return true
     }
 

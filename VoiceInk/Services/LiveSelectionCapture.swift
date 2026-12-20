@@ -274,11 +274,11 @@ struct LiveSelectionReference: Equatable, Sendable {
         return (from, to)
     }
 
-    // macOS can publish screenshot metadata after more words have appeared.
-    // A delayed scan must not pull those words in front of the picture. Use the
-    // same observed counts as speech export, including across Pause. — GPT-6.3 Astra
-    func screenshotSpeechLimit(in references: [Self], pending: Self?) -> Int? {
-        guard isScreenshot, let saved = capturedAt else { return nil }
+    // macOS can deliver a gesture or finish publishing screenshot metadata
+    // after more words have appeared. Cap the frozen prefix at the last update
+    // actually observed by capture time, including across Pause. — GPT-6.3 Astra
+    func observedSpeechLimit(in references: [Self], pending: Self?) -> Int? {
+        guard let saved = capturedAt else { return nil }
         if let pending, let update = pending.speechUpdates.last(where: { $0.at <= saved }) {
             return update.words
         }
@@ -291,10 +291,11 @@ struct LiveSelectionReference: Equatable, Sendable {
     // Reads of a gesture and a screenshot can finish in either order. Keep
     // same-time captures stable, including a drag's text and picture. Typing
     // is placed at commit, never sorted by its last edit. — GPT-6.3 Astra
-    func captureIndex(in references: [Self]) -> Int {
-        guard let capturedAt else { return references.endIndex }
+    func captureIndex(in references: [Self], precedesSpeech: Bool = false) -> Int {
+        guard let capturedAt else { return precedesSpeech ? 0 : references.endIndex }
         return references.firstIndex {
-            $0.isTypedText ? $0.spokenWordCount > spokenWordCount : ($0.capturedAt ?? capturedAt) > capturedAt
+            if precedesSpeech && ($0.speechBoundary || $0.isTypedText || $0.spokenWordCount > 0) { return true }
+            return $0.isTypedText ? $0.spokenWordCount > spokenWordCount : ($0.capturedAt ?? capturedAt) > capturedAt
         } ?? references.endIndex
     }
 
