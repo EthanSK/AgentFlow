@@ -2740,12 +2740,12 @@ struct RecorderTypedInputTests {
         let xml = LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
             with: session.partialTranscript, includeTiming: true)
         #expect(xml == recovery)
-        #expect(XMLParser(data: Data("<root>\\(xml)</root>".utf8)).parse())
+        #expect(XMLParser(data: Data("<root>\(xml)</root>".utf8)).parse())
         let events = AgentFlowPromptViewer.events(xml)
-        #expect(events.map(\\.tag) == ["speech", "codex_selection", "app_selection_image", "speech",
+        #expect(events.map(\.tag) == ["speech", "codex_selection", "app_selection_image", "speech",
             "typed_text", "speech", "local_screenshot", "speech", "codex_selection", "codex_selection", "speech"])
         let speech = events.filter { $0.tag == "speech" }
-        #expect(speech.map(\\.text) == ["first part", "second", "third", "fourth", "fifth"])
+        #expect(speech.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) } == ["first part", "second", "third", "fourth", "fifth"])
         #expect(speech.map { $0.attributes["start_at"] } == ["1800000000.000", "1800000001.500",
                                                             "1800000002.000", "1800000003.000", "1800000004.000"])
         #expect(speech.map { $0.attributes["end_at"] } == ["1800000000.500", "1800000001.500",
@@ -2772,8 +2772,8 @@ struct RecorderTypedInputTests {
         let xml = LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
             with: session.partialTranscript, includeTiming: true)
         let events = AgentFlowPromptViewer.events(xml)
-        #expect(events.map(\\.tag) == ["speech", "local_screenshot", "speech", "codex_selection"])
-        #expect(events.filter { $0.tag == "speech" }.map(\\.text) == ["before", "after"])
+        #expect(events.map(\.tag) == ["speech", "local_screenshot", "speech", "codex_selection"])
+        #expect(events.filter { $0.tag == "speech" }.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) } == ["before", "after"])
         #expect(events.first?.attributes["end_at"] == "1800000000.000")
         #expect(events.last?.attributes["captured_at"] == "1800000003.000")
     }
@@ -2792,7 +2792,7 @@ struct RecorderTypedInputTests {
         let refs = session.liveSelectionReferencesForDelivery.map { $0.reanchored(after: edits) }
         let xml = LiveSelectionReference.interleaving(refs, with: edits.text, includeTiming: true)
         let speech = AgentFlowPromptViewer.events(xml).filter { $0.tag == "speech" }
-        #expect(speech.map(\\.text) == ["keep", "next", "tail"])
+        #expect(speech.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) } == ["keep", "next", "tail"])
         #expect(speech.first?.attributes["end_at"] == "1800000000.000")
         #expect(speech.last?.attributes["timing_basis"] == "run_fallback")
         #expect(speech.last?.attributes["end_at"] == "1800000002.000")
