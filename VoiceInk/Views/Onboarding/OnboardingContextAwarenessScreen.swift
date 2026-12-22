@@ -41,14 +41,14 @@ private struct OnboardingContextAwarenessContent: View {
                     )
 
                 VStack(spacing: 10) {
-                    Text("Agent Flow is context-aware.")
+                    Text("Choose a mode for each app.")
                         .font(.system(size: 32, weight: .bold))
                         .foregroundColor(AppTheme.Text.primary)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("Agent Flow automatically understands what you are working with and selects your preferred setup. You can always configure this by editing or creating new modes.")
+                    Text("Agent Flow can switch modes based on the app you’re using. Edit a mode or create one to choose where it applies.")
                         .font(.system(size: 15))
                         .foregroundColor(AppTheme.Text.secondary)
                         .multilineTextAlignment(.center)

@@ -28,7 +28,7 @@ from typing import Any
 import websockets
 
 from mkv_window import WindowUnavailable, extract_pcm
-from transcribe_current import current_settings, transcribe
+from transcribe_current import current_model, current_settings, transcribe
 from audio_anchor import locate_playback_end
 
 SETTINGS = Path.home() / "Library/Application Support/AgentFlow/OBS Replies/settings.json"
@@ -547,7 +547,7 @@ async def main() -> None:
         config = settings(args.settings)
         async with OBS(Path(config["obs_config"])) as obs:
             print(json.dumps({"status": "ready", **await snapshot(obs, config),
-                "model": current_settings(Path.home()).model}, indent=2))
+                "model": current_model(Path.home())}, indent=2))
     else:
         try:
             await worker(args.event, args.settings, dispatch=not args.no_dispatch)

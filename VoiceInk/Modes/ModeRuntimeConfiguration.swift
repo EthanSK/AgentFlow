@@ -30,9 +30,6 @@ struct EnhancementRuntimeConfiguration {
     let prompt: CustomPrompt?
     let provider: AIProvider?
     let modelName: String?
-    let useClipboardContext: Bool
-    let useSelectedTextContext: Bool
-    let useScreenCaptureContext: Bool
 
     func replacingPrompt(_ prompt: CustomPrompt) -> EnhancementRuntimeConfiguration {
         EnhancementRuntimeConfiguration(
@@ -40,10 +37,7 @@ struct EnhancementRuntimeConfiguration {
             isEnabled: true,
             prompt: prompt,
             provider: provider,
-            modelName: modelName,
-            useClipboardContext: useClipboardContext,
-            useSelectedTextContext: useSelectedTextContext,
-            useScreenCaptureContext: useScreenCaptureContext
+            modelName: modelName
         )
     }
 }
@@ -205,10 +199,7 @@ enum ModeRuntimeResolver {
             isEnabled: mode?.isAIEnhancementEnabled ?? false,
             prompt: prompt,
             provider: provider,
-            modelName: modelName,
-            useClipboardContext: mode?.useClipboardContext ?? false,
-            useSelectedTextContext: mode?.useSelectedTextContext ?? true,
-            useScreenCaptureContext: mode?.useScreenCapture ?? false
+            modelName: modelName
         )
     }
 

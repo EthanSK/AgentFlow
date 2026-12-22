@@ -14,6 +14,28 @@ from transcribe_current import current_settings, accept_completion, transcriptio
 
 
 class ModelTests(unittest.TestCase):
+    def test_verified_keychain_migration_and_denied_access(self):
+        with tempfile.TemporaryDirectory() as home, patch("transcribe_current.subprocess.run") as lookup:
+            path = Path(home) / "Library/Preferences/com.ethansk.VoiceInkPlusPlus.plist"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(plistlib.dumps(dict(CurrentTranscriptionModel="other")))
+            with self.assertRaises(ValueError):
+                current_settings(Path(home))
+            lookup.assert_not_called()
+            path.write_bytes(plistlib.dumps(dict(CurrentTranscriptionModel="gpt-live-transcribe")))
+            self.assertEqual(replies.current_model(Path(home)), "gpt-live-transcribe")
+            lookup.assert_not_called()
+            lookup.return_value.returncode = 0
+            lookup.return_value.stdout = b"fixture-secret\n"
+            settings = current_settings(Path(home))
+            self.assertEqual(settings.key, "fixture-secret")
+            self.assertNotIn("fixture-secret", repr(settings))
+            self.assertTrue(lookup.call_args.kwargs["capture_output"])
+            self.assertIn("openAIAPIKey", lookup.call_args.args[0])
+            lookup.return_value.returncode = 1
+            with self.assertRaises(ValueError):
+                current_settings(Path(home))
+
     def test_global_choice_owns_speech_even_with_a_legacy_mode(self):
         with tempfile.TemporaryDirectory() as home:
             path = Path(home) / "Library/Preferences/com.ethansk.VoiceInkPlusPlus.plist"

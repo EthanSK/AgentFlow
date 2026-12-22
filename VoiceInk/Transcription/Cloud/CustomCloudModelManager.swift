@@ -6,6 +6,7 @@ class CustomCloudModelManager: ObservableObject {
     
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "CustomCloudModelManager")
     private let userDefaults = UserDefaults.standard
+    private var preservedUnreadableModels = false
     private let customModelsKey = "customCloudModels"
     
     @Published var customModels: [CustomCloudModel] = []
@@ -24,7 +25,7 @@ class CustomCloudModelManager: ObservableObject {
     @discardableResult
     func addCustomModel(_ model: CustomCloudModel, apiKey: String) -> Bool {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty,
+        guard !preservedUnreadableModels, !trimmedKey.isEmpty,
               APIKeyManager.shared.saveCustomModelAPIKey(trimmedKey, forModelId: model.id) else {
             return false
         }
@@ -34,9 +35,9 @@ class CustomCloudModelManager: ObservableObject {
     }
 
     func removeCustomModel(withId id: UUID) {
+        guard APIKeyManager.shared.deleteCustomModelAPIKey(forModelId: id) else { return }
         customModels.removeAll { $0.id == id }
         saveCustomModels()
-        APIKeyManager.shared.deleteCustomModelAPIKey(forModelId: id)
     }
 
     func updateCustomModel(_ updatedModel: CustomCloudModel) {
@@ -55,13 +56,26 @@ class CustomCloudModelManager: ObservableObject {
         
         do {
             customModels = try JSONDecoder().decode([CustomCloudModel].self, from: data)
+            // Only strip a legacy secret after all credentials were verified. Preserve
+            // unknown fields rather than re-encoding the whole saved model schema.
+            if var saved = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+               saved.contains(where: { $0["apiKey"] != nil }) {
+                for i in saved.indices { saved[i].removeValue(forKey: "apiKey") }
+                let cleaned = try JSONSerialization.data(withJSONObject: saved)
+                if userDefaults.data(forKey: customModelsKey) == data {
+                    userDefaults.set(cleaned, forKey: customModelsKey)
+                }
+            }
         } catch {
-            logger.error("Failed to decode custom models: \(error, privacy: .public)")
+            // Keep the original bytes when a legacy credential cannot be migrated.
+            preservedUnreadableModels = true
+            logger.error("Could not load saved custom models. The original records were preserved.")
             customModels = []
         }
     }
     
     func saveCustomModels() {
+        guard !preservedUnreadableModels else { return }
         do {
             let data = try JSONEncoder().encode(customModels)
             userDefaults.set(data, forKey: customModelsKey)

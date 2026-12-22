@@ -502,7 +502,6 @@ struct VoiceInkTests {
             original.pasteTarget = RecordingPasteTarget(destination: route, focusedInput: nil, mode: mode)
             original.skipPostProcessing = true
             original.autoSendDisposition = .suppressOnce
-            original.retryContextSnapshot = RecordingContextSnapshot(selectedText: "original selection")
             let record = Transcription(text: "failure", duration: 9,
                                        audioFileURL: originalURL.absoluteString,
                                        realtimeDraftText: "retained HUD words",
@@ -526,8 +525,6 @@ struct VoiceInkTests {
             #expect(session.pasteTarget.mode == (route == .primaryCurrentInput ? nil : mode))
             #expect(session.recordingStartFocusedInput == nil)
             #expect(session.transcriptionSession == nil)
-            #expect(session.contextStore == nil && session.contextTasks.isEmpty)
-            #expect(session.retryContextSnapshot?.selectedText == "original selection")
             #expect(session.recoverablePartialTranscript == "retained HUD words")
             #expect(session.skipPostProcessing && session.autoSendDisposition == .suppressOnce)
             #expect(record.audioFileURL == originalURL.absoluteString)
@@ -5393,22 +5390,23 @@ struct VoiceInkTests {
         #expect(transactionBody.contains("sessionID: sessionID"))
     }
 
-    @Test func recordingContextSelectedTextCaptureNeverMutatesClipboard() throws {
-        let source = try repositorySource("VoiceInk/Services/SelectedTextService.swift")
-        let start = try #require(source.range(
-            of: "    private static let selectedTextStrategies: [TextStrategy] = ["
-        ))
-        let end = try #require(source.range(
-            of: "    static func fetchSelectedText()",
-            range: start.upperBound..<source.endIndex
-        ))
-        let strategies = String(source[start.lowerBound..<end.lowerBound])
-
-        #expect(strategies.contains(".accessibility"))
-        #expect(strategies.contains(".appleScript"))
-        #expect(!strategies.contains(".menuAction"))
-        #expect(!strategies.contains(".shortcut"))
-        #expect(!strategies.contains(".auto"))
+    @Test func enhancementHasNoAmbientReadOnStartOrRetry() throws {
+        let paths = ["Transcription/Engine/VoiceInkEngine", "Transcription/Engine/RecordingSession",
+            "Transcription/Engine/TranscriptionPipeline", "Services/AIEnhancement/AIEnhancementService",
+            "Services/ScreenCaptureService", "Modes/ModeRuntimeConfiguration", "Modes/ModeConfig",
+            "Modes/ModeConfigFormView", "Modes/StarterModeTemplate", "Modes/StarterModeFactory",
+            "Models/AIPrompts", "Models/PromptTemplates"]
+        let production = try paths.map { try repositorySource("VoiceInk/" + $0 + ".swift") }.joined()
+        for token in ["RecordingContextCaptureService", "RecordingContextSnapshot", "retryContextSnapshot",
+                      "SelectedTextService", "captureAndExtractText", "contextAwarenessRow",
+                      "useClipboardContext", "useSelectedTextContext", "useScreenCapture", "lastCapturedClipboard",
+                      "CURRENTLY_SELECTED_TEXT", "CLIPBOARD_CONTEXT", "CURRENT_WINDOW_CONTEXT"] {
+            #expect(!production.contains(token), "Ambient source still connected: \(token)")
+        }
+        let service = try repositorySource("VoiceInk/Services/AIEnhancement/AIEnhancementService.swift")
+        #expect(!service.contains("NSPasteboard") && !service.contains("AXUIElement"))
+        #expect(service.contains("prompt.finalPromptText + customVocabularySection"))
+        #expect(production.contains("referencesForEditedSpeech()"))
     }
 
     @Test func liveTraceAllowsOnlyPrivacySafePasteboardLeaseMetadata() throws {

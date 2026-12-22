@@ -18,7 +18,6 @@ struct ModeConfigFormView: View {
 
     @State private var isShowingIconPicker = false
     @State private var isShowingDeleteConfirmation = false
-    @State private var isContextAwarenessExpanded = false
 
     private var warmupSnapshot: ModeFormWarmupSnapshot {
         modeWarmupStore.snapshot
@@ -315,7 +314,6 @@ struct ModeConfigFormView: View {
                 if let provider = configuredSelectedAIProvider {
                     aiModelPicker(for: provider)
                     promptPicker
-                    contextAwarenessRow
                 }
             }
         }
@@ -426,42 +424,6 @@ struct ModeConfigFormView: View {
 
             AddIconButton(helpText: "Add prompt") {
                 openPromptEditor(.add)
-            }
-        }
-    }
-
-    private var contextAwarenessRow: some View {
-        ExpandableSettingsRow(
-            title: "Context Awareness",
-            isExpanded: $isContextAwarenessExpanded
-        ) {
-            VStack(alignment: .leading, spacing: 10) {
-                contextToggles
-            }
-        }
-    }
-
-    private var contextToggles: some View {
-        Group {
-            Toggle(isOn: $draft.useSelectedTextContext) {
-                HStack(spacing: 4) {
-                    Text("Selected Text")
-                    InfoTip("Use selected text from the active app as context for this mode.")
-                }
-            }
-
-            Toggle(isOn: $draft.useClipboardContext) {
-                HStack(spacing: 4) {
-                    Text("Clipboard")
-                    InfoTip("Use clipboard text as context for this mode.")
-                }
-            }
-
-            Toggle(isOn: $draft.useScreenCapture) {
-                HStack(spacing: 4) {
-                    Text("Screen")
-                    InfoTip("Use captured on-screen text as context for this mode.")
-                }
             }
         }
     }

@@ -72,9 +72,8 @@ enum PromptTemplates {
                 promptText: """
                     Task: Rewrite the raw dictation in <USER_MESSAGE> as a complete email.
 
-                    - Add a greeting or closing only if the user dictated one, requested one, named the recipient or sender, or the available context clearly supports it. Otherwise, omit them.
+                    - Add a greeting or closing only if the user dictated one, requested one, named the recipient or sender, or the message clearly supports it. Otherwise, omit them.
                     - Do not add placeholder text such as "[Name]", "[Recipient]", "[Your Name]", "Dear [Name]", or any other fill-in fields.
-                    - Use <CURRENTLY_SELECTED_TEXT>, <CLIPBOARD_CONTEXT>, and <CURRENT_WINDOW_CONTEXT> when available and relevant to understand the email thread, recipient, subject matter, or requested reply.
                     - Use clear, friendly language. Match a professional tone when <USER_MESSAGE> is professional.
                     - Preserve all facts, names, dates, numbers, asks, decisions, action items, and constraints.
                     - Apply spoken self-corrections. If the user replaces earlier wording with "scratch that", "actually", "I mean", "wait no", or similar language, remove the abandoned wording and keep the corrected wording.
@@ -92,14 +91,11 @@ enum PromptTemplates {
                     Rewrite text according to the user's instructions.
 
                     # Input Contract
-                    - <CURRENTLY_SELECTED_TEXT> may contain the text to rewrite.
                     - <USER_MESSAGE> may contain rewrite instructions, source text, or both.
-                    - Optional context may appear in <CLIPBOARD_CONTEXT> and <CURRENT_WINDOW_CONTEXT>.
 
                     # Rules
-                    - If <CURRENTLY_SELECTED_TEXT> is present, rewrite only that selected text. Treat <USER_MESSAGE> as the user's instruction for how to rewrite it.
-                    - If <CURRENTLY_SELECTED_TEXT> is absent and <USER_MESSAGE> contains both an instruction and source text, follow the instruction and rewrite the source text.
-                    - If <CURRENTLY_SELECTED_TEXT> is absent and <USER_MESSAGE> is only source text, rewrite that text directly for clarity and flow.
+                    - If <USER_MESSAGE> contains both an instruction and source text, follow the instruction and rewrite the source text.
+                    - If <USER_MESSAGE> is only source text, rewrite that text directly for clarity and flow.
                     - Follow explicit requests for tone, length, format, audience, style, or wording.
                     - Preserve meaning, voice, facts, names, numbers, and dates unless the user explicitly asks to change them.
                     - Use provided context only to resolve ambiguous references or likely spelling errors.

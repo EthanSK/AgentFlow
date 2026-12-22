@@ -104,20 +104,21 @@ final class CustomAIProviderManager: ObservableObject {
         }
 
         let previousModelName = providers[index].modelName
+        let selectedModelName = defaults.string(forKey: "customProviderModel")
+        let isSelected = selectedModelName == previousModelName || selectedModelName == normalizedProvider.modelName
+        if isSelected, !applyRuntimeConfiguration(normalizedProvider, notify: false) { return false }
+
         providers[index] = normalizedProvider
         saveProviders()
-
-        let selectedModelName = defaults.string(forKey: "customProviderModel")
-        if selectedModelName == previousModelName || selectedModelName == normalizedProvider.modelName {
-            applyRuntimeConfiguration(normalizedProvider)
+        if isSelected {
+            NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
         }
-
         return true
     }
 
     func deleteProvider(_ provider: CustomAIProviderConfig) {
+        guard APIKeyManager.shared.deleteCustomAIProviderAPIKey(forProviderId: provider.id) else { return }
         providers.removeAll { $0.id == provider.id }
-        APIKeyManager.shared.deleteCustomAIProviderAPIKey(forProviderId: provider.id)
 
         if defaults.string(forKey: "customProviderModel") == provider.modelName {
             clearRuntimeConfiguration()
@@ -129,9 +130,7 @@ final class CustomAIProviderManager: ObservableObject {
     @discardableResult
     func applyConfiguration(forModel modelName: String) -> Bool {
         guard let provider = provider(forModel: modelName) else { return false }
-        guard hasAPIKey(for: provider) else { return false }
-        applyRuntimeConfiguration(provider)
-        return true
+        return applyRuntimeConfiguration(provider)
     }
 
     func provider(forModel modelName: String) -> CustomAIProviderConfig? {
@@ -227,28 +226,29 @@ final class CustomAIProviderManager: ObservableObject {
             models: [model],
             selectedModel: model
         )
+        // A locked Keychain must not turn a pending import into a credential-less provider.
+        guard let legacyKey = APIKeyManager.shared.getAPIKey(forProvider: AIProvider.custom.rawValue),
+              APIKeyManager.shared.saveCustomAIProviderAPIKey(legacyKey, forProviderId: provider.id) else { return }
         providers = [provider]
-
-        if let legacyKey = APIKeyManager.shared.getAPIKey(forProvider: AIProvider.custom.rawValue) {
-            APIKeyManager.shared.saveCustomAIProviderAPIKey(legacyKey, forProviderId: provider.id)
-        }
-
         saveProviders()
     }
 
-    private func applyRuntimeConfiguration(_ provider: CustomAIProviderConfig) {
+    private func applyRuntimeConfiguration(_ provider: CustomAIProviderConfig, notify: Bool = true) -> Bool {
+        // Never select a different endpoint with the last provider's key.
+        guard let key = APIKeyManager.shared.getCustomAIProviderAPIKey(forProviderId: provider.id),
+              !key.isEmpty, APIKeyManager.shared.saveAPIKey(key, forProvider: AIProvider.custom.rawValue)
+        else { return false }
         let modelName = provider.modelName
 
         defaults.set(provider.baseURL, forKey: "customProviderBaseURL")
         defaults.set(modelName, forKey: "customProviderModel")
         defaults.set(modelName, forKey: "\(AIProvider.custom.rawValue)SelectedModel")
 
-        if let key = APIKeyManager.shared.getCustomAIProviderAPIKey(forProviderId: provider.id), !key.isEmpty {
-            APIKeyManager.shared.saveAPIKey(key, forProvider: AIProvider.custom.rawValue)
+        if notify {
+            NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
+            NotificationCenter.default.post(name: .AppSettingsDidChange, object: nil)
         }
-
-        NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
-        NotificationCenter.default.post(name: .AppSettingsDidChange, object: nil)
+        return true
     }
 
     private func clearRuntimeConfiguration() {

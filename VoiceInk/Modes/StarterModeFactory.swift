@@ -57,7 +57,7 @@ enum StarterModeFactory {
         return ModeManager.shared.configurations.contains { $0.id == template.id }
     }
 
-    private static func makeConfig(
+    static func makeConfig(
         from template: StarterModeTemplate,
         provider: AIProvider,
         modelName: String?,
@@ -74,9 +74,6 @@ enum StarterModeFactory {
             selectedPrompt: template.promptId?.uuidString,
             isRealtimeTranscriptionEnabled: true,
             selectedLanguage: "en",
-            useClipboardContext: template.kind == .email,
-            useSelectedTextContext: template.useSelectedTextContext,
-            useScreenCapture: template.useScreenCapture,
             isTextFormattingEnabled: true,
             selectedAIProvider: template.usesAIEnhancement ? provider.rawValue : nil,
             selectedAIModel: template.usesAIEnhancement ? (modelName ?? provider.defaultModel) : nil,

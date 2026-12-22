@@ -156,14 +156,16 @@ function plistRawValue(key) {
 }
 
 function assemblyAIKey() {
-  const base64Data = plistRawValue("LocalKeychain_assemblyAIAPIKey");
-  if (!base64Data) {
+  const item = spawnSync("/usr/bin/security",
+    ["find-generic-password", "-s", "com.ethansk.VoiceInkPlusPlus", "-a", "assemblyAIAPIKey", "-w"],
+    { encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "ignore"] });
+  if (item.status !== 0 || !item.stdout) {
     throw new Error(
       "AssemblyAI is not connected in VoiceInk++. Add and verify the key under "
       + "AI Models > Cloud > AssemblyAI, then rerun this script.",
     );
   }
-  const key = Buffer.from(base64Data, "base64").toString("utf8").trim();
+  const key = item.stdout.trim();
   if (!key) {
     throw new Error("The saved AssemblyAI key is empty");
   }

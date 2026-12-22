@@ -263,7 +263,11 @@ struct CloudModelCardView: View {
                     verificationStatus = .success
                     verificationError = nil
                     verificationErrorDetail = nil
-                    APIKeyManager.shared.saveAPIKey(key, forProvider: providerKey)
+                    guard APIKeyManager.shared.saveAPIKey(key, forProvider: providerKey) else {
+                        verificationStatus = .failure
+                        verificationError = String(localized: "Couldn’t save the key in Keychain.")
+                        return
+                    }
                     transcriptionModelManager.refreshAllAvailableModels()
                     withAnimation(disclosure) {
                         isExpanded = false
@@ -278,7 +282,11 @@ struct CloudModelCardView: View {
     }
     
     private func clearAPIKey() {
-        APIKeyManager.shared.deleteAPIKey(forProvider: providerKey)
+        guard APIKeyManager.shared.deleteAPIKey(forProvider: providerKey) else {
+            verificationStatus = .failure
+            verificationError = String(localized: "Couldn’t remove the key from Keychain.")
+            return
+        }
         apiKey = ""
         verificationStatus = .none
         verificationError = nil

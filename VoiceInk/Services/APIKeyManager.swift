@@ -8,7 +8,7 @@ final class APIKeyManager {
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "APIKeyManager")
     private let keychain = KeychainService.shared
 
-    /// Provider to Keychain identifier mapping (iOS compatible for iCloud sync).
+    /// Keep existing account identifiers stable across local and release builds.
     private static let providerToKeychainKey: [String: String] = [
         "groq": "groqAPIKey",
         "deepgram": "deepgramAPIKey",
@@ -65,6 +65,10 @@ final class APIKeyManager {
     }
 
     // MARK: - Custom Model API Keys
+
+    func importModelKey(_ value: String, id: UUID) -> Bool {
+        keychain.importIfAbsent(value, forKey: customModelKeyIdentifier(for: id))
+    }
 
     /// Saves an API key for a custom model.
     @discardableResult

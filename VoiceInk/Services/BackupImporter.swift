@@ -85,7 +85,7 @@ enum BackupImporter {
         }
 
         if categories.contains(.customModels) {
-            importCustomModels(backup.customCloudModels, transcriptionModelManager: transcriptionModelManager)
+            try importCustomModels(backup.customCloudModels, transcriptionModelManager: transcriptionModelManager)
         }
     }
 
@@ -317,14 +317,14 @@ enum BackupImporter {
     }
 
     @MainActor
-    private static func importCustomModels(_ models: [CustomModelBackup]?, transcriptionModelManager: TranscriptionModelManager) {
+    private static func importCustomModels(_ models: [CustomModelBackup]?, transcriptionModelManager: TranscriptionModelManager) throws {
         guard let models else {
             print("No custom models found in the imported file.")
             return
         }
 
         let customModelManager = CustomCloudModelManager.shared
-        customModelManager.customModels = models.map { $0.makeModel() }
+        customModelManager.customModels = try models.map { try $0.makeModel() }
         customModelManager.saveCustomModels()
         transcriptionModelManager.refreshAllAvailableModels()
         print("Successfully imported \(models.count) custom model definitions.")

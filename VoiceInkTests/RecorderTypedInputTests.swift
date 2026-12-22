@@ -1619,8 +1619,7 @@ struct RecorderTypedInputTests {
                     formattingConfiguration: { .init(mode: mode, isTextFormattingEnabled: true) },
                     session: audio, triggerWordModeSelection: { _ in triggers += 1; return "must not run" },
                     enhancementConfiguration: { .init(mode: mode, isEnabled: true, prompt: nil,
-                        provider: nil, modelName: nil, useClipboardContext: false,
-                        useSelectedTextContext: false, useScreenCaptureContext: false) },
+                        provider: nil, modelName: nil) },
                     liveSelectionReferences: { references },
                     pasteTarget: { .init(destination: destination, focusedInput: nil, mode: mode) },
                     outputConfiguration: { .init(mode: mode, outputMode: outputMode, autoSendKey: .enter, customCommand: nil) },
@@ -2145,8 +2144,7 @@ struct RecorderTypedInputTests {
             session: audio, hasCapturedAudio: usesOpenAIAudio || providerFails || !speech.isEmpty,
             enhancementConfiguration: {
                 enhancement == nil ? nil : .init(mode: mode, isEnabled: true, prompt: nil,
-                    provider: nil, modelName: nil, useClipboardContext: false,
-                    useSelectedTextContext: false, useScreenCaptureContext: false)
+                    provider: nil, modelName: nil)
             }, liveSelectionReferences: { frozenReferences },
             pasteTarget: { targets += 1; return .init(destination: .primaryCurrentInput, focusedInput: nil) },
             outputConfiguration: { outputReads += 1; return .init(mode: mode, outputMode: outputMode, autoSendKey: .enter, customCommand: nil) },
@@ -3966,8 +3964,7 @@ struct RecorderTypedInputTests {
         super.init(modelContext: modelContext)
     }
     override func isConfigured(for configuration: EnhancementRuntimeConfiguration) -> Bool { true }
-    override func enhance(_ text: String, configuration: EnhancementRuntimeConfiguration,
-        contextSnapshot: RecordingContextSnapshot? = nil) async throws -> (String, TimeInterval, String?) {
+    override func enhance(_ text: String, configuration: EnhancementRuntimeConfiguration) async throws -> (String, TimeInterval, String?) {
         inputs.append(text)
         return (result, 0, nil)
     }

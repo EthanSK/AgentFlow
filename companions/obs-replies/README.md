@@ -23,7 +23,7 @@ only when the user explicitly wants post-reminder OBS listening.
   containing the spoken reminder. Track names are checked against the current
   file and live routing; no fixed Track3 assumption is built into the code.
 - Agent Flow's current effective Mode uses `gpt-live-transcribe`, with its
-  existing local-build OpenAI credential. Other providers fail closed; there
+  OpenAI credential in the local macOS Keychain. A pending upgrade can still read the original saved value. A separate helper may need permission from macOS to use the key. Other providers fail closed; there
   is no silent model substitution or captured-selection prompt.
 - For replies after a completed message: the existing Agent Bridge Codex
   channel. It resumes only the exact originating local chat.

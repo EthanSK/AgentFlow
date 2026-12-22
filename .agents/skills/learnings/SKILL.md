@@ -18,6 +18,20 @@ validation contract applies.
 
 Private preference evidence: [user-preferences.md](user-preferences.md); read only when an unsettled decision needs its history.
 
+## Recording privacy and provider keys
+
+Keep optional AI tools, including Email, Rewrite and Assistant. Never restore the
+automatic enhancement reads of the current window, OCR, clipboard or focused
+selection on recording start, retry, or mode import. Keep deliberate highlights
+(including pre-start text), manual screenshots, paste safety and audio history
+separate. Old mode flags must remain inert. User decision, 2026-12-22.
+
+Use the local macOS login Keychain for provider keys in all builds. Legacy
+preferences are migration inputs only. Compare bytes after writing and again
+against the current preference before removing that value. Preserve discrepancies
+and denied reads. Exercise upgrades using fake credentials, and verify only counts
+on installed copies. Never log secrets or contact a provider just to verify storage.
+
 ## Optional OBS replies
 
 For an explicitly requested after-reminder OBS listening feature, read

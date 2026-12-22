@@ -182,7 +182,11 @@ struct CustomCloudModel: TranscriptionModel, Codable {
         supportedLanguages = try container.decode([String: String].self, forKey: .supportedLanguages)
 
         if let legacyApiKey = try container.decodeIfPresent(String.self, forKey: .apiKey), !legacyApiKey.isEmpty {
-            APIKeyManager.shared.saveCustomModelAPIKey(legacyApiKey, forModelId: id)
+            // An old embedded key must never overwrite a newer Keychain value.
+            guard APIKeyManager.shared.importModelKey(legacyApiKey, id: id) else {
+                throw DecodingError.dataCorruptedError(forKey: .apiKey, in: container,
+                    debugDescription: "Could not migrate a legacy model credential.")
+            }
         }
     }
 

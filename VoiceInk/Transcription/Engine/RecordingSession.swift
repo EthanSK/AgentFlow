@@ -1058,14 +1058,6 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     var recorderTranscriptionModel: (any TranscriptionModel)? {
         transcriptionAttempts?.configuration.model ?? transcriptionConfiguration?.model
     }
-    // App/window context snapshot store for AI enhancement context.
-    var contextStore: RecordingContextSnapshotStore?
-    // A failed-file retry reuses only the original value snapshot. Never restart
-    // clipboard/selection/screen capture against the user's later workspace.
-    var retryContextSnapshot: RecordingContextSnapshot?
-    // Background tasks capturing the above context; cancelled when the session ends.
-    var contextTasks: [Task<Void, Never>] = []
-
     func beginLiveSelectionCapture(activationTime: Date = Date()) {
         guard liveSelectionCapture == nil else { return }
         let capture = LiveSelectionCapture(
@@ -1417,13 +1409,9 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         return pasteTarget
     }
 
-    // Cancel + tear down this session's background context capture. Safe to call multiple times.
+    // Retire gesture and paste-target work, including on cancellation.
     func clearContext() {
         endPendingPrimaryCompletionGesture()
         discardPasteTargetEnrichment()
-        contextTasks.forEach { $0.cancel() }
-        contextTasks.removeAll()
-        contextStore = nil
-        retryContextSnapshot = nil
     }
 }

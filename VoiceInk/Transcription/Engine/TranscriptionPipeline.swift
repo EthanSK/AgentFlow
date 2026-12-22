@@ -154,7 +154,6 @@ class TranscriptionPipeline {
         hasCapturedAudio: Bool = true,
         triggerWordModeSelection: @escaping (String) -> String? = { _ in nil },
         enhancementConfiguration: @escaping () -> EnhancementRuntimeConfiguration?,
-        recordingContextSnapshot: @escaping () async -> RecordingContextSnapshot? = { nil },
         liveSelectionReferences: @escaping () -> [LiveSelectionReference] = { [] },
         pasteTarget resolvePasteTarget: @escaping () async -> RecordingPasteTarget,
         codexRoute: @escaping () async -> CodexRecordingRoute? = { nil },
@@ -761,11 +760,9 @@ class TranscriptionPipeline {
 
                     let enhancementStarted = ContinuousClock.now
                     do {
-                        let contextSnapshot = await recordingContextSnapshot()
                         let (enhancedText, enhancementDuration, promptName) = try await enhancementService.enhance(
                             textForAI,
-                            configuration: resolvedEnhancementConfiguration,
-                            contextSnapshot: contextSnapshot
+                            configuration: resolvedEnhancementConfiguration
                         )
                         guard !enhancedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                             throw VoiceInkEngineError.transcriptionFailed

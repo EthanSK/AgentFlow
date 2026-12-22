@@ -46,7 +46,7 @@ struct CustomModelBackup: Codable {
         self.apiKey = nil
     }
 
-    func makeModel() -> CustomCloudModel {
+    func makeModel() throws -> CustomCloudModel {
         let model = CustomCloudModel(
             id: id,
             name: name,
@@ -59,7 +59,9 @@ struct CustomModelBackup: Codable {
         )
 
         if let apiKey, !apiKey.isEmpty {
-            APIKeyManager.shared.saveCustomModelAPIKey(apiKey, forModelId: id)
+            guard APIKeyManager.shared.importModelKey(apiKey, id: id) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
         }
 
         return model

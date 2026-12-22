@@ -37,7 +37,6 @@ final class FailedTranscriptionRetry {
     let liveContextReferences: [LiveSelectionReference]
     let pasteTarget: RecordingPasteTarget
     private let codexSendCapture: CodexRecordingCapture?
-    let context: RecordingContextSnapshot?
     let skipPostProcessing: Bool
     let autoSendDisposition: RecordingAutoSendDisposition
     let completionDisposition: RecordingCompletionDisposition
@@ -67,7 +66,6 @@ final class FailedTranscriptionRetry {
         liveContextReferences = session.liveSelectionReferencesForDelivery
         pasteTarget = session.pasteTarget
         codexSendCapture = session.codexSendCapture
-        context = session.retryContextSnapshot ?? session.contextStore?.snapshot
         skipPostProcessing = session.skipPostProcessing
         // Mixed-input failure may already have pasted a reviewable typed draft.
         // Explicit retry retains the original context, but must not submit a
@@ -108,7 +106,6 @@ final class FailedTranscriptionRetry {
         // A failed transcription may be retried with a different model, but
         // the original one-use destination travels with the saved recording.
         session.bindCodexCapture(codexSendCapture)
-        session.retryContextSnapshot = context
         session.skipPostProcessing = skipPostProcessing
         session.autoSendDisposition = autoSendDisposition
         session.completionDisposition = completionDisposition
@@ -1712,8 +1709,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 return
             }
 
-            // Begin app/window context capture for AI enhancement.
-            if sendMode == nil { self.startRecordingContextCapture(for: session) }
+            // The recording-start cleanup still retires stale paste-target work.
+            // Never sample the window, general clipboard or focused text for AI
+            // here. Deliberate highlights use the separate live selection path.
+            if sendMode == nil { session.clearContext() }
 
             // Final per-recording freeze. Still ahead of `streamingSession.prepare`, so the
             // provider socket is opened with this snapshot and never with a later one.
@@ -1973,16 +1972,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
         case .supersededAttemptReleased:
             vippLog.info("streaming startup superseded after its recording stopped or was canceled; newer capture, audio and HUD untouched session=\(sessionID.uuidString, privacy: .public)")
         }
-    }
-
-    // MARK: - Recording Context
-
-    private func startRecordingContextCapture(for session: RecordingSession) {
-        session.clearContext()
-
-        let store = RecordingContextSnapshotStore()
-        session.contextStore = store
-        session.contextTasks = RecordingContextCaptureService.startCapture(into: store)
     }
 
     // MARK: - Serial Transcription Queue
@@ -2392,11 +2381,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     aiService: aiService
                 )
             },
-            recordingContextSnapshot: { [weak session] in
-                await MainActor.run {
-                    session?.retryContextSnapshot ?? session?.contextStore?.snapshot
-                }
-            },
             liveSelectionReferences: { [weak session] in
                 session?.liveSelectionReferencesForDelivery ?? []
             },
@@ -2573,7 +2557,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
         canceledPipelineTranscriptionIDs.remove(transcriptionID)
         session.transcriptionSession = nil
 
-        await finishRecorderSession()
         // Release shared model resources only when this lineage still owns retirement
         // and no recording or queued pipeline remains. A newer session may already be
         // recording while this older pipeline finishes; cleaning here used to unload or
@@ -2757,7 +2740,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
         // any future generation behind this same boundary.
         await transcriptionJobQueue.waitUntilIdle()
         await cleanupResources()
-        await finishRecorderSession()
     }
 
     // Persist a no-delivery recording exit. The red X leaves the active UI but does not
@@ -2851,10 +2833,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
     private func cancelPipelineSession(transcriptionID: UUID, session: TranscriptionSession?) {
         session?.cancel()
-    }
-
-    private func finishRecorderSession() async {
-        enhancementService?.clearCapturedContexts()
     }
 
     private func cleanupResourcesIfUnused(

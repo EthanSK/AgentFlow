@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import plistlib
+import subprocess
 from typing import Any
 
 import websockets
@@ -23,8 +24,29 @@ class VoiceSettings:
     key: str = field(repr=False)
 
 
+def _openai_key() -> str:
+    # Only for a requested GPT transcription. Do not include key material in
+    # arguments, logs, exceptions, completion text, or the status command.
+    try:
+        result = subprocess.run(
+            ["/usr/bin/security", "find-generic-password", "-s", "com.ethansk.VoiceInkPlusPlus",
+             "-a", "openAIAPIKey", "-w"], capture_output=True, timeout=15, check=False)
+        return result.stdout.decode("utf-8").removesuffix("\n") if result.returncode == 0 else ""
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _preferences(home: Path) -> dict:
+    return plistlib.loads((home / "Library/Preferences/com.ethansk.VoiceInkPlusPlus.plist").read_bytes())
+
+
+def current_model(home: Path) -> str:
+    # Checking status must never request access to the login Keychain.
+    return _preferences(home).get("CurrentTranscriptionModel") or ""
+
+
 def current_settings(home: Path) -> VoiceSettings:
-    preferences = plistlib.loads((home / "Library/Preferences/com.ethansk.VoiceInkPlusPlus.plist").read_bytes())
+    preferences = _preferences(home)
     modes = preferences.get("modeConfigurationsV2", [])
     if isinstance(modes, (str, bytes)):
         modes = json.loads(modes)
@@ -35,10 +57,16 @@ def current_settings(home: Path) -> VoiceSettings:
         mode = next((m for m in modes if m.get("isDefault") is True and m.get("isEnabled") is True), {})
     model = preferences.get("CurrentTranscriptionModel")
     language = mode.get("selectedLanguage") or preferences.get("SelectedLanguage") or "en"
+    if model != "gpt-live-transcribe":
+        raise ValueError("The current Agent Flow model/credential has no supported reply adapter; no substitution")
+    # A pending migration still owns the active credential. On success the
+    # preference is absent and Keychain becomes the sole authority.
     key = preferences.get("LocalKeychain_openAIAPIKey")
+    if key is None:
+        key = _openai_key()
     if isinstance(key, bytes):
         key = key.decode()
-    if model != "gpt-live-transcribe" or not isinstance(key, str) or not key:
+    if not isinstance(key, str) or not key:
         raise ValueError("The current Agent Flow model/credential has no supported reply adapter; no substitution")
     return VoiceSettings(model, language, key)
 

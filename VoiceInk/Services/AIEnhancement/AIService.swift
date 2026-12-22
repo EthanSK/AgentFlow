@@ -438,13 +438,18 @@ class AIService: ObservableObject {
             return
         }
 
+        let provider = selectedProvider
         verifyAPIKey(key) { [weak self] isValid, errorMessage in
             guard let self = self else { return }
             DispatchQueue.main.async {
                 if isValid {
+                    guard self.selectedProvider == provider,
+                          APIKeyManager.shared.saveAPIKey(key, forProvider: provider.rawValue) else {
+                        completion(false, String(localized: "Couldn’t save the key in Keychain."))
+                        return
+                    }
                     self.apiKey = key
                     self.isAPIKeyValid = true
-                    APIKeyManager.shared.saveAPIKey(key, forProvider: self.selectedProvider.rawValue)
                     NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
                 } else {
                     self.isAPIKeyValid = false
@@ -516,9 +521,9 @@ class AIService: ObservableObject {
     func clearAPIKey() {
         guard selectedProvider.requiresAPIKey else { return }
 
+        guard APIKeyManager.shared.deleteAPIKey(forProvider: selectedProvider.rawValue) else { return }
         apiKey = ""
         isAPIKeyValid = false
-        APIKeyManager.shared.deleteAPIKey(forProvider: selectedProvider.rawValue)
         NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
     }
     

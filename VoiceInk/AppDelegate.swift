@@ -107,6 +107,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         menuBarManager?.applyActivationPolicy()
+        // Include inactive providers, even when the recorder has not yet opened.
+        _ = KeychainService.shared
         // Remember selection gestures from launch, not from recording start, so a
         // highlight made just before or during recorder start-up is not missed.
         // It records only pointer edges; text is read only during a recording.

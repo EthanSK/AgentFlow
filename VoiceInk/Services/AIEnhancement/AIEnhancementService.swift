@@ -1,6 +1,6 @@
 import Foundation
 import SwiftData
-import AppKit
+import Combine
 import os
 import LLMkit
 
@@ -22,7 +22,6 @@ class AIEnhancementService: ObservableObject {
     }
 
     private let aiService: AIService
-    private let screenCaptureService: ScreenCaptureService
     private let customVocabularyService: CustomVocabularyService
     private var baseTimeout: TimeInterval {
         let stored = UserDefaults.standard.integer(forKey: "EnhancementTimeoutSeconds")
@@ -31,13 +30,10 @@ class AIEnhancementService: ObservableObject {
     private let rateLimitInterval: TimeInterval = 1.0
     private var lastRequestTime: Date?
     private let modelContext: ModelContext
-    
-    @Published var lastCapturedClipboard: String?
 
     init(aiService: AIService = AIService(), modelContext: ModelContext) {
         self.aiService = aiService
         self.modelContext = modelContext
-        self.screenCaptureService = ScreenCaptureService()
         self.customVocabularyService = CustomVocabularyService.shared
 
         if let savedPromptsData = UserDefaults.standard.data(forKey: "customPrompts"),
@@ -97,46 +93,8 @@ class AIEnhancementService: ObservableObject {
         lastRequestTime = Date()
     }
 
-    private func getSystemMessage(
-        prompt: CustomPrompt,
-        configuration: EnhancementRuntimeConfiguration,
-        contextSnapshot: RecordingContextSnapshot?
-    ) async -> String {
-        let useSelectedText = configuration.useSelectedTextContext
-        let useClipboard = configuration.useClipboardContext
-        let useScreenCapture = configuration.useScreenCaptureContext
-
-        lastCapturedClipboard = contextSnapshot?.clipboardText
-        screenCaptureService.lastCapturedText = contextSnapshot?.screenText
-
-        let selectedTextContext: String
-        if useSelectedText,
-           let selectedText = contextSnapshot?.selectedText,
-           !selectedText.isEmpty {
-            selectedTextContext = "\n\n<CURRENTLY_SELECTED_TEXT>\n\(selectedText)\n</CURRENTLY_SELECTED_TEXT>"
-        } else {
-            selectedTextContext = ""
-        }
-
-        let clipboardContext = if useClipboard,
-                              let clipboardText = lastCapturedClipboard,
-                              !clipboardText.isEmpty {
-            "\n\n<CLIPBOARD_CONTEXT>\n\(clipboardText)\n</CLIPBOARD_CONTEXT>"
-        } else {
-            ""
-        }
-
-        let screenCaptureContext = if useScreenCapture,
-                                   let capturedText = screenCaptureService.lastCapturedText,
-                                   !capturedText.isEmpty {
-            "\n\n<CURRENT_WINDOW_CONTEXT>\n\(capturedText)\n</CURRENT_WINDOW_CONTEXT>"
-        } else {
-            ""
-        }
-
+    private func getSystemMessage(prompt: CustomPrompt) -> String {
         let customVocabulary = customVocabularyService.getCustomVocabulary(from: modelContext)
-
-        let allContextSections = selectedTextContext + clipboardContext + screenCaptureContext
 
         let customVocabularySection = if !customVocabulary.isEmpty {
             """
@@ -151,15 +109,12 @@ class AIEnhancementService: ObservableObject {
             ""
         }
 
-        let finalContextSection = allContextSections + customVocabularySection
-
-        return prompt.finalPromptText + finalContextSection
+        return prompt.finalPromptText + customVocabularySection
     }
 
     private func makeRequest(
         text: String,
-        configuration: EnhancementRuntimeConfiguration,
-        contextSnapshot: RecordingContextSnapshot?
+        configuration: EnhancementRuntimeConfiguration
     ) async throws -> String {
         guard isConfigured(for: configuration) else {
             throw EnhancementError.notConfigured
@@ -178,13 +133,8 @@ class AIEnhancementService: ObservableObject {
             return ""
         }
 
+        let systemMessage = getSystemMessage(prompt: prompt)
         let formattedText = "\n<USER_MESSAGE>\n\(text)\n</USER_MESSAGE>"
-        let systemMessage = await getSystemMessage(
-            prompt: prompt,
-            configuration: configuration,
-            contextSnapshot: contextSnapshot
-        )
-
         await MainActor.run {
             self.lastSystemMessageSent = systemMessage
             self.lastUserMessageSent = formattedText
@@ -336,7 +286,6 @@ class AIEnhancementService: ObservableObject {
     private func makeRequestWithRetry(
         text: String,
         configuration: EnhancementRuntimeConfiguration,
-        contextSnapshot: RecordingContextSnapshot?,
         maxRetries: Int = 3,
         initialDelay: TimeInterval = 1.0
     ) async throws -> String {
@@ -347,8 +296,7 @@ class AIEnhancementService: ObservableObject {
             do {
                 return try await makeRequest(
                     text: text,
-                    configuration: configuration,
-                    contextSnapshot: contextSnapshot
+                    configuration: configuration
                 )
             } catch let error as EnhancementError {
                 switch error {
@@ -401,8 +349,7 @@ class AIEnhancementService: ObservableObject {
 
     func enhance(
         _ text: String,
-        configuration: EnhancementRuntimeConfiguration,
-        contextSnapshot: RecordingContextSnapshot? = nil
+        configuration: EnhancementRuntimeConfiguration
     ) async throws -> (String, TimeInterval, String?) {
         let startTime = Date()
         let promptName = configuration.prompt?.title
@@ -410,8 +357,7 @@ class AIEnhancementService: ObservableObject {
         do {
             let result = try await makeRequestWithRetry(
                 text: text,
-                configuration: configuration,
-                contextSnapshot: contextSnapshot
+                configuration: configuration
             )
             let endTime = Date()
             let duration = endTime.timeIntervalSince(startTime)
@@ -419,27 +365,6 @@ class AIEnhancementService: ObservableObject {
         } catch {
             throw error
         }
-    }
-
-    func captureScreenContext() async {
-        guard CGPreflightScreenCaptureAccess() else {
-            return
-        }
-
-        if let capturedText = await screenCaptureService.captureAndExtractText() {
-            await MainActor.run {
-                self.objectWillChange.send()
-            }
-        }
-    }
-
-    func captureClipboardContext() {
-        lastCapturedClipboard = NSPasteboard.general.string(forType: .string)
-    }
-    
-    func clearCapturedContexts() {
-        lastCapturedClipboard = nil
-        screenCaptureService.lastCapturedText = nil
     }
 
     @discardableResult

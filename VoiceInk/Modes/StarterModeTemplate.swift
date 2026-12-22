@@ -20,8 +20,6 @@ struct StarterModeTemplate: Identifiable {
     let promptId: UUID?
     let outputMode: ModeOutputMode
     let usesAIEnhancement: Bool
-    let useSelectedTextContext: Bool
-    let useScreenCapture: Bool
     let isDefault: Bool
 
     var featureLabels: [String] {
@@ -55,8 +53,6 @@ enum StarterModeCatalog {
             promptId: nil,
             outputMode: .paste,
             usesAIEnhancement: false,
-            useSelectedTextContext: false,
-            useScreenCapture: false,
             isDefault: true
         ),
         StarterModeTemplate(
@@ -69,8 +65,6 @@ enum StarterModeCatalog {
             promptId: PromptTemplates.defaultPromptId,
             outputMode: .paste,
             usesAIEnhancement: true,
-            useSelectedTextContext: true,
-            useScreenCapture: true,
             isDefault: false
         ),
         StarterModeTemplate(
@@ -79,12 +73,10 @@ enum StarterModeCatalog {
             name: "Email",
             icon: .symbol("envelope.fill"),
             description: "Turn a rough thought into a clean email.",
-            guidance: "Use this after selecting relevant text or opening the related window. Agent Flow uses that context to shape a clear email draft.",
+            guidance: "Say who the email is for and what you want to say. Include any details from the thread you need in the draft.",
             promptId: PromptTemplates.emailPromptId,
             outputMode: .paste,
             usesAIEnhancement: true,
-            useSelectedTextContext: true,
-            useScreenCapture: true,
             isDefault: false
         ),
         StarterModeTemplate(
@@ -92,13 +84,11 @@ enum StarterModeCatalog {
             id: UUID(uuidString: "10000000-0000-0000-0000-000000000004")!,
             name: "Rewrite",
             icon: .symbol("quote.bubble.fill"),
-            description: "Rewrite selected or dictated text with better clarity.",
-            guidance: "Use this when you have text selected and want a stronger version. The selected text is available as context for the rewrite.",
+            description: "Make your wording clearer.",
+            guidance: "Dictate the text you want to rewrite and describe any changes to tone or length.",
             promptId: PromptTemplates.rewritePromptId,
             outputMode: .paste,
             usesAIEnhancement: true,
-            useSelectedTextContext: true,
-            useScreenCapture: false,
             isDefault: false
         ),
         StarterModeTemplate(
@@ -111,8 +101,6 @@ enum StarterModeCatalog {
             promptId: PromptTemplates.assistantPromptId,
             outputMode: .respond,
             usesAIEnhancement: true,
-            useSelectedTextContext: false,
-            useScreenCapture: false,
             isDefault: false
         )
     ]

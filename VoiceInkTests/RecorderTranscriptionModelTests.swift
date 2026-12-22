@@ -4,6 +4,25 @@ import Testing
 @testable import VoiceInkPlusPlus
 
 @Suite(.serialized) struct RecorderTranscriptionModelTests {
+    @MainActor @Test func importedEmailCannotRestoreAmbientContext() throws {
+        let email = try #require(StarterModeCatalog.templates.first { $0.kind == .email })
+        let original = StarterModeFactory.makeConfig(from: email, provider: .openAI,
+            modelName: nil, installedApps: [])
+        #expect(original.isAIEnhancementEnabled && original.selectedPrompt == PromptTemplates.emailPromptId.uuidString)
+        let encoder = JSONEncoder()
+        var legacy = try #require(JSONSerialization.jsonObject(with: encoder.encode(original)) as? [String: Any])
+        let retired = ["useClipboardContext", "useSelectedTextContext", "useScreenCapture"]
+        for flag in retired {
+            #expect(legacy[flag] == nil)
+            legacy[flag] = true
+        }
+        let restored = try JSONDecoder().decode(ModeConfig.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(restored.isAIEnhancementEnabled && restored.selectedPrompt == original.selectedPrompt)
+        #expect(restored.id == original.id)
+        let saved = try #require(JSONSerialization.jsonObject(with: encoder.encode(restored)) as? [String: Any])
+        for flag in retired { #expect(saved[flag] == nil) }
+    }
+
     private let first = CloudModel(name: "fixture-old", displayName: "Original speech model", description: "Offline fixture",
         provider: .custom, speed: 1, accuracy: 1, isMultilingual: true, supportsStreaming: true,
         supportedLanguages: ["en": "English", "fr": "French"])
@@ -149,7 +168,7 @@ import Testing
         try await fixture { modes, models in
             let app = ModeConfig(name: "App", isAIEnhancementEnabled: true,
                 selectedTranscriptionModelName: next.name, selectedLanguage: "fr",
-                useClipboardContext: true, isTextFormattingEnabled: true, autoSendKey: .commandEnter)
+                isTextFormattingEnabled: true, autoSendKey: .commandEnter)
             let other = ModeConfig(name: "Default", isAIEnhancementEnabled: false,
                                    selectedTranscriptionModelName: first.name, isDefault: true)
             let disabled = ModeConfig(name: "Disabled", isAIEnhancementEnabled: false,

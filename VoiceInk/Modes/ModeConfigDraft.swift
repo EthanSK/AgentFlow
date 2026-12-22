@@ -13,9 +13,6 @@ struct ModeConfigDraft {
     var isRealtimeTranscriptionEnabled: Bool
     var selectedLanguage: String?
     var isTextFormattingEnabled: Bool
-    var useClipboardContext: Bool
-    var useSelectedTextContext: Bool
-    var useScreenCapture: Bool
     var selectedAIProvider: String?
     var selectedAIModel: String?
     var outputMode: ModeOutputMode
@@ -44,9 +41,6 @@ struct ModeConfigDraft {
             isRealtimeTranscriptionEnabled = true
             selectedLanguage = inheritedConfig?.selectedLanguage
             isTextFormattingEnabled = true
-            useClipboardContext = false
-            useSelectedTextContext = false
-            useScreenCapture = true
             selectedAIProvider = inheritedConfig?.selectedAIProvider
             selectedAIModel = inheritedConfig?.selectedAIModel
             outputMode = .paste
@@ -72,9 +66,6 @@ struct ModeConfigDraft {
             isRealtimeTranscriptionEnabled = latestConfig.isRealtimeTranscriptionEnabled
             selectedLanguage = latestConfig.selectedLanguage
             isTextFormattingEnabled = latestConfig.isTextFormattingEnabled
-            useClipboardContext = latestConfig.useClipboardContext
-            useSelectedTextContext = latestConfig.useSelectedTextContext
-            useScreenCapture = latestConfig.useScreenCapture
             selectedAIProvider = latestConfig.selectedAIProvider
             selectedAIModel = latestConfig.selectedAIModel
             outputMode = latestConfig.outputMode
@@ -162,9 +153,6 @@ struct ModeConfigDraft {
                 selectedPrompt: selectedPromptId?.uuidString,
                 isRealtimeTranscriptionEnabled: isRealtimeTranscriptionEnabled,
                 selectedLanguage: selectedLanguage,
-                useClipboardContext: useClipboardContext,
-                useSelectedTextContext: useSelectedTextContext,
-                useScreenCapture: useScreenCapture,
                 isTextFormattingEnabled: isTextFormattingEnabled,
                 selectedAIProvider: selectedAIProvider,
                 selectedAIModel: selectedAIModel,
@@ -188,9 +176,6 @@ struct ModeConfigDraft {
             updatedConfig.isRealtimeTranscriptionEnabled = isRealtimeTranscriptionEnabled
             updatedConfig.selectedLanguage = selectedLanguage
             updatedConfig.isTextFormattingEnabled = isTextFormattingEnabled
-            updatedConfig.useClipboardContext = useClipboardContext
-            updatedConfig.useSelectedTextContext = useSelectedTextContext
-            updatedConfig.useScreenCapture = useScreenCapture
             updatedConfig.selectedAIProvider = selectedAIProvider
             updatedConfig.selectedAIModel = selectedAIModel
             updatedConfig.outputMode = outputMode

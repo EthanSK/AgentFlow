@@ -1,6 +1,7 @@
 #!/usr/bin/env swift
 
 import Foundation
+import Security
 
 private enum ProbeFailure: Error, CustomStringConvertible {
     case usage
@@ -22,7 +23,7 @@ private enum ProbeFailure: Error, CustomStringConvertible {
 }
 
 private let defaultsDomain = "com.ethansk.VoiceInkPlusPlus"
-private let keyName = "LocalKeychain_openAIAPIKey"
+private let keyName = "openAIAPIKey"
 private let liveModel = "gpt-live-transcribe"
 private let completedModel = "gpt-transcribe"
 private let providerPromptCharacterLimit = 1_024
@@ -36,7 +37,12 @@ private let probePrompt: String = {
 }()
 
 private func storedAPIKey() throws -> String {
-    guard let data = UserDefaults(suiteName: defaultsDomain)?.data(forKey: keyName),
+    let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: defaultsDomain, kSecAttrAccount as String: keyName,
+        kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+          let data = result as? Data,
           let key = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
           key.hasPrefix("sk-"),
           key.count > 40 else {
