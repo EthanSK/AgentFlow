@@ -2732,8 +2732,6 @@ struct RecorderTypedInputTests {
         session.recordLiveSelection(selected.timed(at: start.addingTimeInterval(3.1)))
         session.recordLiveSelection(selected.timed(at: start.addingTimeInterval(3.2)))
         hear("first part second third fourth fifth", 4)
-        let image = try #require(LiveSelectionReference(codexSelectionImageURL: URL(fileURLWithPath: "/tmp/drag.png")))
-        #expect(session.attachLiveSelectionImage(image.timed(at: drag), after: id, spokenAnchor: "first part"))
         let recovery = LiveSelectionReference.interleaving(session.liveSelectionReferencesForRecovery,
             with: session.partialTranscript, includeTiming: true)
         session.endLiveSelectionCapture(at: start.addingTimeInterval(5))
@@ -2742,7 +2740,7 @@ struct RecorderTypedInputTests {
         #expect(xml == recovery)
         #expect(XMLParser(data: Data("<root>\(xml)</root>".utf8)).parse())
         let events = AgentFlowPromptViewer.events(xml)
-        #expect(events.map(\.tag) == ["speech", "codex_selection", "app_selection_image", "speech",
+        #expect(events.map(\.tag) == ["speech", "codex_selection", "speech",
             "typed_text", "speech", "local_screenshot", "speech", "codex_selection", "codex_selection", "speech"])
         let speech = events.filter { $0.tag == "speech" }
         #expect(speech.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) } == ["first part", "second", "third", "fourth", "fifth"])
@@ -2751,7 +2749,7 @@ struct RecorderTypedInputTests {
         #expect(speech.map { $0.attributes["end_at"] } == ["1800000000.500", "1800000001.500",
                                                           "1800000002.000", "1800000003.000", "1800000004.000"])
         #expect(speech.allSatisfy { $0.attributes["timing_basis"] == "transcript_updates" })
-        #expect(events[1].attributes["captured_at"] == events[2].attributes["captured_at"])
+        #expect(events[1].attributes["captured_at"] == "1800000001.000")
         #expect(!LiveSelectionReference.interleaving(session.liveSelectionReferencesForDelivery,
             with: session.partialTranscript).contains("timing_basis"))
     }
@@ -2781,7 +2779,7 @@ struct RecorderTypedInputTests {
     @Test @MainActor func delayedSelectionImageStaysAheadOfNewerScreenshot() throws {
         let session = RecordingSession()
         let t = Date(timeIntervalSince1970: 1_800_000_000)
-        let image = try #require(LiveSelectionReference(codexSelectionImageURL: URL(fileURLWithPath: "/tmp/drag.png")))
+        let image = try #require(LiveSelectionReference(telegramSelectionImageURL: URL(fileURLWithPath: "/tmp/drag.png")))
         let shot = try #require(LiveSelectionReference(screenshotURL: URL(fileURLWithPath: "/tmp/shot.png")))
         session.recordSpeechActivity("first", at: t.addingTimeInterval(1.029))
         session.partialTranscript = "first"
@@ -2798,7 +2796,7 @@ struct RecorderTypedInputTests {
         #expect(events.last?.attributes["start_at"] == "1800000002.000")
     }
 
-    @Test @MainActor func preStartContextAndLateDragCompanionKeepTheirCapturePositions() throws {
+    @Test @MainActor func preStartContextAndLateTextKeepTheirCapturePositions() throws {
         let session = RecordingSession()
         let t = Date(timeIntervalSince1970: 1_800_000_000)
         let shot = try #require(LiveSelectionReference(screenshotURL: URL(fileURLWithPath: "/tmp/shot.png")))
@@ -2812,14 +2810,12 @@ struct RecorderTypedInputTests {
         session.recordSpeechActivity("one two", at: t.addingTimeInterval(2))
         session.partialTranscript = "one two"
         session.recordLiveSelection(selected.timed(at: drag).identifiedForCapture(id), spokenAnchor: "one two")
-        let image = try #require(LiveSelectionReference(codexSelectionImageURL: URL(fileURLWithPath: "/tmp/drag.png")))
-        #expect(session.attachLiveSelectionImage(image.timed(at: drag), after: id, spokenAnchor: "one two"))
         session.endLiveSelectionCapture()
         let refs = session.liveSelectionReferencesForDelivery
-        #expect(refs.map { $0.spokenWordCount } == [0, 0, 1, 1, 2])
+        #expect(refs.map { $0.spokenWordCount } == [0, 0, 1, 2])
         let xml = LiveSelectionReference.interleaving(refs, with: session.partialTranscript, includeTiming: true)
         #expect(AgentFlowPromptViewer.events(xml).map { $0.tag } == [
-            "codex_selection", "local_screenshot", "speech", "codex_selection", "app_selection_image", "speech"
+            "codex_selection", "local_screenshot", "speech", "codex_selection", "speech"
         ])
     }
 
@@ -3327,9 +3323,8 @@ struct RecorderTypedInputTests {
         session.typingFocus.returnAfterContext(source)
         try await Task.sleep(nanoseconds: 30_000_000)
         #expect(window.focusRequests == 0)
-        let image = try #require(LiveSelectionReference(codexSelectionImageURL:
-            URL(fileURLWithPath: "/tmp/selection.png")))
-        session.recordLiveSelection(image, focusReturn: source)
+        let next = try #require(LiveSelectionReference("another selection"))
+        session.recordLiveSelection(next, focusReturn: source)
         try await Task.sleep(nanoseconds: 30_000_000)
         #expect(session.liveSelectionReferences.count == 2 && window.focusRequests == 0)
 

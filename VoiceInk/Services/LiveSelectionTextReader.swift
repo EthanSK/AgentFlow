@@ -56,8 +56,6 @@ enum LiveSelectionTier: String, Equatable, Sendable {
     case pointerFormula
     case browserScript
     case telegramRegionImage
-    /// The consented Codex drag image, logged separately from its text.
-    case codexRegionImage
 }
 
 enum LiveSelectionTextSource: String, Equatable, Sendable {
@@ -165,8 +163,7 @@ struct LiveSelectionGesture: Equatable, Sendable {
     /// Missing or delayed samples cannot justify clipping/rejecting a range.
     var callbackLagMilliseconds: Int? = nil
 
-    /// Shared by the existing text-span guard and consented Codex image crops:
-    /// callback-sampled coordinates cannot prove fresh geometry when delayed.
+    /// Delayed callback coordinates cannot prove fresh text-span geometry.
     var hasFreshPointerSample: Bool {
         guard let lag = callbackLagMilliseconds else { return false }
         return (0...50).contains(lag)

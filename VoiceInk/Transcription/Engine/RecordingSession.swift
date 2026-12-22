@@ -1077,9 +1077,6 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             onLabels: { [weak self] captureID, reference in
                 self?.updateLiveSelectionLabels(captureID: captureID, reference: reference)
             },
-            onImage: { [weak self] textCaptureID, image, spokenAnchor in
-                self?.attachLiveSelectionImage(image, after: textCaptureID, spokenAnchor: spokenAnchor) ?? false
-            },
             onReturnTypingFocus: { [weak self] source in
                 self?.typingFocus.returnAfterContext(source)
             }
@@ -1125,8 +1122,8 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     }
 
     /// Launches the outline's acknowledgement, after the guard above has accepted
-    /// `reference`. This is the only place a context gesture starts one. Label updates, a
-    /// drag's attached image, retry hydration and history never call it, so they
+    /// `reference`. This is the only place a context gesture starts one. Label updates,
+    /// retry hydration and history never call it, so they
     /// never animate. It only publishes presentation state, after every existing
     /// step, and changes no capture, focus or timing. Explicit no-paste outcomes
     /// share the renderer through their separate action below. — Claude Opus 5.5; GPT-6.1 Sol
@@ -1197,36 +1194,14 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             isProcessing: liveRecordingState.isProcessing, processingStartedAt: outlineProcessingStartedAt)
     }
 
-    /// Text and Telegram images carry a per-gesture capture ID. Screenshots and a
-    /// standalone Codex drag image do not, so they compare whole: the same saved
+    /// Text and Telegram images carry a per-gesture capture ID. Screenshots
+    /// compare as a whole, using the same saved
     /// file at the same time. A repeat highlight of the same words is a new
     /// gesture with a new ID and time, so it still gets its own lap. — Claude Opus 5.5
     private static func isSameAcceptance(_ reference: LiveSelectionReference,
                                          _ previous: LiveSelectionReference) -> Bool {
         if let captureID = reference.captureID { return captureID == previous.captureID }
         return previous.captureID == nil && previous == reference
-    }
-
-    /// Codex drag image (approved 2026-11-07): the picture of a gesture whose
-    /// text `recordLiveSelection` already committed. It shares that text's
-    /// capture time and frozen speech anchor and goes directly after it, so one
-    /// drag reads as text then image even if another context event arrived
-    /// while the capture finished. The text commit already sealed typing and
-    /// scheduled HUD focus; repeating either here would change existing timing.
-    /// Returns false when that text is gone or recording ended, so the caller
-    /// deletes the file instead of leaving an unreferenced image.
-    func attachLiveSelectionImage(_ image: LiveSelectionReference, after textCaptureID: UUID,
-                                  spokenAnchor: String) -> Bool {
-        guard phase == .recording, !shouldCancel,
-              liveRecordingState == .starting || liveRecordingState.isRecordingOrPaused,
-              image.isSelectionImage,
-              let index = liveSelectionReferences.firstIndex(where: { $0.captureID == textCaptureID }) else {
-            return false
-        }
-        let text = liveSelectionReferences[index]
-        let companion = image.anchored(after: spokenAnchor).limitingSpeech(to: text.spokenWordCount)
-        liveSelectionReferences.insert(companion, at: index + 1)
-        return true
     }
 
     func updateLiveSelectionLabels(captureID: UUID, reference: LiveSelectionReference) {

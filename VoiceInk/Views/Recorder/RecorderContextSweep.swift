@@ -31,7 +31,7 @@ enum RecorderContextColor {
 /// or either Primary/Next delivery route. — Claude Opus 5.5
 struct RecorderContextAcceptancePulse: Equatable {
     enum Kind: Equatable {
-        /// Highlighted text, or an approved Telegram/Codex selection image.
+        /// Highlighted text, or an approved Telegram selection image.
         case selection
         /// A saved macOS screenshot.
         case screenshot

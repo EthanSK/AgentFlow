@@ -69,7 +69,7 @@ struct RecorderContextSweepTests {
         #expect(session.contextAcceptancePulse == third)
 
         // An approved selection image is a selection, so it is blue, not magenta.
-        let image = try #require(LiveSelectionReference(codexSelectionImageURL: URL(
+        let image = try #require(LiveSelectionReference(telegramSelectionImageURL: URL(
             fileURLWithPath: "/tmp/AgentFlowTests/\(UUID().uuidString).png")))
             .timed(at: Date(timeIntervalSince1970: 13))
         session.recordLiveSelection(image)
@@ -113,16 +113,13 @@ struct RecorderContextSweepTests {
         #expect(session.contextAcceptancePulse?.kind == .noPaste)
         session.shouldCancel = false
 
-        // One real lap; its later labels and drag image belong to the same gesture.
+        // One real lap; its later labels belong to the same gesture.
         let textID = UUID()
         session.recordLiveSelection(try #require(LiveSelectionReference("drag text"))
             .identifiedForCapture(textID), spokenAnchor: "")
         let lap = try #require(session.contextAcceptancePulse)
         session.updateLiveSelectionLabels(captureID: textID,
             reference: try #require(LiveSelectionReference("label source")))
-        let picture = try #require(LiveSelectionReference(codexSelectionImageURL: URL(
-            fileURLWithPath: "/tmp/AgentFlowTests/\(UUID().uuidString).png")))
-        #expect(session.attachLiveSelectionImage(picture, after: textID, spokenAnchor: ""))
         #expect(session.contextAcceptancePulse == lap)
 
         // Microphone-off typing now has the rainbow, so a real accepted highlight
@@ -558,8 +555,8 @@ struct RecorderContextSweepTests {
         }
         let boundary = try #require(session.range(of: "func recordLiveSelection("))
         let call = try #require(session.range(of: "acknowledgeAcceptedContext(reference, precedesSpeech: precedesSpeech)"))
-        let attach = try #require(session.range(of: "func attachLiveSelectionImage("))
-        #expect(boundary.upperBound < call.lowerBound && call.upperBound < attach.lowerBound)
+        let update = try #require(session.range(of: "func updateLiveSelectionLabels("))
+        #expect(boundary.upperBound < call.lowerBound && call.upperBound < update.lowerBound)
     }
 
     /// The real outline leaf on the real clock, beside an identical leaf without a
