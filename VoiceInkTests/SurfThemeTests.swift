@@ -36,6 +36,154 @@ struct SurfThemeTests {
         try check(window, view)
     }
 
+    private func sky(_ moment: String, _ city: String = "Europe/London") throws -> SurfDaylight {
+        let date = try #require(ISO8601DateFormatter().date(from: moment))
+        return SurfDaylight.at(date, in: try #require(TimeZone(identifier: city)))
+    }
+
+    @Test func surfDaylightFollowsTheSeasonAndZoneInsteadOfAppearance() throws {
+        let before = try sky("2026-12-22T08:00:00Z")
+        let after = try sky("2026-12-22T08:09:00Z")
+        let winterNoon = try sky("2026-12-22T12:00:00Z")
+        let summerNoon = try sky("2026-06-21T12:00:00Z")
+        let evening = try sky("2026-12-22T15:50:00Z")
+        let twilight = try sky("2026-12-22T16:00:00Z")
+        #expect(before.solarElevation < 0 && after.solarElevation > 0)
+        #expect(before.isMorning && after.dayProgress < 0.03)
+        #expect(evening.solarElevation > 0 && twilight.solarElevation < 0)
+        #expect(!twilight.isMorning && twilight.nightProgress < 0.03)
+        #expect((14...17).contains(winterNoon.solarElevation))
+        #expect((60...64).contains(summerNoon.solarElevation))
+        #expect(abs(winterNoon.dayProgress - 0.5) < 0.01)
+        // Same instant, three different skies. Test a southern summer too.
+        let london = try sky("2026-12-22T17:00:00Z")
+        let newYork = try sky("2026-12-22T17:00:00Z", "America/New_York")
+        let sydney = try sky("2026-12-22T02:00:00Z", "Australia/Sydney")
+        #expect(london.solarElevation < -6 && newYork.solarElevation > 20)
+        #expect(sydney.solarElevation > 75)
+        let summerEvening = try sky("2026-06-21T20:15:00Z")
+        let summerNight = try sky("2026-06-21T20:30:00Z")
+        #expect(summerEvening.solarElevation > 0 && summerNight.solarElevation < 0)
+    }
+
+    @Test func moonCrossesMidnightAndClockChangesWithoutJumping() throws {
+        let midnight = try sky("2026-12-22T00:00:00Z")
+        #expect(abs(midnight.nightProgress - 0.5) < 0.02)
+        for (a, b) in [("2026-12-21T23:59:59Z","2026-12-22T00:00:00Z"),
+                       ("2026-03-29T00:59:59Z","2026-03-29T01:00:00Z"),
+                       ("2026-10-25T00:59:59Z","2026-10-25T01:00:00Z")] {
+            let earlier = try sky(a), later = try sky(b)
+            #expect(later.nightProgress > earlier.nightProgress)
+            #expect(later.nightProgress - earlier.nightProgress < 0.0001)
+            #expect(abs(earlier.solarElevation - later.solarElevation) < 0.005)
+        }
+    }
+
+    @Test func surfClockHandlesPolarSeasonsAliasesAndFixedOffsets() throws {
+        let day = try sky("2026-06-21T23:00:00Z", "Arctic/Longyearbyen")
+        let night = try sky("2026-12-22T11:00:00Z", "Arctic/Longyearbyen")
+        #expect(day.solarElevation > 8 && night.solarElevation < -8)
+        for value in [day, night] {
+            #expect((0...1).contains(value.dayProgress))
+            #expect((0...1).contains(value.nightProgress))
+        }
+        let noon = "2026-12-22T12:00:00Z"
+        let kolkata = try sky(noon, "Asia/Kolkata")
+        let alias = try sky(noon, "Asia/Calcutta")
+        #expect(kolkata == alias && kolkata.solarElevation < 0)
+        let date = try #require(ISO8601DateFormatter().date(from: "2026-12-22T06:15:00Z"))
+        let offset = try #require(TimeZone(secondsFromGMT: 5 * 3600 + 45 * 60))
+        let localNoon = SurfDaylight.at(date, in: offset)
+        #expect(abs(localNoon.dayProgress - 0.5) < 0.0001)
+    }
+
+    @Test func daylightRefreshesOnRevealAndSleepsWhileHidden() throws {
+        let midnight = try sky("2026-12-22T00:00:00Z")
+        let noon = try sky("2026-12-22T12:00:00Z")
+        try withScene { window, view in
+            let layer = try #require(view.layer)
+            var samples = 0
+            view.daylightSource = { samples += 1; return samples == 1 ? midnight : noon }
+            #expect(view.isFollowingDaylight)
+            window.setExposed(false)
+            #expect(!view.isFollowingDaylight)
+            view.configure(selection: .settings, dark: true, reduceMotion: true)
+            #expect(samples == 0)
+            window.setExposed(true)
+            #expect(samples == 1 && view.isFollowingDaylight)
+            #expect(!hasMotion(layer))
+            view.configure(selection: .history, dark: false, reduceMotion: true)
+            #expect(samples == 1 && !hasMotion(layer))
+            view.isHidden = true
+            #expect(!view.isFollowingDaylight)
+            view.isHidden = false
+            #expect(samples == 2 && !hasMotion(layer))
+            view.removeFromSuperview()
+            #expect(!view.isFollowingDaylight)
+        }
+    }
+
+    @Test func surfSunAndMoonShareTheTimeOfDayInBothAppearances() throws {
+        let renderer = AstraSurf()
+        func named(_ name: String, in layer: CALayer) -> CALayer? {
+            if layer.name == "surf." + name { return layer }
+            for child in layer.sublayers ?? [] {
+                if let found = named(name, in: child) { return found }
+            }
+            return nil
+        }
+        let sun = try #require(named("sun", in: renderer.root))
+        let moon = try #require(named("moon", in: renderer.root))
+        let stars = try #require(named("stars", in: renderer.root))
+        let sunlight = try #require(named("sunlight.sea", in: renderer.root))
+        let moonlight = try #require(named("moonlight.waves", in: renderer.root))
+        let evening = try sky("2026-12-22T18:00:00Z")
+        let midnight = try sky("2026-12-23T00:00:00Z")
+        let morning = try sky("2026-12-23T08:30:00Z")
+        let noon = try sky("2026-12-23T12:00:00Z")
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for dark in [false, true] {
+            renderer.setDark(dark)
+            renderer.layout(extraSky: 0, visibleTop: 300)
+            renderer.setLighting(evening, animated: false)
+            let earlyMoon = moon.position
+            renderer.setLighting(midnight, animated: false)
+            #expect(moon.opacity == 1 && stars.opacity == 1 && sun.opacity == 0)
+            #expect(moon.position.x != earlyMoon.x && moon.position.y < earlyMoon.y)
+            #expect(moon.position.y > 300 && moonlight.position.x == moon.position.x)
+            #expect(moonlight.opacity > 0 && sunlight.opacity == 0)
+
+            renderer.setLighting(morning, animated: false)
+            let earlySun = sun.position
+            renderer.setLighting(noon, animated: false)
+            #expect(moon.opacity == 0 && stars.opacity == 0 && sun.opacity == 1)
+            #expect(sun.position.x != earlySun.x && sun.position.y < earlySun.y)
+            #expect(sun.position.y > 300 && sunlight.position.x == sun.position.x)
+            #expect(sunlight.opacity > 0 && moonlight.opacity == 0)
+            #expect(!hasMotion(renderer.root))
+        }
+
+        // Around solar midnight in Svalbard the sun remains visible. Both
+        // its position and the colour balance must cross midnight smoothly.
+        let place = "Arctic/Longyearbyen"
+        let before = try sky("2026-06-21T22:55:00Z", place)
+        let after = try sky("2026-06-21T23:00:00Z", place)
+        #expect(before.dayProgress > 0.99 && after.dayProgress < 0.01)
+        renderer.setLighting(before, animated: false)
+        let lastX = sun.position.x
+        renderer.setLighting(after, animated: false)
+        #expect(abs(sun.position.x - lastX) < 1)
+        #expect(abs(SurfHour.morning(before) - SurfHour.morning(after)) < 0.08)
+        renderer.start()
+        renderer.setLighting(evening, animated: true)
+        #expect(hasMotion(renderer.root))
+        renderer.stop()
+        #expect(!hasMotion(renderer.root))
+    }
+
     @Test func surferTracksHorizontalMouseAndKeepsTheWaveRunning() throws {
         try withScene { window, view in
             func ridingLayer(_ layer: CALayer) -> CALayer? {

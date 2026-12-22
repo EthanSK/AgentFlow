@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import QuartzCore
 import SwiftUI
 
@@ -49,8 +50,13 @@ final class SurfSceneView: SurfMotionView {
     private var lastDark: Bool?
     private let art = CALayer()
     private let readingLight = CAGradientLayer()
+    private let headerLight = CAGradientLayer()
     private let renderer = AstraSurf()
     private var steeringLink: CADisplayLink?
+    private var daylightTimer: Timer?
+    private var clockChanges: AnyCancellable?
+    var daylightSource: () -> SurfDaylight = { .current }
+    var isFollowingDaylight: Bool { daylightTimer != nil }
 
     var isAnimating: Bool { renderer.isAnimating }
     var isCarving: Bool { renderer.isCarving }
@@ -67,6 +73,7 @@ final class SurfSceneView: SurfMotionView {
         renderer.root.position = .zero
         art.addSublayer(renderer.root)
         art.addSublayer(readingLight)
+        readingLight.addSublayer(headerLight)
         setAccessibilityElement(false)
         // Track the background under the controls, without intercepting their
         // clicks, text selection, scrolling or drags. — GPT-6.3 Astra
@@ -148,17 +155,27 @@ final class SurfSceneView: SurfMotionView {
         // Keep the bright barrel and the rider free of the text scrim. — GPT-6.3 Astra
         let paper: UInt32 = dark ? 0x0E1831 : 0xF4FAFF
         readingLight.isHidden = unobstructed
+        headerLight.isHidden = true
         readingLight.startPoint = CGPoint(x: 0, y: 0.5)
         readingLight.endPoint = CGPoint(x: 1, y: 0.5)
         switch location {
         case .workspace(let selection):
+            // The Model Catalog picker sits directly on the sky. Let it
+            // keep the user's preferred contrast even at the opposite time
+            // of day. The full-scene preview hides both reading lights.
+            if selection == .models || selection == .modes || selection == .vocabulary {
+                headerLight.isHidden = false
+                let ink: CGFloat = dark ? 0.52 : 0.69
+                headerLight.locations = [0, 0.5, 0.76, 1]
+                headerLight.colors = [ink, ink, ink * 0.38, 0].map { surfPigment(paper, $0) }
+            }
             let dense = selection == .audio || selection == .settings
             let shade: CGFloat = highContrast ? 0.98 : (dense ? 0.72 : 0)
             let center: CGFloat = highContrast ? shade : shade * 0.86
             readingLight.locations = [0, 0.216, 0.264, 0.43, 0.61, 0.9, 1]
             readingLight.colors = [0, 0, shade, center, center, shade, shade * 0.83].map { surfPigment(paper, $0) }
         case .onboarding(let stage):
-            let shade: CGFloat = highContrast ? 0.96 : (stage == .permissions ? 0.38 : 0.8)
+            let shade: CGFloat = highContrast ? 0.96 : (stage == .permissions ? 0.66 : 0.8)
             readingLight.locations = [0, 0.173, 0.26, 0.74, 0.895, 1]
             readingLight.colors = [0, 0, shade, shade, 0, 0].map { surfPigment(paper, $0) }
         }
@@ -193,12 +210,52 @@ final class SurfSceneView: SurfMotionView {
         let scale = bounds.width / art.bounds.width
         art.position = CGPoint(x: 0, y: bounds.height - art.bounds.height * scale)
         art.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        let extra = max(0, art.position.y / scale)
-        renderer.layout(extraSky: extra)
+        let visibleTop = -art.position.y / scale
+        let extra = max(0, -visibleTop)
+        renderer.layout(extraSky: extra, visibleTop: visibleTop)
         readingLight.frame = CGRect(x: 0, y: -extra, width: art.bounds.width, height: art.bounds.height + extra)
+        headerLight.frame = CGRect(x: 0, y: max(0, visibleTop), width: art.bounds.width, height: 276)
+    }
+
+    // The day/night cycle belongs to the visible scene, not a particular
+    // page or the animation loop. Even a still ocean should show the correct
+    // time after sleep, travel, or a change to the Mac’s clock. — GPT-6.3 Astra
+    private func followDaylight() {
+        guard daylightTimer == nil else { return }
+        refreshDaylight()
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            MainActor.assumeIsolated { self.refreshDaylight(tick: true) }
+        }
+        timer.tolerance = 2
+        timer.fireDate = Date().addingTimeInterval(60)
+        daylightTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+
+        let changes = NotificationCenter.default
+        clockChanges = changes.publisher(for: .NSSystemTimeZoneDidChange)
+            .merge(with: changes.publisher(for: .NSSystemClockDidChange),
+                   NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshDaylight() }
+    }
+
+    private func refreshDaylight(tick: Bool = false) {
+        guard destination != nil, isVisibleForMotion else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        renderer.setLighting(daylightSource(), animated: tick && !reduced && isAnimating)
+        CATransaction.commit()
     }
 
     override func stopMotion() {
+        daylightTimer?.invalidate()
+        daylightTimer = nil
+        clockChanges = nil
+        stopRide()
+    }
+
+    private func stopRide() {
         steeringLink?.invalidate()
         steeringLink = nil
         art.removeAnimation(forKey: kCATransition)
@@ -207,12 +264,16 @@ final class SurfSceneView: SurfMotionView {
     }
 
     override func updateMotion() {
-        guard destination != nil, !reduced, isVisibleForMotion else {
+        guard destination != nil, isVisibleForMotion else {
             stopMotion()
             return
         }
-
-        if !isAnimating { renderer.start() }
+        followDaylight()
+        if reduced {
+            stopRide()
+        } else if !isAnimating {
+            renderer.start()
+        }
     }
 }
 
