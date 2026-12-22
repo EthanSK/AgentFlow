@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-22T18:17:44Z
+**Trigger:** Changing provider storage, enhancement context, mode import or recording retry
+**Symptom:** Both release and local builds stored provider keys in preferences. Legacy enhancement modes could read clipboard, screen and focused text at record start.
+**Root cause:** LOCAL_BUILD selected the preference-backed adapter. RecordingContextSnapshot collected background inputs independently of intentional selection capture.
+**Fix:** Use the login Keychain with verified non-overwriting migration, and remove enhancement snapshot acquisition, retry, injection, switches and defaults. Retain explicit attachments and optional tools.
+**Commit:** 7a95170c7e331392dbdd0d9ec5c9b82c1be5d4be
+**Guard:** Run ProviderKeychainTests, importedEmailCannotRestoreAmbientContext and enhancementHasNoAmbientReadOnStartOrRetry. Verify retrieval through the signed app after removal using counts only. Test real Keychain lifecycle with disposable sample values.
+---
+
+
+---
 **Date:** 2026-12-22T17:46:12Z
 **Trigger:** Local daylight on the surf scene
 **Symptom:** The same sunset was visible at noon and at night.

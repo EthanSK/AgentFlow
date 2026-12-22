@@ -1,5 +1,9 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-22 — Rely on build flags or mode defaults for privacy
+
+The signed distribution also defines `LOCAL_BUILD`, so selecting preferences for that flag put keys outside Keychain. Changing only starter modes would leave old configurations and retries able to supply unrelated context. Keep the credential store independent of build flags and remove collection at the source. Preserve old values on conflict or denied reads and verify every value before clearing it. See `7a95170c`, `ProviderKeychainTests` and `importedEmailCannotRestoreAmbientContext`.
+
 ## 2026-12-22 — Take a Codex window crop during a highlight
 
 A drag could save a picture containing surrounding messages or entire rows even when the text read succeeded. The person selecting text did not realize pictures were being saved. The November approval is withdrawn. Preserve text formatting, allow manual screenshots and accept missing text when necessary. Reconsider automatic capture only after a clear advance warning about content, trigger, adjacent material, storage, retention and AI exposure, followed by new explicit approval. See f99f5461.
