@@ -1,6 +1,28 @@
 # Learnings
 
 ---
+**Date:** 2026-12-22T17:46:12Z
+**Trigger:** Local daylight on the surf scene
+**Symptom:** The same sunset was visible at noon and at night.
+**Root cause:** Lighting was independent of local solar time. A fixed hour or the system appearance alone cannot reflect seasonal daylight.
+**Fix:** Resolve each named zone to its representative location offline and use UTC for the solar angle. Refresh while visible and on wake or zone changes. The moon arc is decorative.
+**Commit:** 881fd8af
+**Guard:** SurfThemeTests cover DST, aliases, fixed offsets, polar seasons and the visibility lifecycle.
+---
+
+
+---
+**Date:** 2026-12-22T17:46:12Z
+**Trigger:** A Codex drag must not save pixels
+**Symptom:** An automatic gesture capture could include neighboring content even when selected text was readable.
+**Root cause:** The former opt-in launched a window crop in parallel with the text read. The saved preference could outlive the original decision.
+**Fix:** Remove that capture, preference, and image callback. Keep deliberate text, manual screenshots, old saved tags and the separate Telegram fallback.
+**Commit:** f99f5461
+**Guard:** CodexSelectionImageTests, TelegramSelectionImageTests and RecorderTypedInputTests cover text, unavailable ranges, legacy rendering, and ordering.
+---
+
+
+---
 **Date:** 2026-12-20T21:26:38Z
 **Trigger:** Speak across highlights, typing and screenshots in one recognition run.
 **Symptom:** Separate speech fragments could carry the same broad interval. A late selection image could appear after a newer screenshot.

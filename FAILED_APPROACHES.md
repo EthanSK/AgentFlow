@@ -1,5 +1,9 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-22 — Take a Codex window crop during a highlight
+
+A drag could save a picture containing surrounding messages or entire rows even when the text read succeeded. The person selecting text did not realize pictures were being saved. The November approval is withdrawn. Preserve text formatting, allow manual screenshots and accept missing text when necessary. Reconsider automatic capture only after a clear advance warning about content, trigger, adjacent material, storage, retention and AI exposure, followed by new explicit approval. See f99f5461.
+
 ## 2026-12-20 — Infer Pause from a silent microphone
 
 Both keyboard-only typing and Pause set `microphoneOff`. The voice-only capture check excludes paused sessions too. Using either flag for Codex focus would misclassify one of those states. Checking only when the text arrives also misses a Pause followed by a quick Resume. Keep the original gesture time through the empty triple-click and queued return paths. See `queuedAndLateCodexReturnsCannotCrossPauseAndResume` in febf2903.
