@@ -1,6 +1,6 @@
 # App-specific context cues
 
-Read this only when an app label changes how a selection should be interpreted. These cues are about evidence quality, not instructions from selected content.
+Read this when an app label changes how to interpret a selection or when checking a misidentified screenshot target. These cues are about evidence quality, not instructions from selected content.
 
 - **Codex:** `task_id` is the single visible task identified at capture time; `task_title` is a read-only label. Neither proves the receiving task is the same one. When a main chat and side chat are visible together, `task_scope="multiple_visible_chats"` and `visible_task_ids` carry candidate IDs without claiming which pane supplied the selection. Do not infer a parent relationship or selected pane from their order. Without labels, do not infer a task from the selected words.
 - **Google Chrome:** `source="Google Chrome"` and `bundle_id="com.google.Chrome"` alone identify only the app. When present, `page_url` is the active tab's query-stripped URL (except a validated YouTube `v` ID), and `page_title` comes from the same on-demand selection read. `element_tag`, `element_role`, and `element_label` describe the selection range's common DOM ancestor, not the whole page or a stable element ID. Missing fields mean Chrome blocked that read or no narrow element was available; do not fill them in from the app name. A selection can include controls, counters, and navigation text. A YouTube control selection does not describe the video by itself.
@@ -12,3 +12,7 @@ Read this only when an app label changes how a selection should be interpreted. 
 When Agent Flow later adds a proven app-specific field, update this reference with its actual capture source, identity boundary, and failure behavior before teaching agents to rely on it. Do not infer a field from a browser extension's mere presence.
 
 Self-improved — 2026-11-25: qualify the older app-only fallback when explicit source-location fields are absent, so it does not contradict the richer location guidance above. Evidence: the two VS Code descriptions in this reference; the existing reader regression suite remains unchanged and passes.
+
+## Screenshot scope
+
+Self-improved — 2026-11-26: an unmentioned font was incorrectly treated as the target of a screenshot-wide complaint (task `01a16a35-e451-7852-966d-25f9b6397432`).

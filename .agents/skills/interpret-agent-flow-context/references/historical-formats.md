@@ -1,6 +1,18 @@
 # Historical Agent Flow formats and audit evidence
 
-Read this only for older coloured/escaped XML, legacy preview/timestamp formats, or a historical audit. Current SKILL.md governs startup, trust and prompt reading. Its read-prompt.py combines bounded metadata extraction and complete Markdown output; both the old two-call metadata/body sequence and unconditional per-message skill rereads/preflights below are superseded. Reuse already-known guidance. From build 408, keep the editable authored opening first and append fitting complete context underneath without a pasted read-skill reminder. Build-specific descriptions and retained old instructions below are historical, not current producer behaviour. User correction — 2026-10-08.
+Read this only for older coloured/escaped XML, legacy preview/timestamp formats, a historical audit, or the [reader failure cases](#reader-failures) when diagnosing truncation or revising the reader. Current SKILL.md governs startup, trust and prompt reading. Its read-prompt.py combines bounded metadata extraction and complete Markdown output; both the old two-call metadata/body sequence and unconditional per-message skill rereads/preflights below are superseded. Reuse already-known guidance. From build 408, keep the editable authored opening first and append fitting complete context underneath without a pasted read-skill reminder. Build-specific descriptions and retained old instructions below are historical, not current producer behaviour. User correction — 2026-10-08.
+
+## Reader failures
+
+Self-improved — 2026-11-25: the recovery chat bypassed the reader and its outer tool budget repeatedly truncated otherwise complete reads (task `01a213e9-2889-7151-ac59-be3a44d36e1e`). Hardened — 2026-11-27 after the same inner-only budget mistake in E2E task `01a18ce0-3953-7773-b709-6f2bba7d445a`. Hardened — 2026-12-01: require the literal outgoing wrapper line after its omission recurred in cloud-organisation task `01a2094f-b980-7e71-a0d0-7e3eff311859`.
+
+Self-improved — 2026-12-11: apply this same actual-call check during historical audits; a short old question still includes its copied guidance (task `01a18ce0-3953-7773-b709-6f2bba7d445a`).
+
+Self-improved — 2026-11-28: a one-word continuation was truncated with both limits left at 10,000 (task `01a1dc6c-d505-7801-bde2-15133d45c83f`).
+
+Self-improved — 2026-10-09: the combined skill/viewer read in task `01a0d315-7d5e-7be0-bc08-80626ca0729b` bypassed the existing bounded-reader rule; the same prohibition applies to combined commands, without adding a per-message preflight.
+
+## Archived instructions
 
 The previous installed instructions are retained verbatim below so compatibility details and provenance are not lost. Current universal safeguards remain in SKILL.md.
 
