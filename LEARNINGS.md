@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-23T19:12:42Z
+**Trigger:** Local weather in the surf background
+**Symptom:** The same weather appeared under every sky at a given hour.
+**Root cause:** Solar position determines light. It cannot supply current cloud, precipitation or wind.
+**Fix:** Keep daylight independent. SurfWeatherStore shares optional Open-Meteo conditions across visible scenes. Use the time zone city as an estimate and allow a town override. Round forecast coordinates, search only on request and forget stale reports. SurfAtmosphere changes the sky and ocean without restarting the ride.
+**Commit:** d10242c1cc7bb7bdb1b8599e5ca475f618e02920
+**Guard:** Run SurfWeatherTests, SurfWeatherRenderingTests and SurfThemeTests with injected reports. Verify city changes, late replies, offline fallback, day and night, resized corners, still precipitation under Reduce Motion and no work when hidden.
+---
+
+
+---
 **Date:** 2026-12-22T18:17:44Z
 **Trigger:** Changing provider storage, enhancement context, mode import or recording retry
 **Symptom:** Both release and local builds stored provider keys in preferences. Legacy enhancement modes could read clipboard, screen and focused text at record start.
