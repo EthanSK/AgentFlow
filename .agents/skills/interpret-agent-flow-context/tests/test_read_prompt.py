@@ -28,6 +28,24 @@ class ReadPromptTests(unittest.TestCase):
         viewer, source, text = self.pair()
         self.assertEqual(reader.read_prompts([str(viewer)]), [(source, text)])
 
+    def test_split_speech_preserves_context_and_overlapping_final_words(self):
+        # A final revision may only have the whole run's dates, even after a
+        # later transcript update. Keep its place in the author's sentence.
+        text = (
+            '<speech start_at="1800000000.000" end_at="1800000003.000" timing="approximate">\n\n'
+            'Check\n\n</speech>\n\n'
+            '<typed_text start_at="1800000001.000" end_at="1800000001.000">\n\n'
+            'the second result\n\n</typed_text>\n\n'
+            '<speech start_at="1800000003.000" end_at="1800000003.000" '
+            'timing_basis="transcript_updates" timing="approximate">\n\n'
+            'and compare\n\n</speech>\n\n'
+            '<speech start_at="1800000000.000" end_at="1800000003.000" '
+            'timing_basis="run_fallback" timing="approximate">\n\n'
+            'it.\n\n</speech>\n'
+        )
+        viewer, source, _ = self.pair(text=text)
+        self.assertEqual(reader.read_prompts([str(viewer)]), [(source, text)])
+
     def test_shared_viewer_link_reads_markdown_without_a_running_server(self):
         folder = self.root / 'Library/Application Support/AgentFlow/Prompts'
         folder.mkdir(parents=True)
