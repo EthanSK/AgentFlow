@@ -63,7 +63,7 @@ struct SurfDaylight: Equatable {
 /// Use the representative city supplied by macOS for each named IANA zone.
 /// zone.tab keeps individual cities that share modern clock rules but have
 /// very different sunsets. Preserve those rows ahead of alias links.
-private struct SurfPlace {
+struct SurfPlace {
     let latitude: Double
     let longitude: Double
 

@@ -11,6 +11,8 @@ final class AstraSurf {
     private let art = CALayer()
     private var dark = false
     private var light: SurfDaylight
+    private var weather: SurfWeather?
+    private var air = SurfAir()
     private let horizon: SurfSky
     private let silver = CALayer()
     private let swell = CALayer()
@@ -110,25 +112,47 @@ final class AstraSurf {
         relight(over: animated && isAnimating ? 3 : 0)
     }
 
+    /// Weather rolls in over the hour that is already showing. `nil` is no
+    /// forecast: the plain daylight scene. The waves and the ride never restart.
+    func setWeather(_ weather: SurfWeather?, animated: Bool) {
+        guard weather != self.weather else { return }
+        self.weather = weather
+        air = SurfAir(weather)
+        relight(over: animated && isAnimating ? 5 : 0)
+    }
+
     private func relight(over duration: CFTimeInterval = 0) {
-        let hour = SurfHour.at(light)
+        let moonlit = surfEase(light.solarElevation, -2, -11)
+        let hour = SurfHour.at(light).under(air, night: moonlit)
         CATransaction.begin()
         // Set this both ways. The host's own transaction has actions disabled.
         CATransaction.setDisableActions(duration == 0)
         CATransaction.setAnimationDuration(duration)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
-        horizon.relight(light, hour: hour, dark: dark)
+        if duration > 0 {
+            // Core Animation reports back on the main thread. Rain keeps falling
+            // while it fades, then its clocks stop.
+            CATransaction.setCompletionBlock { [weak self] in
+                MainActor.assumeIsolated { self?.horizon.weather.settle() }
+            }
+        }
+        horizon.relight(light, hour: hour, dark: dark, air: air)
         for dye in dyes {
             let ink = dye.tone.under(hour.cast(dye.role)).ink(dye.alpha)
             if dye.stroked { dye.layer.strokeColor = ink } else { dye.layer.fillColor = ink }
         }
         // Dim the painted faces at night, then let the moon draw their crests.
-        let moonlit = surfEase(light.solarElevation, -2, -11)
+        // Under cloud a fainter line still separates the waves in the dark.
+        let crestLight = 0.74 * moonlit * (1 - 0.5 * air.closed)
         for (shade, crest) in veils {
             shade.fillColor = hour.water.tone.ink(hour.water.amount)
-            crest.strokeColor = hour.key.ink(0.74 * moonlit)
+            crest.strokeColor = hour.key.ink(crestLight)
         }
         CATransaction.commit()
+        // Begin new loops outside that transaction. They never end, so inside it
+        // they would hold back its completion for good.
+        if isAnimating { horizon.weather.begin() }
+        if duration == 0 { horizon.weather.settle() }
     }
 
     func start() {
@@ -366,8 +390,13 @@ final class AstraSurf {
         // Sun and moonlight lie on the wave faces, behind the nearest swell and
         // the surfer. They share the tide, so they never float off the water.
         ride.addSublayer(horizon.glade)
+        ride.addSublayer(horizon.weather.surface)
         train(ride, baseline: 767, height: 23, period: 9.1, spacing: 382, color: 0x081B67)
+        // Most of the weather falls behind the surfer, so she stays easy to
+        // follow. Only a few close drops and flakes cross in front of her.
+        art.addSublayer(horizon.weather.middle)
         drawRun()
+        art.addSublayer(horizon.weather.front)
     }
 
     private func drawWave() {

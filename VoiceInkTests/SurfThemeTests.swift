@@ -97,6 +97,52 @@ struct SurfThemeTests {
         #expect(abs(localNoon.dayProgress - 0.5) < 0.0001)
     }
 
+    @Test func weatherFollowsVisibilityAndSurvivesReducedMotion() async throws {
+        let frame = NSRect(x: 0, y: 0, width: 950, height: 768)
+        let window = SurfTestWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let view = SurfSceneView(frame: frame)
+        defer {
+            window.contentView = nil
+            window.close()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        var calls = 0
+        var now = Date()
+        let city = SurfWeatherCity(name: "Oslo", latitude: 59.91, longitude: 10.75)
+        let snow = SurfWeather(kind: .snow, cloudCover: 0.87, intensity: 0.7, wind: 0.2)
+        let store = SurfWeatherStore(defaults: defaults, now: { now }, automaticCity: { city }) { _ in
+            calls += 1
+            return SurfWeatherReport(weather: snow, observedAt: now)
+        }
+        view.weatherStore = store
+        store.setEnabled(true)
+        view.configure(selection: .history, dark: false, reduceMotion: true)
+        #expect(store.request == nil)
+        window.contentView = view
+        await store.request?.value
+        func findSnow(_ layer: CALayer) -> CALayer? {
+            if layer.name == "surf.weather.snow.mid" { return layer }
+            return (layer.sublayers ?? []).compactMap(findSnow).first
+        }
+        let layer = try #require(view.layer)
+        let flakes = try #require(findSnow(layer))
+        #expect(calls == 1 && flakes.opacity > 0 && !hasMotion(flakes))
+        view.configure(selection: .settings, dark: true, reduceMotion: false)
+        #expect(hasMotion(flakes))
+        window.setExposed(false)
+        now.addTimeInterval(1500)
+        store.refresh()
+        #expect(!hasMotion(flakes) && store.request == nil)
+        window.setExposed(true)
+        await store.request?.value
+        #expect(calls == 2 && hasMotion(flakes))
+        store.setEnabled(false)
+        #expect(flakes.opacity == 0)
+    }
+
     @Test func daylightRefreshesOnRevealAndSleepsWhileHidden() throws {
         let midnight = try sky("2026-12-22T00:00:00Z")
         let noon = try sky("2026-12-22T12:00:00Z")

@@ -221,6 +221,9 @@ final class SurfSky {
     /// Sun and moonlight lying on the big waves. AstraSurf hangs this in the
     /// swell so it rises and falls with the water beneath it.
     let glade = CALayer()
+    /// Clouds, rain, snow and fog. Its far layers belong to this backdrop, and
+    /// AstraSurf places the near ones around the waves and the surfer.
+    let weather = SurfAtmosphere()
 
     private static let horizon: CGFloat = 578
     private static let sunRadius: CGFloat = 59
@@ -301,6 +304,7 @@ final class SurfSky {
         starlight.position.y = min(0, top + 620)
         meteorSky.position.y = top - starlight.position.y
         headerMist.frame = CGRect(x: -490, y: top - 360, width: 980, height: 720)
+        weather.fit(top: top)
         place()
     }
 
@@ -342,7 +346,9 @@ final class SurfSky {
     }
 
     /// Runs inside the caller's transaction, which decides whether it animates.
-    func relight(_ daylight: SurfDaylight, hour: SurfHour, dark: Bool) {
+    /// `hour` already carries the weather's colour. `air` only decides how much
+    /// light gets through, and without a forecast every factor from it is 1.
+    func relight(_ daylight: SurfDaylight, hour: SurfHour, dark: Bool, air: SurfAir) {
         light = daylight
         place()
         let elevation = daylight.solarElevation
@@ -356,10 +362,12 @@ final class SurfSky {
         sky.colors = tones.map { $0.ink() }
         // The breathing layer carries the horizon's colour one stop higher.
         afterglow.colors = tones.indices.map { tones[$0].mixed(tones[min($0 + 1, 5)], 0.45).ink() }
-        duskGlow.opacity = Float(surfEase(elevation, 9, 2) * (1 - 0.65 * night))
-        starlight.opacity = Float(surfEase(elevation, 4, -9))
+        let clearing: CGFloat = 1 - 0.86 * air.closed
+        let dusk: CGFloat = surfEase(elevation, 9, 2) * (1 - 0.65 * night)
+        duskGlow.opacity = Float(dusk * clearing)
+        starlight.opacity = Float(surfEase(elevation, 4, -9) * air.starlight)
 
-        sun.opacity = Float(surfEase(elevation, -8, -0.5))
+        sun.opacity = Float(surfEase(elevation, -8, -0.5) * air.sunlight)
         shed(bloom, hour.halo, 0.19 + 0.13 * high)
         shed(halo, hour.halo, 0.78 - 0.24 * high)
         shed(glare, hour.core, 0.72)
@@ -371,20 +379,30 @@ final class SurfSky {
         let moonlit = surfEase(elevation, 1, -7)
         let height = moonHeight
         let lowMoon = pow(1 - height, 2)
-        moon.opacity = Float(moonlit)
+        moon.opacity = Float(moonlit * air.sunlight)
         amber.opacity = Float(0.58 * lowMoon)
 
-        nightClouds.opacity = Float(0.6 * night)
-        duskClouds.opacity = Float(low * (1 - morning) * (dark ? 0.8 : 0.62))
-        dawnClouds.opacity = Float(low * morning * (dark ? 0.76 : 0.66))
-        dayClouds.opacity = Float(day * (dark ? 0.84 : 0.96))
-        wisps.opacity = Float(max(low, 0.34 * day, 0.08))
+        // The hour's own clouds thin out on a clear day and give way to the deck.
+        let lowClouds: CGFloat = low * air.fair
+        let fine: CGFloat = max(low, 0.34 * day, 0.08)
+        let thinning: CGFloat = 1 - 0.7 * air.closed
+        nightClouds.opacity = Float(0.6 * night * air.fair)
+        duskClouds.opacity = Float(lowClouds * (1 - morning) * (dark ? 0.8 : 0.62))
+        dawnClouds.opacity = Float(lowClouds * morning * (dark ? 0.76 : 0.66))
+        dayClouds.opacity = Float(day * air.fair * (dark ? 0.84 : 0.96))
+        wisps.opacity = Float(fine * thinning)
 
         // The app title and Back/Forward sit directly on this corner of the sky
         // and take their ink from the macOS appearance, not the hour. Put a low
         // cloud there only when the two disagree. Sunset keeps a clear corner.
-        let veil = dark ? 0.52 * surfEase(elevation, 4, 14) : 0.9 * surfEase(elevation, -1.5, -6)
-        let vapour = SurfTone(dark ? 0x0B2756 : 0xE2E9FA)
+        let hourly: CGFloat = dark ? 0.52 * surfEase(elevation, 4, 14) : 0.9 * surfEase(elevation, -1.5, -6)
+        // Weather can disagree too: pale fog behind white text, or a noon storm
+        // behind black. Judge it by the sky that is really there.
+        let behind = tones[1].level
+        let cloudy: CGFloat = dark ? 0.66 * surfEase(behind, 0.26, 0.52) : 0.9 * surfEase(behind, 0.7, 0.44)
+        let veil: CGFloat = max(hourly, cloudy * air.closed)
+        let grey = air.tint(dark ? 0.15 : 0.92)
+        let vapour = SurfTone(dark ? 0x0B2756 : 0xE2E9FA).mixed(grey, 0.7 * air.closed)
         headerMist.colors = [vapour.ink(veil), vapour.ink(veil * 0.87), vapour.ink(veil * 0.24), vapour.ink(0)]
 
         // Mix the land from the sky behind it instead of using translucent fills.
@@ -393,30 +411,41 @@ final class SurfSky {
         let near = far.mixed(hour.land[1], 0.73 + 0.13 * night)
         ridge.fillColor = far.ink()
         hill.fillColor = near.ink()
-        ridgeEdge.strokeColor = hour.key.ink(0.34)
-        hillEdge.strokeColor = hour.key.ink(0.42)
+        // No sun, no lit edge, except where snow has settled along the top.
+        let rim: CGFloat = 1 - 0.7 * air.closed * (1 - air.snow)
+        ridgeEdge.strokeColor = hour.key.ink(0.34 * rim)
+        hillEdge.strokeColor = hour.key.ink(0.42 * rim)
         tower.fillColor = near.mixed(SurfTone(0xFFF8EC), 0.16 + 0.6 * surfEase(elevation, -4, 8)).ink()
-        shoreLights.opacity = Float(surfEase(elevation, 0.5, -5))
+        // The lighthouse is lit at night, and by day whenever ships would need it.
+        let falling: CGFloat = 0.6 * max(air.rain, air.snow)
+        let lamps: CGFloat = max(0.95 * air.fog, 0.9 * air.storm, falling)
+        shoreLights.opacity = Float(max(surfEase(elevation, 0.5, -5), lamps))
         haze.colors = [hour.mist.tone.ink(0), hour.mist.tone.ink(hour.mist.amount),
                        hour.mist.tone.ink(hour.mist.amount * 0.5)]
 
         sea.colors = hour.sea.map { $0.ink() }
-        ripples.fillColor = hour.key.mixed(hour.core, 0.5 * (1 - night)).ink(0.32)
+        let sparkle: CGFloat = 0.32 * (1 - 0.5 * air.closed)
+        ripples.fillColor = hour.key.mixed(hour.core, 0.5 * (1 - night)).ink(sparkle)
         furrows.fillColor = hour.sea[3].mixed(SurfTone(0x1B1A45), 0.5).ink(0.32)
 
         let gold = hour.core.mixed(SurfTone(0xFFFFE0), 0.72).ink(0.95)
         let silver = SurfTone(0xE4F0FF).mixed(SurfTone(0xFFC98C), 0.7 * lowMoon).ink(0.95)
         for (index, layer) in glints.enumerated() { layer.fillColor = index % 4 < 2 ? gold : silver }
         // The path fades as its light leaves the water, never at a hard edge.
-        let risen = moonlit * surfEase(height, 0.03, 0.24)
-        sunGlint.opacity = Float(surfEase(elevation, -4, 1.2) * (1 - 0.3 * high))
-        sunGlade.opacity = Float(0.32 * surfEase(elevation, -2, 2))
+        // Fog still shows a pale disc, but scatters its reflection.
+        let road: CGFloat = air.sunlight * (1 - 0.7 * air.fog)
+        let risen: CGFloat = moonlit * surfEase(height, 0.03, 0.24) * road
+        let gilded: CGFloat = surfEase(elevation, -4, 1.2) * (1 - 0.3 * high)
+        sunGlint.opacity = Float(gilded * road)
+        sunGlade.opacity = Float(0.32 * surfEase(elevation, -2, 2) * road)
         moonGlint.opacity = Float(risen)
         moonGlade.opacity = Float(0.74 * risen)
 
-        // The gulls roost once the light has gone.
+        // The gulls roost once the light has gone, and sit out bad weather.
         gulls.fillColor = hour.land[1].mixed(SurfTone(0x120F3C), 0.42).ink(0.86)
-        gulls.opacity = Float(surfEase(elevation, -7, -2))
+        gulls.opacity = Float(surfEase(elevation, -7, -2) * (1 - air.roost))
+
+        weather.relight(air, hour: hour, sky: tones, night: night)
     }
 
     // MARK: Motion
@@ -458,6 +487,7 @@ final class SurfSky {
         pass.duration = 31
         pass.repeatCount = .infinity
         meteor.add(pass, forKey: "meteor")
+        weather.begin()
     }
 
     // MARK: Painting
@@ -637,6 +667,7 @@ final class SurfSky {
             }
         }
         add(wisps, "wisps", to: backdrop)
+        backdrop.addSublayer(weather.heavens)
 
         headerMist.type = .radial
         headerMist.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -710,6 +741,8 @@ final class SurfSky {
         add(tower, "lighthouse", to: backdrop)
         add(hill, "hill", to: backdrop)
         backdrop.addSublayer(hillEdge)
+        // Fog swallows the hills before their lamps.
+        backdrop.addSublayer(weather.murk)
 
         let windows = CGMutablePath()
         let homes: [CGPoint] = [
@@ -793,6 +826,7 @@ final class SurfSky {
         }
         gulls.path = flock
         add(gulls, "gulls", to: backdrop)
+        backdrop.addSublayer(weather.distance)
     }
 }
 

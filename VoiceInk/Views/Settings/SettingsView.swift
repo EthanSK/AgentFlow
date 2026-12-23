@@ -234,6 +234,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            SurfWeatherSettings()
+
             Section("Interface") {
                 Picker("Recorder Style", selection: $recorderUIManager.recorderPanelStyle) {
                     ForEach(RecorderPanelStyle.allCases) { style in
