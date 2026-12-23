@@ -94,6 +94,8 @@ On first use in a task, or next use after a week, follow [the public update proc
 
 ## Verification
 
+Self-improved — 2026-12-23. A recogniser can return the last words only at finish. Sorting speech by start time can move those words ahead of a highlight or typed edit. Compare `LiveSelectionCapture.swift` and `RecorderTypedInputTests.productionPipelineArchivesTypedRunsWhereTheyWereCommitted` with the reader test `test_split_speech_preserves_context_and_overlapping_final_words`. Check that each fragment stays in its original place, including a final fragment that repeats an earlier time range.
+
 Check the skill-read call before executing it: even when Ethan's "full prompt" link ends in `.html`, that first call must contain no viewer read. Self-improved — 2026-10-03: task `01a1020a-c6e9-7c53-b303-b7afc63aef8c` read the viewer before this skill; surfacing the required first action in the skill description makes the preflight available before its body is loaded.
 
 Check the actual first viewer-read command as well as the final parsed prompt: a `cat` of the linked `.html`, or output containing `data:image`/embedded base64, fails the bounded-header rule even if a later Markdown read succeeds. Recover by reading only the header and canonical source; do not count the later recovery as correct initial handling. Self-improved — 2026-10-02: task `01a0fea6-ba4a-7a10-b7aa-ce025fa6f861` initially batched a whole HTML read with skills and consumed image data; this concrete trace check makes that omission visible before completion.
