@@ -488,6 +488,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     }
 
     let recorder = Recorder()
+    private let outlineSpeedRelay = RecorderOutlineSpeedRelay()
     let recordingsDirectory: URL
 
     // Injected managers
@@ -755,7 +756,9 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// recording session. See the big comment on `recordingState` for why we deliberately
     /// fall back to `.idle` (NOT a transcribing session's state) when nothing is recording.
     private func recomputeDerivedState() {
-        if let active = activeRecordingSession {
+        let active = activeRecordingSession
+        outlineSpeedRelay.follow(active)
+        if let active {
             recordingState = active.liveRecordingState
             partialTranscript = active.partialTranscript
         } else {

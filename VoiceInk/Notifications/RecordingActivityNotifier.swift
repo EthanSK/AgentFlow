@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Publishes the existing YouTube bridge notifications at the accepted Start/Stop.
@@ -50,5 +51,65 @@ final class RecordingActivityNotifier {
             Notification.Name("com.ethansk.voiceink.recordingCaptureStopped.v1"),
             disposition == .preserveCurrentPlayback ? Self.preservePlaybackObject : nil
         )
+    }
+}
+
+/// Ethan's Magic Wand red pulse follows the recording rainbow. One clock
+/// belongs to the engine, independent of how many displays mirror its card.
+/// This local signal contains only the visible rate. It can't start or stop
+/// anything, identify a session or expose audio, text or individual edits.
+@MainActor
+final class RecorderOutlineSpeedRelay {
+    static let name = Notification.Name("com.ethansk.voiceink.recordingOutlineSpeed.v1")
+    static let interval: TimeInterval = 0.25
+
+    private let defaults: UserDefaults
+    private let ticks: AnyPublisher<Date, Never>
+    private let send: (Notification) -> Void
+    private weak var current: RecordingSession?
+    private var subscription: AnyCancellable?
+
+    init(defaults: UserDefaults = .standard, ticks: AnyPublisher<Date, Never>? = nil,
+         send: @escaping (Notification) -> Void = { note in
+             DistributedNotificationCenter.default().postNotificationName(
+                 note.name, object: nil, userInfo: note.userInfo, deliverImmediately: true)
+         }) {
+        self.defaults = defaults
+        // A cold publisher. No active subscription, no timer or wakeups.
+        self.ticks = ticks ?? Timer.publish(every: Self.interval, on: .main, in: .common)
+            .autoconnect().eraseToAnyPublisher()
+        self.send = send
+    }
+
+    private func eligible(_ session: RecordingSession) -> Bool {
+        session.phase == .recording && session.liveRecordingState == .recording
+            && !session.microphoneOff && !session.captureFinishRequested && !session.shouldCancel
+    }
+
+    func follow(_ session: RecordingSession?) {
+        guard let session, eligible(session) else {
+            subscription = nil
+            current = nil
+            return
+        }
+        guard current !== session else { return }
+        subscription = nil
+        current = session
+        subscription = ticks.sink { [weak self, weak session] date in
+            guard let self, self.current === session else { return }
+            // Stop can be accepted before the microphone tail ends and before
+            // the next derived-state update. Never send a processing speed.
+            guard let session, self.eligible(session) else {
+                self.follow(nil)
+                return
+            }
+            guard let activity = session.outlineActivity,
+                  self.defaults.bool(forKey: RecorderCaptureOutlinePreference.preferenceKey) else { return }
+            let crazy = self.defaults.bool(forKey: RecorderOutlineCrazyModePreference.key)
+            let rate = activity.lapsPerSecond(at: date, crazyModeEnabled: crazy)
+            guard rate.isFinite, rate > 0 else { return }
+            self.send(Notification(name: Self.name, object: nil,
+                                   userInfo: ["lapsPerSecond": NSNumber(value: rate)]))
+        }
     }
 }

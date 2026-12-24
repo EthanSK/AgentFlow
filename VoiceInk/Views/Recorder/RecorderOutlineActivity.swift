@@ -37,6 +37,12 @@ struct RecorderOutlineActivity: Equatable {
         motion(at: date).speed
     }
 
+    func lapsPerSecond(at date: Date, crazyModeEnabled: Bool) -> Double {
+        let speed = speed(at: date)
+        let visible = crazyModeEnabled ? speed : min(speed, RecorderCaptureOutlineStyle.maximumCappedSpeed)
+        return visible / RecorderCaptureOutlineStyle.lapDuration
+    }
+
     func phase(at date: Date, crazyModeEnabled: Bool = true) -> Double {
         let phase = crazyModeEnabled ? anchorPhase : cappedAnchorPhase
         let travel = motion(at: date, limitsSpeed: !crazyModeEnabled).travel

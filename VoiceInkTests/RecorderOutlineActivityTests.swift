@@ -1,11 +1,104 @@
 // Exercises Ethan's shared typing/recognised-speech "charge" with synthetic text
 // and controlled dates. No microphone, shortcuts, media or delivery. — GPT-6.1 Sol
+import Combine
 import Foundation
 import Testing
 @testable import VoiceInkPlusPlus
 
 struct RecorderOutlineActivityTests {
     private let start = Date(timeIntervalSinceReferenceDate: 12_345)
+
+    @Test @MainActor func wandRateFollowsTheRenderedLapInBothModes() {
+        let duration = 0.0001
+        var activity = RecorderOutlineActivity(at: start)
+        for i in 0..<30 {
+            activity.addText(units: 12, at: start.addingTimeInterval(Double(i) * 0.1))
+        }
+        for offset in [3.0, 3.5, 4.0, 8.0] {
+            let date = start.addingTimeInterval(offset)
+            for crazy in [false, true] {
+                let delta = activity.phase(at: date.addingTimeInterval(duration), crazyModeEnabled: crazy)
+                    - activity.phase(at: date, crazyModeEnabled: crazy)
+                let rendered = RecorderCaptureOutlineTrace.wrapped(delta) / duration
+                let shared = activity.lapsPerSecond(at: date.addingTimeInterval(duration / 2),
+                                                    crazyModeEnabled: crazy)
+                #expect(abs(rendered - shared) < 0.001)
+            }
+        }
+        #expect(activity.lapsPerSecond(at: start.addingTimeInterval(3), crazyModeEnabled: false) == 2)
+        #expect(activity.lapsPerSecond(at: start.addingTimeInterval(3), crazyModeEnabled: true) > 2)
+    }
+
+    @Test @MainActor func wandHasOneSpeedOnlyHeartbeatAndNoIdleClock() throws {
+        let suite = "WandRate-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: RecorderCaptureOutlinePreference.preferenceKey)
+        defaults.set(false, forKey: RecorderOutlineCrazyModePreference.key)
+        let clock = PassthroughSubject<Date, Never>()
+        var subscriptions = 0
+        let ticks = clock.handleEvents(receiveSubscription: { _ in subscriptions += 1 },
+                                       receiveCancel: { subscriptions -= 1 }).eraseToAnyPublisher()
+        var notes = [Notification]()
+        let relay = RecorderOutlineSpeedRelay(defaults: defaults, ticks: ticks) { notes.append($0) }
+        let session = RecordingSession()
+        let date = Date().addingTimeInterval(1)
+        session.liveRecordingState = .starting
+        relay.follow(session)
+        session.liveRecordingState = .recording
+        session.microphoneOff = true
+        relay.follow(session)
+        #expect(subscriptions == 0)
+        session.microphoneOff = false
+        for _ in 0..<10 { relay.follow(session) }
+        #expect(subscriptions == 1)
+        #expect(RecorderOutlineSpeedRelay.interval == 0.25)
+        for i in 0..<4 { clock.send(date.addingTimeInterval(Double(i) * 0.25)) }
+        #expect(notes.count == 4)
+        for note in notes {
+            #expect(note.name.rawValue == "com.ethansk.voiceink.recordingOutlineSpeed.v1")
+            #expect(note.object == nil && note.userInfo?.count == 1)
+            let rate = try #require(note.userInfo?["lapsPerSecond"] as? NSNumber)
+            #expect(rate.doubleValue == RecorderOutlineActivity.idleSpeed / RecorderCaptureOutlineStyle.lapDuration)
+        }
+        for i in 1...20 {
+            session.recordSpeechActivity(String(repeating: "a", count: 32 * i),
+                                         at: date.addingTimeInterval(1 + Double(i) * 0.1))
+        }
+        clock.send(date.addingTimeInterval(3.25))
+        let capped = try #require(notes.last?.userInfo?["lapsPerSecond"] as? NSNumber)
+        #expect(capped.doubleValue == 2)
+        defaults.set(true, forKey: RecorderOutlineCrazyModePreference.key)
+        clock.send(date.addingTimeInterval(3.5))
+        let fast = try #require(notes.last?.userInfo?["lapsPerSecond"] as? NSNumber)
+        #expect(fast.doubleValue > 2)
+        defaults.set(false, forKey: RecorderCaptureOutlinePreference.preferenceKey)
+        clock.send(date.addingTimeInterval(3.75))
+        #expect(notes.count == 6)
+        defaults.set(true, forKey: RecorderCaptureOutlinePreference.preferenceKey)
+        session.liveRecordingState = .paused
+        relay.follow(session)
+        #expect(subscriptions == 0)
+        session.liveRecordingState = .recording
+        relay.follow(session)
+        clock.send(date.addingTimeInterval(4))
+        #expect(notes.count == 7)
+        session.acknowledgeCaptureFinish()
+        clock.send(date.addingTimeInterval(4.25))
+        #expect(subscriptions == 0 && notes.count == 7)
+        let next = RecordingSession()
+        relay.follow(next)
+        session.phase = .transcribing
+        session.liveRecordingState = .transcribing
+        clock.send(date.addingTimeInterval(4.5))
+        #expect(notes.count == 8 && subscriptions == 1)
+        next.phase = .transcribing
+        clock.send(date.addingTimeInterval(4.75))
+        #expect(subscriptions == 0 && notes.count == 8)
+        relay.follow(nil)
+        clock.send(date.addingTimeInterval(5))
+        #expect(subscriptions == 0 && notes.count == 8)
+    }
 
     @Test func cappedActivityFollowsOrdinarySpeedAndCoastsAfterSustainedInput() {
         let style = RecorderCaptureOutlineStyle.self
