@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -65,16 +66,19 @@ final class RecorderOutlineSpeedRelay {
 
     private let defaults: UserDefaults
     private let ticks: AnyPublisher<Date, Never>
+    private let reduceMotion: () -> Bool
     private let send: (Notification) -> Void
     private weak var current: RecordingSession?
     private var subscription: AnyCancellable?
 
     init(defaults: UserDefaults = .standard, ticks: AnyPublisher<Date, Never>? = nil,
+         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
          send: @escaping (Notification) -> Void = { note in
              DistributedNotificationCenter.default().postNotificationName(
                  note.name, object: nil, userInfo: note.userInfo, deliverImmediately: true)
          }) {
         self.defaults = defaults
+        self.reduceMotion = reduceMotion
         // A cold publisher. No active subscription, no timer or wakeups.
         self.ticks = ticks ?? Timer.publish(every: Self.interval, on: .main, in: .common)
             .autoconnect().eraseToAnyPublisher()
@@ -103,7 +107,9 @@ final class RecorderOutlineSpeedRelay {
                 self.follow(nil)
                 return
             }
-            guard let activity = session.outlineActivity,
+            // Reduce Motion freezes the visible phase. Let the receiver use
+            // its ordinary fallback rather than conveying a moving outline.
+            guard let activity = session.outlineActivity, !self.reduceMotion(),
                   self.defaults.bool(forKey: RecorderCaptureOutlinePreference.preferenceKey) else { return }
             let crazy = self.defaults.bool(forKey: RecorderOutlineCrazyModePreference.key)
             let rate = activity.lapsPerSecond(at: date, crazyModeEnabled: crazy)

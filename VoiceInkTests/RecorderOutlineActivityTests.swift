@@ -40,7 +40,9 @@ struct RecorderOutlineActivityTests {
         let ticks = clock.handleEvents(receiveSubscription: { _ in subscriptions += 1 },
                                        receiveCancel: { subscriptions -= 1 }).eraseToAnyPublisher()
         var notes = [Notification]()
-        let relay = RecorderOutlineSpeedRelay(defaults: defaults, ticks: ticks) { notes.append($0) }
+        var reduced = false
+        let relay = RecorderOutlineSpeedRelay(defaults: defaults, ticks: ticks,
+                                             reduceMotion: { reduced }) { notes.append($0) }
         let session = RecordingSession()
         let date = Date().addingTimeInterval(1)
         session.liveRecordingState = .starting
@@ -76,6 +78,10 @@ struct RecorderOutlineActivityTests {
         clock.send(date.addingTimeInterval(3.75))
         #expect(notes.count == 6)
         defaults.set(true, forKey: RecorderCaptureOutlinePreference.preferenceKey)
+        reduced = true
+        clock.send(date.addingTimeInterval(4))
+        #expect(notes.count == 6)
+        reduced = false
         session.liveRecordingState = .paused
         relay.follow(session)
         #expect(subscriptions == 0)
