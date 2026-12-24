@@ -113,9 +113,13 @@ For Codex CLI or Claude Code, the terminal or editor hosting it owns the input, 
 
 ## Recording sounds
 
-**Extensions → Gong Room** plays a different gong when a recording starts and stops. It's on by default. Agent Flow sets it up offline, or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) stars. Use **Choose Gongs** to preview and star individual sounds. Clear every star for silence.
+Open **Sound Effects** to preview a sound. Tick **Start** or **Stop** to add it to the sounds that play when recording starts or stops. Agent Flow saves each change and picks a sound at random. Select **New** to try recent additions to your local library.
 
-The start gong fades after two seconds so you can speak. The stop gong rings out. **None** in Audio keeps that cue silent. Turn Gong Room off to go back to your usual recording sounds. Installing Agent Flow never changes your Codex hooks.
+If you’ve marked sounds **Good start** or **Good end** in the local preview, **Use My Picks** applies your labels. It leaves a recording selection alone if it has no picks. Your own recordings and labels stay on your Mac.
+
+**Sound Effects → Gong Room** is on by default. Agent Flow sets it up offline or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) library. If you use Gong Room with Codex, starring a gong also changes which gongs play when you send a message. Selecting **Start** or **Stop** leaves those stars alone.
+
+If you haven’t picked sounds for a recording action, Agent Flow uses Gong Room for that action. A start gong fades after two seconds so you can speak. A stop gong rings out. Turn Gong Room off to fall back to your usual sounds, or select **None** in Audio Settings to silence that action. Installing Agent Flow leaves your Codex hooks alone.
 
 The sound packs come from [Gong Room](https://github.com/EthanSK/gong-room). Refresh them with 'python3 scripts/vendor-gong-room.py --source /path/to/gong-room' and verify the result with 'python3 scripts/vendor-gong-room.py --check'. Only the catalogue and WAV audio ship in Agent Flow.
 

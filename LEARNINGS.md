@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-24T23:48:10Z
+**Trigger:** Combining local recording sounds with Gong Room
+**Symptom:** A short sound and a gong can both be called N01. A bare catalogue ID cannot identify the intended preview or recording selection.
+**Root cause:** The two libraries allocate identifiers independently. Gong Room also owns a shared set of stars that affects Codex sends.
+**Fix:** Prefix gong IDs only inside the combined picker. Keep both strikes with that row. Write a shared star only on an explicit gong star change, and keep recording picks separate.
+**Commit:** acc13146f8cc794563e974fc428a4f481eb018a5
+**Guard:** GongRoomPlaybackTests.soundEffectsPlaceGongsAfterCategoriesWithoutChangingSharedStars and standaloneSoundEffectsUseTheSharedGongsWithoutAPrivateCatalogue
+---
+
+
+---
 **Date:** 2026-12-24T22:58:37Z
 **Trigger:** Changing the recorder edge or mouse-following surfer
 **Symptom:** A compact recorder has an opaque black centre. The surfer snapped towards a distant pointer.
