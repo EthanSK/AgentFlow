@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-24T23:53:50Z
+**Trigger:** Matching the Magic Wand recording light to the rainbow border
+**Symptom:** An independent pulse cannot follow the visible acceleration and coasting.
+**Root cause:** A recording can appear on several displays, and the raw activity speed can exceed the displayed cap.
+**Fix:** Sample the one active microphone session in the engine. The local com.ethansk.voiceink.recordingOutlineSpeed.v1 notification carries only lapsPerSecond. It conveys no authority to start, stop or infer a recording. Receivers must independently know when they are recording and expire stale rates. Leave the playback and microphone ownership events independent.
+**Commit:** 93177c1db040fb55079e1b0b3b2efc9bff928986
+**Guard:** RecorderOutlineActivityTests compares the rate with actual phase travel in both modes and checks a single subscription, pause, resume, cancellation at accepted Stop and the idle state.
+---
+
+---
 **Date:** 2026-12-24T23:48:10Z
 **Trigger:** Combining local recording sounds with Gong Room
 **Symptom:** A short sound and a gong can both be called N01. A bare catalogue ID cannot identify the intended preview or recording selection.
