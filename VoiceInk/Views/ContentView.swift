@@ -9,6 +9,7 @@ enum ViewType: String, CaseIterable, Identifiable {
     case history = "History"
     case audio = "Audio"
     case vocabulary = "Vocabulary"
+    case extensions = "Extensions"
     case settings = "Settings"
 
     var id: String { rawValue }
@@ -183,6 +184,8 @@ struct ContentView: View {
             VocabularyPage()
         case .modes:
             ModeView()
+        case .extensions:
+            ExtensionsView()
         case .settings:
             SettingsView()
         }

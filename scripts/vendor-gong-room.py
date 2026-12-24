@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Build the offline Agent Flow extension from the public Gong Room catalogue.
+Use --source /path/to/gong-room to refresh its data, or --check to verify it.
+No star lists, agent code or user preferences are shipped. — GPT-6.3 Astra
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+
+DEST = Path(__file__).resolve().parents[1] / "VoiceInk/Resources"
+MANIFEST = DEST / "GongRoom.json"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def vendor(source):
+    assets = source / "assets"
+    catalogue = (assets / "rotation.json").read_bytes()
+    tracks = json.loads(catalogue)["tracks"]
+    result = {"source": "https://github.com/EthanSK/gong-room",
+              "catalogueSHA256": digest(catalogue), "packs": []}
+    for name in sorted({t["pack"] for t in tracks}):
+        if not name.replace("-", "").isalnum():
+            raise ValueError("Invalid pack name")
+        audio = DEST / ("GongRoom-" + name + ".zip")
+        with ZipFile(assets / "packs" / (name + ".zip")) as original, ZipFile(audio, "w") as output:
+            for track in tracks:
+                if track["pack"] == name:
+                    for strike in track["strikes"]:
+                        wav = strike["file"] + ".wav"
+                        if Path(wav).name != wav:
+                            raise ValueError("Invalid filename")
+                        output.writestr(ZipInfo(wav), original.read(wav), compress_type=ZIP_DEFLATED)
+        result["packs"].append({"file": audio.name,"sha256": digest(audio.read_bytes())})
+    (DEST / "GongRoomCatalogue.json").write_bytes(catalogue)
+    MANIFEST.write_text(json.dumps(result, indent=2) + "\n")
+
+
+def check():
+    manifest = json.loads(MANIFEST.read_bytes())
+    data = (DEST / "GongRoomCatalogue.json").read_bytes()
+    if digest(data) != manifest["catalogueSHA256"]:
+        raise ValueError("Unexpected catalogue")
+    expected = {s["file"] + ".wav" for t in json.loads(data)["tracks"] for s in t["strikes"]}
+    for pack in manifest["packs"]:
+        audio = DEST / pack["file"]
+        if digest(audio.read_bytes()) != pack["sha256"]:
+            raise ValueError("Unexpected sound pack")
+        with ZipFile(audio) as archive:
+            for member in archive.namelist():
+                if member not in expected or not archive.read(member).startswith(b"RIFF"):
+                    raise ValueError("Unexpected sound")
+                expected.remove(member)
+    if expected:
+        raise ValueError("Missing sounds")
+    print("Gong Room sound packs verified.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--check", action="store_true")
+    action.add_argument("--source", type=Path)
+    args = parser.parse_args()
+    if args.source:
+        vendor(args.source)
+    check()

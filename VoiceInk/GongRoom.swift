@@ -1,0 +1,196 @@
+import Foundation
+
+/// An installed Gong Room, read without running any of its scripts.
+///
+/// Ethan asked for “a random gong for start and stop”. The Gong Room skill already
+/// owns the catalogue, the stars and the unpacked sounds, so Agent Flow reads them
+/// directly and writes only on a deliberate star change. A second list of stars here would drift from the page he picks them on,
+/// so the two pickers share one file lock. — Claude Opus 5.6
+struct GongRoomLibrary: Equatable, Sendable {
+    /// The skill folder, with `rotation.json` and `stars.json` in `assets`. — Claude Opus 5.6
+    let folder: URL
+    /// The WAVs that Gong Room's `room.py` unpacks for Codex sends. — Claude Opus 5.6
+    let sounds: URL
+
+    /// One gong with two variations, so the same strike never repeats. — Claude Opus 5.6
+    struct Gong: Decodable, Equatable, Sendable {
+        struct Hit: Decodable, Equatable, Sendable { let file: String }
+
+        let id: String
+        let name: String
+        /// How far the pitch may drift each way, in hundredths of a semitone. — Claude Opus 5.6
+        let cents: Int
+        let strikes: [Hit]
+
+        fileprivate var isPlayable: Bool {
+            (2...30).contains(cents) && strikes.count == 2
+                && strikes.allSatisfy { !$0.file.isEmpty && !$0.file.contains("/") }
+        }
+    }
+
+    struct Selection: Equatable, Sendable {
+        let gongs: [Gong]
+        let total: Int
+        let volume: Float
+        /// False until the first star, when Gong Room plays its starting set. — Claude Opus 5.6
+        let hasStars: Bool
+    }
+
+    /// Reads the current stars every time, so starring a gong changes the next
+    /// recording without a restart. An empty list means Ethan cleared every star
+    /// and wants silence. A missing list means he hasn't picked any yet. These
+    /// match Gong Room's own send hook. — Claude Opus 5.6
+    func selection(all: Bool = false) throws -> Selection {
+        let assets = folder.appending(path: "assets")
+        let catalogue = try JSONDecoder().decode(
+            Catalogue.self, from: Data(contentsOf: assets.appending(path: "rotation.json")))
+        guard catalogue.volume > 0, catalogue.volume <= 1, !catalogue.tracks.isEmpty,
+              Set(catalogue.tracks.map(\.id)).count == catalogue.tracks.count,
+              catalogue.tracks.allSatisfy(\.isPlayable) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let stars = try Self.stars(in: assets)
+        var gongs = catalogue.tracks
+        if !all, let chosen = stars ?? catalogue.defaults {
+            let ids = Set(chosen)
+            gongs = gongs.filter { ids.contains($0.id) }
+        }
+        return Selection(gongs: gongs, total: catalogue.tracks.count,
+                         volume: catalogue.volume, hasStars: stars != nil)
+    }
+
+    func sound(for hit: Gong.Hit) -> URL {
+        sounds.appending(path: hit.file + ".wav")
+    }
+
+    /// Looks in the folder someone chose, then where Codex, shared agent skills and
+    /// Claude Code keep theirs. The unpacked sounds always live in one place, set by
+    /// Gong Room. — Claude Opus 5.6
+    static func locate(chosen: URL? = nil,
+                       home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Self? {
+        let usual = [".codex", ".agents", ".claude"].map { home.appending(path: $0 + "/skills/gong-room") }
+        return ([chosen].compactMap { $0 } + usual).first(where: isGongRoom).map {
+            Self(folder: $0, sounds: home.appending(path: ".codex/hooks/send-gongs"))
+        }
+    }
+
+    static func isGongRoom(_ folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appending(path: "assets/rotation.json").path)
+    }
+
+    /// One star at a time, under the same lock as the standalone chooser. Read
+    /// again inside the lock so two windows can never revert each other. — GPT-6.3 Astra
+    func setStar(_ id: String, to value: Bool) throws {
+        let assets = folder.appending(path: "assets")
+        let fd = open(assets.appending(path: ".stars.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        let all = try selection(all: true).gongs.map(\.id)
+        guard all.contains(id) else { throw CocoaError(.fileReadCorruptFile) }
+        var chosen = Set(try Self.stars(in: assets) ?? [])
+        if value { chosen.insert(id) } else { chosen.remove(id) }
+        let data = try JSONEncoder().encode(all.filter { chosen.contains($0) })
+        try data.write(to: assets.appending(path: "stars.json"), options: .atomic)
+    }
+
+    private struct Catalogue: Decodable {
+        let volume: Float
+        let defaults: [String]?
+        let tracks: [Gong]
+    }
+
+    private static func stars(in assets: URL) throws -> [String]? {
+        do {
+            return try JSONDecoder().decode(
+                [String].self, from: Data(contentsOf: assets.appending(path: "stars.json")))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+}
+
+/// One hit on one gong, with the pitch drift chosen for it. — Claude Opus 5.6
+struct GongStrike: Equatable, Sendable {
+    let gong: String
+    let hit: Int
+    let cents: Int
+}
+
+/// Picks strikes the way Gong Room does for Codex sends: a different gong each
+/// time, its other variation when it comes round again, and a small pitch change.
+/// — Claude Opus 5.6
+struct GongStriker {
+    private var last: GongStrike?
+    private var lastOnGong: [String: GongStrike] = [:]
+
+    /// Choosing and playing are separate because the next strike loads early. If its
+    /// gong loses its star first, the strike never sounded and shouldn't count. — Claude Opus 5.6
+    mutating func played(_ strike: GongStrike) {
+        last = strike
+        lastOnGong[strike.gong] = strike
+    }
+
+    func next(from gongs: [GongRoomLibrary.Gong],
+              using generator: inout some RandomNumberGenerator) -> GongStrike? {
+        let others = gongs.filter { $0.id != last?.gong }
+        guard let gong = (others.isEmpty ? gongs : others).randomElement(using: &generator) else { return nil }
+        let previous = lastOnGong[gong.id]
+        let hit = previous.map { 1 - $0.hit } ?? Int.random(in: 0...1, using: &generator)
+        let apart = min(6, Double(gong.cents) / 2)
+        let drifts = (-gong.cents...gong.cents).filter { cents in
+            guard abs(cents) >= 2 else { return false }
+            guard let previous else { return true }
+            return Double(abs(cents - previous.cents)) >= apart
+        }
+        return GongStrike(gong: gong.id, hit: hit, cents: drifts.randomElement(using: &generator) ?? 0)
+    }
+}
+
+/// Shifts a WAV's pitch by changing the sample rate in its header.
+///
+/// `AVAudioPlayer.rate` changes the speed and keeps the pitch. A real pitch change
+/// would otherwise need a separate audio graph running while the microphone starts.
+/// A gong struck slightly higher also rings slightly shorter, and playing the same
+/// samples at another rate gives exactly that, like the Gong Room page. — Claude Opus 5.6
+enum GongTuning {
+    static func retuned(_ wav: Data, cents: Int) -> Data? {
+        guard (-30...30).contains(cents), wav.prefix(4).elementsEqual("RIFF".utf8),
+              wav.dropFirst(8).prefix(4).elementsEqual("WAVE".utf8) else { return nil }
+        var chunk = 12
+        while let size = wav.littleEndian32(at: chunk + 4) {
+            if wav.dropFirst(chunk).prefix(4).elementsEqual("fmt ".utf8) {
+                guard size >= 16,
+                      let rate = wav.littleEndian32(at: chunk + 12), (8_000...192_000).contains(rate),
+                      let bytesPerSecond = wav.littleEndian32(at: chunk + 16) else { return nil }
+                let shifted = UInt32((Double(rate) * pow(2, Double(cents) / 1200)).rounded())
+                // Widen first. A damaged header must fall back, never overflow mid-recording.
+                let throughput = UInt64(bytesPerSecond) * UInt64(shifted) / UInt64(rate)
+                var tuned = wav
+                tuned.setLittleEndian32(shifted, at: chunk + 12)
+                tuned.setLittleEndian32(UInt32(clamping: throughput), at: chunk + 16)
+                return tuned
+            }
+            chunk += 8 + Int(size) + Int(size & 1)
+        }
+        return nil
+    }
+}
+
+private extension Data {
+    func littleEndian32(at offset: Int) -> UInt32? {
+        guard offset + 4 <= count else { return nil }
+        var value: UInt32 = 0
+        for byte in 0..<4 {
+            value |= UInt32(self[startIndex + offset + byte]) << (8 * byte)
+        }
+        return value
+    }
+
+    mutating func setLittleEndian32(_ value: UInt32, at offset: Int) {
+        for byte in 0..<4 {
+            self[startIndex + offset + byte] = UInt8(truncatingIfNeeded: value >> (8 * byte))
+        }
+    }
+}

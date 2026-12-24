@@ -111,6 +111,14 @@ For Codex CLI or Claude Code, the terminal or editor hosting it owns the input, 
 
 </details>
 
+## Recording sounds
+
+**Extensions → Gong Room** plays a different gong when a recording starts and stops. It's on by default. Agent Flow sets it up offline, or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) stars. Use **Choose Gongs** to preview and star individual sounds. Clear every star for silence.
+
+The start gong fades after two seconds so you can speak. The stop gong rings out. **None** in Audio keeps that cue silent. Turn Gong Room off to go back to your usual recording sounds. Installing Agent Flow never changes your Codex hooks.
+
+The sound packs come from [Gong Room](https://github.com/EthanSK/gong-room). Refresh them with 'python3 scripts/vendor-gong-room.py --source /path/to/gong-room' and verify the result with 'python3 scripts/vendor-gong-room.py --check'. Only the catalogue and WAV audio ship in Agent Flow.
+
 ## Ethan's setup
 
 The [full setup website](https://ethansk.github.io/ethan-setup/) shows Ethan's hardware, mappings and companion apps. [Agentic Mouse](https://ethansk.github.io/agentic-mouse/) is a separate, optional control layer: it can trigger Agent Flow from mouse hardware, but Agent Flow records and transcribes without it.

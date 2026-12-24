@@ -81,6 +81,7 @@ enum AppTheme {
         static let audio = adaptive(light: 0xC12F5E, dark: 0xDC466C)
         static let dictionary = adaptive(light: 0x145FA5, dark: 0x3C8CD8)
         static let transcribeAudio = adaptive(light: 0xB43B31, dark: 0xD7574E)
+        static let extensions = adaptive(light: 0x8F5A12, dark: 0xB87A23)
         static let fallback = Color(nsColor: .systemGray)
         static let success = Color(nsColor: .systemGreen)
     }

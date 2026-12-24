@@ -9,7 +9,10 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         case esc
     }
 
-    private let queue = DispatchQueue(label: "com.prakashjoshipax.voiceink.soundPlayback", qos: .userInitiated)
+    private let queue: DispatchQueue
+    private let ring: (AVAudioPlayer) -> Bool
+    private let gongStruck: @Sendable (String) -> Void
+    private let gongs: GongRoomPlayer
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "SoundPlaybackEngine")
 
     private var startSound: AVAudioPlayer?
@@ -18,12 +21,25 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     private var customStartSound: AVAudioPlayer?
     private var customStopSound: AVAudioPlayer?
 
+    /// Tests pass their own queue and `ring` to follow each sound without playing it. — Claude Opus 5.6
+    init(
+        queue: DispatchQueue = DispatchQueue(label: "com.prakashjoshipax.voiceink.soundPlayback", qos: .userInitiated),
+        ring: @escaping (AVAudioPlayer) -> Bool = { $0.play() },
+        gongStruck: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
+        self.queue = queue
+        self.ring = ring
+        self.gongStruck = gongStruck
+        gongs = GongRoomPlayer(queue: queue, ring: ring)
+    }
+
     func setup(
         defaultStartURL: URL?,
         defaultStopURL: URL?,
         defaultEscURL: URL?,
         customStartURL: URL?,
-        customStopURL: URL?
+        customStopURL: URL?,
+        gongRoom: GongRoomLibrary? = nil
     ) {
         queue.async { [weak self] in
             guard let self else { return }
@@ -31,7 +47,9 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             self.startSound = self.makePlayer(from: defaultStartURL, volume: 0.4)
             self.stopSound = self.makePlayer(from: defaultStopURL, volume: 0.4)
             self.escSound = self.makePlayer(from: defaultEscURL, volume: 0.3)
+            // Keep the usual sounds loaded with Gong Room on. They step in if it goes missing.
             self.reloadCustomSoundsOnQueue(startURL: customStartURL, stopURL: customStopURL)
+            self.gongs.prepare(from: gongRoom)
         }
     }
 
@@ -41,16 +59,27 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         }
     }
 
-    func playStartSound() {
-        play(.start)
+    func playStartSound(gongRoom: GongRoomLibrary? = nil) {
+        play(.start, gongRoom: gongRoom)
     }
 
-    func playStopSound() {
-        play(.stop)
+    func playStopSound(gongRoom: GongRoomLibrary? = nil) {
+        play(.stop, gongRoom: gongRoom)
     }
 
     func playEscSound() {
         play(.esc)
+    }
+
+    /// Previews a gong from Extensions. It rings out in full and never falls back to
+    /// another sound, because someone asked to hear a gong. — Claude Opus 5.6
+    func strikeGong(from gongRoom: GongRoomLibrary, id: String? = nil) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if case .struck(let name) = self.gongs.strike(from: gongRoom, beforeSpeech: false, id: id) {
+                self.gongStruck(name)
+            }
+        }
     }
 
     private func reloadCustomSoundsOnQueue(startURL: URL?, stopURL: URL?) {
@@ -65,9 +94,21 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         customStopSound = makePlayer(from: stopURL, volume: 0.4)
     }
 
-    private func play(_ sound: Sound) {
+    private func play(_ sound: Sound, gongRoom: GongRoomLibrary? = nil) {
         queue.async { [weak self] in
             guard let self else { return }
+
+            if let gongRoom {
+                switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start) {
+                case .struck(let name):
+                    self.gongStruck(name)
+                    return
+                case .silent:
+                    return
+                case .unavailable:
+                    break
+                }
+            }
 
             let player: AVAudioPlayer?
             switch sound {
@@ -79,7 +120,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                 player = self.escSound
             }
 
-            player?.play()
+            if let player { _ = self.ring(player) }
         }
     }
 

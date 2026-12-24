@@ -160,7 +160,8 @@ extension ViewType {
         .transcribeAudio,
         .vocabulary,
         .models,
-        .audio
+        .audio,
+        .extensions
     ]
 
     static let secondaryItems: [ViewType] = [
@@ -194,6 +195,7 @@ extension ViewType {
         case .modes: return "sparkles.square.fill.on.square"
         case .audio: return "mic.fill"
         case .vocabulary: return "text.book.closed.fill"
+        case .extensions: return "puzzlepiece.extension.fill"
         case .settings: return "gearshape.fill"
         }
     }
@@ -216,6 +218,8 @@ private extension ViewType {
             return .init(background: AppTheme.Sidebar.audio)
         case .transcribeAudio:
             return .init(background: AppTheme.Sidebar.transcribeAudio)
+        case .extensions:
+            return .init(background: AppTheme.Sidebar.extensions)
         case .settings:
             return .init(background: AppTheme.Sidebar.fallback)
         }

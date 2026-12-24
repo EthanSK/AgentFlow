@@ -109,6 +109,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menuBarManager?.applyActivationPolicy()
         // Include inactive providers, even when the recorder has not yet opened.
         _ = KeychainService.shared
+        // Prepare the first recording cue before the user reaches for Record. — GPT-6.3 Astra
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            GongRoomExtension.shared.setupIfNeeded()
+            _ = SoundManager.shared
+        }
         // Remember selection gestures from launch, not from recording start, so a
         // highlight made just before or during recorder start-up is not missed.
         // It records only pointer edges; text is read only during a recording.

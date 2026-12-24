@@ -5,7 +5,9 @@ import SwiftUI
 class SoundManager: ObservableObject {
     static let shared = SoundManager()
 
-    private let playbackEngine = SoundPlaybackEngine()
+    private let playbackEngine = SoundPlaybackEngine(gongStruck: { name in
+        Task { @MainActor in GongRoomExtension.shared.struck(name) }
+    })
 
     private init() {
         setupSounds()
@@ -25,7 +27,8 @@ class SoundManager: ObservableObject {
             defaultStopURL: customSoundManager.builtInSoundURL(for: .stop),
             defaultEscURL: CustomSoundManager.BuiltInSound.sound7.bundleURL,
             customStartURL: customSoundManager.getCustomSoundURL(for: .start),
-            customStopURL: customSoundManager.getCustomSoundURL(for: .stop)
+            customStopURL: customSoundManager.getCustomSoundURL(for: .stop),
+            gongRoom: GongRoomExtension.shared.activeLibrary
         )
     }
 
@@ -33,20 +36,28 @@ class SoundManager: ObservableObject {
         setupSounds()
     }
 
+    // Gong Room only changes which start or stop sound plays. None still means none,
+    // and the error sound below never becomes a gong.
     func playStartSound() {
         guard CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }
-        playbackEngine.playStartSound()
+        playbackEngine.playStartSound(gongRoom: GongRoomExtension.shared.activeLibrary)
     }
 
     func playStopSound(hasCapturedAudio: Bool = true) {
         // Ethan's "speech end sends" keep their feedback; a typing-only finish is
         // silent. Use this finished job's capture history, never the next live mic.
         guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .stop) else { return }
-        playbackEngine.playStopSound()
+        playbackEngine.playStopSound(gongRoom: GongRoomExtension.shared.activeLibrary)
     }
 
     func playEscSound() {
         guard CustomSoundManager.shared.hasAnyRecordingSoundEnabled else { return }
         playbackEngine.playEscSound()
+    }
+
+    /// Lets someone hear a gong in Extensions before turning Gong Room on. — Claude Opus 5.6
+    func strikeGong(id: String? = nil) {
+        guard let library = GongRoomExtension.shared.library else { return }
+        playbackEngine.strikeGong(from: library, id: id)
     }
 }

@@ -1,0 +1,18 @@
+{
+  "source": "https://github.com/EthanSK/gong-room",
+  "catalogueSHA256": "9b8836003738c8f17453d82de2d33e6672279daaf9f0a92ccb87caabb3eeb796",
+  "packs": [
+    {
+      "file": "GongRoom-after-stars.zip",
+      "sha256": "b099428ae0a8717769690f2b85e0de37d07b7b7b16f9379085a935e0e69e43f2"
+    },
+    {
+      "file": "GongRoom-originals.zip",
+      "sha256": "f6732b909d3871363463697c7a1a89c24d7a6494d8ee439c5cc15416325b0538"
+    },
+    {
+      "file": "GongRoom-temples.zip",
+      "sha256": "295833fec04bd7452cbb7fa1e27ab552d2c076311e165b55efceebd242738021"
+    }
+  ]
+}
