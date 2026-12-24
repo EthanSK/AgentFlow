@@ -9,7 +9,8 @@ import SwiftUI
 // refracts what's behind the panel. The opening in the mask keeps glass off
 // the editor, including its deliberately translucent tall transcript.
 enum RecorderGlass {
-    static let width: CGFloat = 4
+    // Leave a gap under a stacked chip (six points above the main card).
+    static let width: CGFloat = 5
 
     static func margin(enabled: Bool, reduceTransparency: Bool) -> CGFloat {
         guard #available(macOS 26, *), enabled, !reduceTransparency else { return 0 }
@@ -28,7 +29,9 @@ struct RecorderGlassRim<Card: Shape>: View {
                 .glassEffect(.clear, in: shape)
                 .mask {
                     RecorderGlassBand(shape: shape, atNotch: atNotch)
-                        .fill(style: FillStyle(eoFill: true))
+                        // Let some of the original scene show through, even
+                        // when macOS blurs fine detail into a uniform colour.
+                        .fill(.white.opacity(0.64), style: FillStyle(eoFill: true))
                 }
                 .padding(.horizontal, -RecorderGlass.width)
                 .padding(.bottom, -RecorderGlass.width)

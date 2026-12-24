@@ -20,14 +20,14 @@ struct RecorderCaptureOutlineTests {
         #expect(!notch.contains(top, eoFill: true))
         for (path, edge) in [(mini, rect.minX), (notch, rect.minX + 8)] {
             #expect(path.contains(CGPoint(x: edge + 2, y: rect.midY), eoFill: true))
-            #expect(!path.contains(CGPoint(x: edge + 5, y: rect.midY), eoFill: true))
+            #expect(!path.contains(CGPoint(x: edge + 6, y: rect.midY), eoFill: true))
             #expect(path.contains(CGPoint(x: rect.midX, y: rect.maxY - 2), eoFill: true))
             #expect(!path.contains(CGPoint(x: rect.midX, y: rect.midY), eoFill: true))
         }
         #expect(RecorderGlass.margin(enabled: false, reduceTransparency: false) == 0)
         #expect(RecorderGlass.margin(enabled: true, reduceTransparency: true) == 0)
         if #available(macOS 26, *) {
-            #expect(RecorderGlass.margin(enabled: true, reduceTransparency: false) == 4)
+            #expect(RecorderGlass.margin(enabled: true, reduceTransparency: false) == 5)
         }
     }
 
