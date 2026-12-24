@@ -236,6 +236,15 @@
 
 
 
+## 2026-12-24 — Gong Room recording sounds
+
+**Problem** A preloaded strike can go stale when someone changes stars in another app.
+**Fix** Keep the current library and recheck its star list on the audio queue. Leave the sound preferences and the captured-audio check in SoundManager. A missing star list selects the starter set and an explicit empty list means silence. The signed app ships audio only, derived from Gong Room with scripts/vendor-gong-room.py. Keep private choices outside the replaceable sound directory.
+**Commit** 2f259e7b4bbdfa1b69d9a72d6e4cc1e0a9d0dcd0
+**Guard** GongRoomSetupTests installed the packaged library in a disposable home, changed the stars after preloading, repaired a missing WAV with the star intact, and verified silence after the last star was cleared. Check both archives and catalogue against the app resources with every pack refresh.
+
+---
+
 ## 2026-12-10 — A short Gemini smoke test did not qualify sustained dictation
 
 Build608 connected and completed short synthetic tests and an initial natural
