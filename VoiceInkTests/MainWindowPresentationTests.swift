@@ -184,16 +184,18 @@ struct MainWindowPresentationTests {
             }
             try press(60, 74) // Back is disabled on first opening.
             #expect(pages.current == .history)
-            try press(80, 161) // Dashboard
-            #expect(pages.current == .dashboard)
-            try press(80, 205) // Modes
+            // Exercise the actual row hit targets, including the pages moved lower down.
+            for (index, page) in ViewType.primaryItems.enumerated().dropFirst() {
+                try press(80, 117 + CGFloat(index) * 44)
+                #expect(pages.current == page)
+            }
             #expect(pages.current == .modes)
             try press(60, 74)
-            #expect(pages.current == .dashboard)
+            #expect(pages.current == .transcribeAudio)
             try press(160, 74)
             #expect(pages.current == .modes)
             try command("[", code: 33)
-            #expect(pages.current == .dashboard)
+            #expect(pages.current == .transcribeAudio)
             try command("]", code: 30)
             #expect(pages.current == .modes)
             try press(60, 74)
