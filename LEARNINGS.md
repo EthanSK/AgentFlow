@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-24T22:59:44Z
+**Trigger:** Choosing recording sounds from a private library
+**Symptom:** A favourite can suit either recording event or neither. Importing every star would play sounds the listener never picked for that event.
+**Root cause:** The preview records preferences. Agent Flow owns the two sets that actually play.
+**Fix:** Keep the catalogue and WAVs outside the bundle. Use My Picks copies Good start and Good end separately into the saved selection. Manual changes survive a catalogue reload. Audio and Extensions use the same picker. None, typing-only stops and the error sound retain their existing rules.
+**Commit:** edfae5799795e761454b241aaa37927ede5acfe3
+**Guard:** Run GongRoomPlaybackTests and GongRoomSetupTests. Reopen My Sounds from the other page and compare both ID sets with the imported tags. During a restart, a foreground app change can switch activeConfigurationId. Verify both IDs against the foreground apps and confirm modeConfigurationsV2 is unchanged before attributing a difference to normal switching.
+---
+
+
+---
 **Date:** 2026-12-23T19:12:42Z
 **Trigger:** Local weather in the surf background
 **Symptom:** The same weather appeared under every sky at a given hour.
