@@ -12,6 +12,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     private let queue: DispatchQueue
     private let ring: (AVAudioPlayer) -> Bool
     private let gongStruck: @Sendable (String) -> Void
+    private let recordings: RecordingSoundPlayer
     private let gongs: GongRoomPlayer
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "SoundPlaybackEngine")
 
@@ -30,6 +31,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         self.queue = queue
         self.ring = ring
         self.gongStruck = gongStruck
+        recordings = RecordingSoundPlayer(ring: ring)
         gongs = GongRoomPlayer(queue: queue, ring: ring)
     }
 
@@ -39,7 +41,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         defaultEscURL: URL?,
         customStartURL: URL?,
         customStopURL: URL?,
-        gongRoom: GongRoomLibrary? = nil
+        gongRoom: GongRoomLibrary? = nil,
+        recordingSounds: RecordingSoundPlan? = nil
     ) {
         queue.async { [weak self] in
             guard let self else { return }
@@ -49,6 +52,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             self.escSound = self.makePlayer(from: defaultEscURL, volume: 0.3)
             // Keep the usual sounds loaded with Gong Room on. They step in if it goes missing.
             self.reloadCustomSoundsOnQueue(startURL: customStartURL, stopURL: customStopURL)
+            self.recordings.prepare(recordingSounds)
             self.gongs.prepare(from: gongRoom)
         }
     }
@@ -57,6 +61,10 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         queue.async { [weak self] in
             self?.reloadCustomSoundsOnQueue(startURL: startURL, stopURL: stopURL)
         }
+    }
+
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection) {
+        queue.async { [weak self] in self?.recordings.audition(url, selection: selection) }
     }
 
     func playStartSound(gongRoom: GongRoomLibrary? = nil) {
@@ -98,6 +106,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
 
+            // Each role independently falls back to Gong Room, then Audio settings.
+            if sound != .esc, self.recordings.play(start: sound == .start) { return }
             if let gongRoom {
                 switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start) {
                 case .struck(let name):

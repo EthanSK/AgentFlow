@@ -6,6 +6,7 @@ import SwiftUI
 /// with setup and choices open underneath. — Claude Opus 5.6
 struct ExtensionsView: View {
     @ObservedObject var gongRoom: GongRoomExtension = .shared
+    @ObservedObject private var mySounds = RecordingSoundLibrary.shared
 
     var body: some View {
         AppSettingsForm(title: ViewType.extensions.title) {
@@ -14,8 +15,14 @@ struct ExtensionsView: View {
             } footer: {
                 Text("Agent Flow sets up Gong Room on this Mac. If you already use Gong Room with Codex, both use the same stars.")
             }
+            if !mySounds.clips.isEmpty {
+                Section { RecordingSoundsRow() }
+            }
         }
-        .onAppear { gongRoom.setupIfNeeded() }
+        .onAppear {
+            gongRoom.setupIfNeeded()
+            RecordingSoundLibrary.shared.reload()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             gongRoom.setupIfNeeded()
         }
@@ -26,6 +33,7 @@ struct GongRoomSettings: View {
     @ObservedObject var gongRoom: GongRoomExtension
     @ObservedObject private var sounds = CustomSoundManager.shared
     @ObservedObject private var media = MediaController.shared
+    @ObservedObject private var mySounds = RecordingSoundLibrary.shared
     @State private var choosing = false
     @State private var choseWrongFolder = false
 
@@ -177,6 +185,16 @@ struct GongRoomSettings: View {
     /// broken. Muting starts 150 ms into a recording, just after the strike. — Claude Opus 5.6
     private func soundNote(playing: Int) -> String? {
         guard gongRoom.enabled else { return nil }
+        switch (mySounds.chosenCount(.start) > 0, mySounds.chosenCount(.stop) > 0) {
+        case (true, true):
+            return String(localized: "My Sounds has sounds for Start and Stop, so gongs stay off.")
+        case (true, false):
+            return String(localized: "My Sounds has sounds for Start, so they replace the start gong.")
+        case (false, true):
+            return String(localized: "My Sounds has sounds for Stop, so they replace the stop gong.")
+        case (false, false):
+            break
+        }
         guard playing > 0 else {
             return String(localized: "No gongs are starred, so recordings start and stop silently.")
         }
@@ -214,11 +232,22 @@ struct GongRoomSettings: View {
 /// wonder why their chosen sound isn't playing. — Claude Opus 5.6
 struct GongRoomSoundNote: View {
     @ObservedObject var gongRoom: GongRoomExtension = .shared
+    @ObservedObject private var mySounds = RecordingSoundLibrary.shared
+
+    /// My Sounds comes first, then Gong Room, then the sounds chosen above. — Claude Opus 5.6
+    private var note: LocalizedStringKey {
+        switch (mySounds.chosenCount(.start) > 0, mySounds.chosenCount(.stop) > 0) {
+        case (true, true): "My Sounds play instead of Gong Room. Choose None to keep a sound off."
+        case (true, false): "Gong Room plays a random gong for Stop. Choose None to keep a sound off."
+        case (false, true): "Gong Room plays a random gong for Start. Choose None to keep a sound off."
+        case (false, false): "Gong Room plays a random gong instead. Choose None to keep a sound off."
+        }
+    }
 
     var body: some View {
         if gongRoom.enabled {
             HStack(spacing: 12) {
-                Text("Gong Room plays a random gong instead. Choose None to keep a sound off.")
+                Text(note)
                     .settingsDescription()
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Extensions", systemImage: "puzzlepiece.extension") {

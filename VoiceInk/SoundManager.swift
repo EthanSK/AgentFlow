@@ -28,8 +28,13 @@ class SoundManager: ObservableObject {
             defaultEscURL: CustomSoundManager.BuiltInSound.sound7.bundleURL,
             customStartURL: customSoundManager.getCustomSoundURL(for: .start),
             customStopURL: customSoundManager.getCustomSoundURL(for: .stop),
-            gongRoom: GongRoomExtension.shared.activeLibrary
+            gongRoom: GongRoomExtension.shared.activeLibrary,
+            recordingSounds: RecordingSoundLibrary.shared.plan
         )
+    }
+
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection) {
+        playbackEngine.previewRecordingSound(url, selection: selection)
     }
 
     @objc private func reloadCustomSounds() {

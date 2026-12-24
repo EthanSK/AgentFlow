@@ -33,6 +33,7 @@ struct AudioSetupView: View {
 
             Section {
                 CustomSoundSettingsView()
+                RecordingSoundsRow()
                 GongRoomSoundNote()
             } header: {
                 Text("Recording Sounds")
@@ -85,6 +86,7 @@ struct AudioSetupView: View {
             }
         }
         .onAppear {
+            RecordingSoundLibrary.shared.reload()
             if !usesPriorityOrder {
                 microphoneSourceBeforePriorityOrder = currentMicrophoneSource
             }

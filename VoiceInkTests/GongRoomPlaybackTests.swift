@@ -144,6 +144,73 @@ struct GongRoomPlaybackTests {
         #expect(source[escape.lowerBound...].contains("playbackEngine.playEscSound()"))
     }
 
+    @MainActor @Test func myPicksAreExplicitIndependentAndSurviveRelaunch() throws {
+        let room = try Room()
+        let suite = "RecordingSoundTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        let folder = room.library.folder
+        let clips = ["usual", "custom", "escape", "../bad", "usual", "missing"].map { id in
+            RecordingClip(id: id, name: id, source: "test", milliseconds: 100, favourite: true,
+                          goodStart: id == "custom", goodEnd: id == "usual", isNew: false)
+        }
+        try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
+        var changes = 0
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults) { changes += 1 }
+        #expect(library.clips.count == 3)
+        #expect(library.issue != nil)
+        #expect(library.plan.start.isEmpty && library.plan.stop.isEmpty)
+        var picks = library.selection
+        picks.usePicks(from: library.clips)
+        picks.volume = 0.4
+        picks.varyPitch = false
+        #expect(library.apply(picks))
+        #expect(changes == 1)
+        let restored = RecordingSoundLibrary(folder: folder, defaults: defaults) {}
+        #expect(restored.selection == picks)
+        #expect(restored.plan.start.map(\.lastPathComponent) == ["custom.wav"])
+        #expect(restored.plan.stop.map(\.lastPathComponent) == ["usual.wav"])
+        picks.start.removeAll()
+        #expect(restored.apply(picks))
+        restored.reload()
+        #expect(restored.plan.start.isEmpty)
+        #expect(restored.plan.stop.count == 1)
+        try FileManager.default.removeItem(at: room.usual)
+        restored.reload()
+        #expect(restored.plan.stop.isEmpty)
+        #expect(restored.selection.stop == ["usual"])
+    }
+
+    @Test func chosenSoundsOverrideOnlyTheirOwnRole() throws {
+        let room = try Room()
+        defer { room.remove() }
+        let plan = RecordingSoundPlan(start: [room.custom], stop: [], volume: 0.5, varyPitch: true)
+        let speaker = Speaker(room, plan: plan)
+        speaker.engine.playStartSound(gongRoom: room.library)
+        speaker.engine.playStopSound(gongRoom: room.library)
+        speaker.engine.playEscSound()
+        let played = speaker.settle()
+        #expect(played.gongs.count == 1)
+        #expect(played.volumes == [0.5, 0.35, 0.3])
+        #expect(played.sounds == [nil, nil, "escape.wav"])
+    }
+
+    @Test func silentOrBrokenPicksHaveDifferentFallbacks() throws {
+        let room = try Room()
+        defer { room.remove() }
+        let plan = RecordingSoundPlan(start: [room.custom], stop: [room.usual], volume: 0, varyPitch: true)
+        let speaker = Speaker(room, plan: plan)
+        speaker.engine.playStartSound(gongRoom: room.library)
+        speaker.engine.playStopSound(gongRoom: room.library)
+        #expect(speaker.settle().sounds.isEmpty)
+        let bad = room.library.folder.appending(path: "broken.wav")
+        try Data("broken".utf8).write(to: bad)
+        let player = RecordingSoundPlayer { _ in true }
+        player.prepare(.init(start: [bad], stop: [bad, room.custom], volume: 1, varyPitch: false))
+        #expect(!player.play(start: true))
+        #expect(player.play(start: false))
+    }
+
     @Test func extensionsComesLastInTheSidebar() {
         #expect(ViewType.primaryItems.last == .extensions)
         #expect(!ViewType.secondaryItems.contains(.extensions))
@@ -162,7 +229,7 @@ private final class Speaker: @unchecked Sendable {
     private var played = Played()
     private(set) var engine: SoundPlaybackEngine!
 
-    init(_ room: Room, customStart: URL? = nil) {
+    init(_ room: Room, customStart: URL? = nil, plan: RecordingSoundPlan? = nil) {
         engine = SoundPlaybackEngine(
             queue: queue,
             ring: { [unowned self] player in
@@ -173,7 +240,7 @@ private final class Speaker: @unchecked Sendable {
             gongStruck: { [unowned self] name in played.gongs.append(name) }
         )
         engine.setup(defaultStartURL: room.usual, defaultStopURL: room.usual, defaultEscURL: room.escape,
-                     customStartURL: customStart, customStopURL: nil, gongRoom: room.library)
+                     customStartURL: customStart, customStopURL: nil, gongRoom: room.library, recordingSounds: plan)
     }
 
     /// Waits for the sounds already asked for, then for the gong loaded after them. — Claude Opus 5.6
