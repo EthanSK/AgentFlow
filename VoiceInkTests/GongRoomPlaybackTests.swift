@@ -211,8 +211,8 @@ struct GongRoomPlaybackTests {
         #expect(player.play(start: false))
     }
 
-    @Test func extensionsComesLastInTheSidebar() {
-        #expect(ViewType.primaryItems.last == .extensions)
+    @Test func extensionsIsAPrimarySidebarDestination() {
+        #expect(ViewType.primaryItems.contains(.extensions))
         #expect(!ViewType.secondaryItems.contains(.extensions))
     }
 }

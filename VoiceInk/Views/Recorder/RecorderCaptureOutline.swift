@@ -5,6 +5,60 @@
 // Interface -> Recording Outline turns it off. — GPT-6.1 Sol
 import SwiftUI
 
+// Ethan's "black hole" edge lives *outside* the rainbow. The compositor
+// refracts what's behind the panel. The opening in the mask keeps glass off
+// the editor, including its deliberately translucent tall transcript.
+enum RecorderGlass {
+    static let width: CGFloat = 4
+
+    static func margin(enabled: Bool, reduceTransparency: Bool) -> CGFloat {
+        guard #available(macOS 26, *), enabled, !reduceTransparency else { return 0 }
+        return width
+    }
+}
+
+struct RecorderGlassRim<Card: Shape>: View {
+    let shape: Card
+    var atNotch = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if #available(macOS 26, *), !reduceTransparency {
+            Color.clear
+                .glassEffect(.clear, in: shape)
+                .mask {
+                    RecorderGlassBand(shape: shape, atNotch: atNotch)
+                        .fill(style: FillStyle(eoFill: true))
+                }
+                .padding(.horizontal, -RecorderGlass.width)
+                .padding(.bottom, -RecorderGlass.width)
+                .padding(.top, atNotch ? 0 : -RecorderGlass.width)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+struct RecorderGlassBand<Card: Shape>: Shape {
+    var shape: Card
+    let atNotch: Bool
+    var animatableData: Card.AnimatableData {
+        get { shape.animatableData }
+        set { shape.animatableData = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let inset = RecorderGlass.width
+        let top: CGFloat = atNotch ? 0 : inset
+        guard rect.width > 2 * inset, rect.height > top + inset else { return Path() }
+        let opening = CGRect(x: rect.minX + inset, y: rect.minY + top,
+                             width: rect.width - 2 * inset, height: rect.height - top - inset)
+        var band = shape.path(in: rect)
+        band.addPath(shape.path(in: opening))
+        return band
+    }
+}
+
 /// One sharp stroke follows the recorder's silhouette during capture and transcription.
 /// Colour still flows evenly around the border; there is no bloom, pale core,
 /// opacity flicker or interior shading. Reduce Motion holds the colours still.

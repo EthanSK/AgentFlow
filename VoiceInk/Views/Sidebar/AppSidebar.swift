@@ -155,13 +155,13 @@ private struct PageMouseInput: NSViewRepresentable {
 extension ViewType {
     static let primaryItems: [ViewType] = [
         .history,
-        .dashboard,
-        .modes,
-        .transcribeAudio,
         .vocabulary,
         .models,
         .audio,
-        .extensions
+        .dashboard,
+        .extensions,
+        .transcribeAudio,
+        .modes
     ]
 
     static let secondaryItems: [ViewType] = [
@@ -181,6 +181,9 @@ extension ViewType {
         switch self {
         case .transcribeAudio:
             return "Transcribe"
+        case .audio:
+            // Keep “Audio” as the navigation ID for existing callers.
+            return "Audio Settings"
         default:
             return LocalizedStringKey(rawValue)
         }

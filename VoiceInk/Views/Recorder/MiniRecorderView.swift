@@ -282,6 +282,11 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             }
         }
         .clipShape(cardShape)
+        .background {
+            if captureOutlineEnabled && stateProvider.showsRecordingActivityOutline {
+                RecorderGlassRim(shape: cardShape).transition(.identity)
+            }
+        }
         .overlay {
             if let placement, hasLiveTranscript, !hasAssistantResponse {
                 RecorderResizeBorder(contextHeight: liveTranscriptHeight, sessionID: placement.sessionID)

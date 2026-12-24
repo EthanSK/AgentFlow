@@ -7,6 +7,33 @@ import Testing
 
 @Suite(.serialized)
 struct MainWindowPresentationTests {
+    @MainActor @Test func sidebarKeepsFrequentToolsFirstAndAudioNavigationCompatible() throws {
+        #expect(ViewType.primaryItems == [
+            .history, .vocabulary, .models, .audio, .dashboard, .extensions, .transcribeAudio, .modes
+        ])
+        #expect(ViewType.secondaryItems == [.settings])
+        #expect(ViewType.audio.title == LocalizedStringKey("Audio Settings"))
+        #expect(ViewType.destination(named: "Audio") == .audio)
+
+        guard let directory = ProcessInfo.processInfo.environment["VIPP_TEST_HISTORY_LAZY_SNAPSHOTS"] else { return }
+        let folder = URL(fileURLWithPath: directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for scheme in [ColorScheme.light, .dark] {
+            let view = AppSidebar(navigation: PageNavigation(initial: .audio))
+                .frame(width: MainWindowLayout.logicalWidth, height: MainWindowLayout.logicalMinimumHeight,
+                       alignment: .leading)
+                .background(SurfScene(selection: .audio))
+                .environment(\.colorScheme, scheme)
+            try withWindow(view) { window in
+                let host = try #require(window.contentView)
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let data = try #require(bitmap.representation(using: .png, properties: [:]))
+                try data.write(to: folder.appendingPathComponent("sidebar-\(scheme).png"))
+            }
+        }
+    }
+
     @Test func startupPlacementNeedsThreeDisplaysAndOnePhysicalLaptopScreen() {
         let laptop = MainWindowDisplay(visibleFrame: NSRect(x: -1728, y: 0, width: 1728, height: 1050), isBuiltIn: true)
         let external = MainWindowDisplay(visibleFrame: NSRect(x: 0, y: 0, width: 3440, height: 1400), isBuiltIn: false)

@@ -35,27 +35,37 @@ final class AstraSurf {
     private var track: [CGPoint] = []
     private var cut: [(across: CGFloat, lift: CGFloat)] = []
     private var sprayOrigins: [(anchor: CALayer, sample: Int, lifetime: CGFloat)] = []
-    private var aim = Spring()
-    private var influence = Spring()
+    private var aim = Glide()
+    private var influence = Glide()
 
-    private struct Spring {
-        var value: CGFloat = 0
-        var velocity: CGFloat = 0
-        var target: CGFloat = 0
+    // Ethan wants the surfer to build speed into a turn. Pass the mouse
+    // through three damped stages so a new target changes neither velocity
+    // nor acceleration instantaneously, even on a mid-carve reversal.
+    private struct Glide {
+        var target: CGFloat
+        private var lead: CGFloat
+        private var follow: CGFloat
+        private(set) var value: CGFloat
 
-        // Exact critically damped response. Retargeting preserves momentum,
-        // including when crossing controls or turning back before settling.
+        init(at start: CGFloat = 0) {
+            target = start
+            lead = start
+            follow = start
+            value = start
+        }
+
+        // Exact solution of three cascaded first-order lags. Peak speed
+        // comes about 0.30 s into a sweep, independent of display refresh.
         mutating func step(_ elapsed: CFTimeInterval) -> Bool {
-            let dt = CGFloat(elapsed)
-            let rate: CGFloat = 14
-            let delta = value - target
-            let slope = velocity + rate * delta
-            let decay = exp(-rate * dt)
-            value = target + (delta + slope * dt) * decay
-            velocity = (velocity - rate * slope * dt) * decay
-            if abs(value - target) < 0.0003 && abs(velocity) < 0.005 {
-                value = target
-                velocity = 0
+            let t = CGFloat(elapsed) * 6.75
+            let decay = exp(-t)
+            let first = lead - target
+            let second = follow - target
+            value = target + (value - target + t * (second + 0.5 * t * first)) * decay
+            follow = target + (second + t * first) * decay
+            lead = target + first * decay
+            if max(abs(value - target), abs(follow - target), abs(lead - target)) < 0.0003 {
+                self = Glide(at: target)
                 return false
             }
             return true
@@ -186,8 +196,13 @@ final class AstraSurf {
 
     func steer(to fraction: CGFloat) {
         guard isAnimating, fraction.isFinite else { return }
-        aim.target = min(1, max(0, fraction))
-        if influence.value == 0 { aim.value = aim.target }
+        let target = min(1, max(0, fraction))
+        if influence.value == 0 {
+            // On entry the blend carries the board from the open wave.
+            aim = Glide(at: target)
+        } else {
+            aim.target = target
+        }
         influence.target = 1
     }
 
@@ -277,8 +292,8 @@ final class AstraSurf {
 
     func stop() {
         guard isAnimating || isCarving else { return }
-        aim = Spring()
-        influence = Spring()
+        aim = Glide()
+        influence = Glide()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         run.speed = 1

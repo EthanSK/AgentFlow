@@ -230,15 +230,71 @@ struct SurfThemeTests {
         #expect(!hasMotion(renderer.root))
     }
 
+    private func ridingLayer(_ layer: CALayer) -> CALayer? {
+        if layer.animation(forKey: "line") != nil { return layer }
+        for child in layer.sublayers ?? [] {
+            if let match = ridingLayer(child) { return match }
+        }
+        return nil
+    }
+
+    @Test func surferBuildsSpeedAndCarriesMomentumThroughReversals() throws {
+        let renderer = AstraSurf()
+        renderer.root.bounds = CGRect(x: 0, y: 0, width: 950, height: 768)
+        renderer.start()
+        defer { renderer.stop() }
+        let rider = try #require(ridingLayer(renderer.root))
+        // Measure the moving centre of the carve, independent of where the
+        // board happens to be in its repeating run along the wave.
+        func center() throws -> CGFloat {
+            let line = try #require(rider.animation(forKey: "line") as? CAKeyframeAnimation)
+            let points = try #require(line.values as? [NSValue])
+            let xs = points.map { $0.pointValue.x }
+            let low = try #require(xs.min())
+            let high = try #require(xs.max())
+            return (low + high) / 2
+        }
+
+        var baseline: [CGFloat]?
+        for hz in [30, 60, 120] {
+            renderer.steer(to: 0.25)
+            #expect(!renderer.advanceSteering(by: 2))
+            let left = try center()
+            renderer.steer(to: 0.75)
+            var samples: [CGFloat] = []
+            for frame in 1...hz {
+                renderer.advanceSteering(by: 1.0 / Double(hz))
+                if frame.isMultiple(of: hz / 10) { samples.append(try center()) }
+            }
+            #expect(!renderer.advanceSteering(by: 1))
+            let right = try center()
+            #expect(right - left > 450)
+            let progress = samples.map { ($0 - left) / (right - left) }
+            #expect((0.01...0.06).contains(progress[0]))
+            #expect((0.25...0.42).contains(progress[2]))
+            #expect((0.85...0.96).contains(progress[7]))
+            #expect(progress[9] > 0.95 && progress[9] <= 1)
+            if let baseline {
+                for (x, y) in zip(samples, baseline) { #expect(abs(x - y) < 0.01) }
+            } else {
+                baseline = samples
+            }
+        }
+        renderer.steer(to: 0.25)
+        renderer.advanceSteering(by: 0.30)
+        let beforeTurn = try center()
+        renderer.steer(to: 0.75)
+        renderer.advanceSteering(by: 0.05)
+        let coasting = try center()
+        #expect(coasting < beforeTurn)
+        renderer.advanceSteering(by: 0.5)
+        let returning = try center()
+        #expect(returning > beforeTurn)
+        #expect(!renderer.advanceSteering(by: 2))
+    }
+
     @Test func surferTracksHorizontalMouseAndKeepsTheWaveRunning() throws {
         try withScene { window, view in
-            func ridingLayer(_ layer: CALayer) -> CALayer? {
-                if layer.animation(forKey: "line") != nil { return layer }
-                for child in layer.sublayers ?? [] {
-                    if let match = ridingLayer(child) { return match }
-                }
-                return nil
-            }
             let root = try #require(view.layer)
             let rider = try #require(ridingLayer(root))
             let run = try #require(rider.superlayer)
@@ -263,7 +319,7 @@ struct SurfThemeTests {
                 view.advanceSteering(by: 1.0 / 60)
                 let firstStep = try motion()
                 #expect(abs(firstStep[0].x - before[0].x) < 36)
-                view.advanceSteering(by: 1)
+                view.advanceSteering(by: 2)
                 let path = try motion()
                 let xs = path.map(\.x), ys = path.map(\.y)
                 let low = try #require(xs.min()), high = try #require(xs.max())
@@ -284,7 +340,7 @@ struct SurfThemeTests {
             view.mouseExited(with: try #require(lastMove))
             view.advanceSteering(by: 1.0 / 60)
             #expect(run.speed > 1)
-            view.advanceSteering(by: 1)
+            view.advanceSteering(by: 2)
             #expect(run.speed == 1)
             let resumed = try motion()
             #expect(resumed == original)

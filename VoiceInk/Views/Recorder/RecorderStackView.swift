@@ -98,6 +98,9 @@ final class RecorderStartupPlaceholderView: NSView {
 // MARK: - Mini Stack
 
 struct MiniRecorderStackView: View {
+    @AppStorage(RecorderCaptureOutlinePreference.preferenceKey)
+    private var captureOutlineEnabled = RecorderCaptureOutlinePreference.defaultValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject var engine: VoiceInkEngine
     @ObservedObject var hudScale: RecorderHUDScaleStore
     @State private var layoutTick = 0
@@ -248,6 +251,11 @@ struct MiniRecorderStackView: View {
         // offset shuffles) animate the pile growing/collapsing.
         .animation(engine.startupPresentation.isHandingOff(to: baseSession?.startID)
             ? nil : .spring(response: 0.38, dampingFraction: 0.85), value: engine.sessions.map(\.id))
+        // Use the existing 12pt of spare window height. Anchor the outside
+        // of the glass to the saved bottom, even on pause, so neither the
+        // editor nor the resize targets jump when capture comes back.
+        .padding(.bottom, RecorderGlass.margin(enabled: captureOutlineEnabled,
+                                              reduceTransparency: reduceTransparency))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .onReceive((baseSession?.objectWillChange ?? ObservableObjectPublisher()).receive(on: RunLoop.main)) { _ in
             // The engine's session array does not publish changes to a session's

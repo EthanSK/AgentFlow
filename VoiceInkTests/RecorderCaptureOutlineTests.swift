@@ -9,6 +9,28 @@ import Testing
 
 @Suite(.serialized)
 struct RecorderCaptureOutlineTests {
+    @Test func glassFollowsOnlyTheOuterEdgeAndLeavesTheNotchOpen() {
+        let rect = CGRect(x: 13, y: 7, width: 488, height: 80)
+        let mini = RecorderGlassBand(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                     atNotch: false).path(in: rect)
+        let notch = RecorderGlassBand(shape: NotchShape(topCornerRadius: 8, bottomCornerRadius: 16),
+                                      atNotch: true).path(in: rect)
+        let top = CGPoint(x: rect.midX, y: rect.minY + 2)
+        #expect(mini.contains(top, eoFill: true))
+        #expect(!notch.contains(top, eoFill: true))
+        for (path, edge) in [(mini, rect.minX), (notch, rect.minX + 8)] {
+            #expect(path.contains(CGPoint(x: edge + 2, y: rect.midY), eoFill: true))
+            #expect(!path.contains(CGPoint(x: edge + 5, y: rect.midY), eoFill: true))
+            #expect(path.contains(CGPoint(x: rect.midX, y: rect.maxY - 2), eoFill: true))
+            #expect(!path.contains(CGPoint(x: rect.midX, y: rect.midY), eoFill: true))
+        }
+        #expect(RecorderGlass.margin(enabled: false, reduceTransparency: false) == 0)
+        #expect(RecorderGlass.margin(enabled: true, reduceTransparency: true) == 0)
+        if #available(macOS 26, *) {
+            #expect(RecorderGlass.margin(enabled: true, reduceTransparency: false) == 4)
+        }
+    }
+
     @Test func olderBackupsOmitOutlineChoiceAndDisabledChoiceRoundTrips() throws {
         let decoder = JSONDecoder()
         let old = try decoder.decode(GeneralBackup.self, from: Data("{}".utf8))
