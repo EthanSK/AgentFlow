@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-24T22:58:37Z
+**Trigger:** Changing the recorder edge or mouse-following surfer
+**Symptom:** A compact recorder has an opaque black centre. The surfer snapped towards a distant pointer.
+**Root cause:** A translucent window alone does not refract along a solid card. The previous two-stage steering response peaked after 71 ms.
+**Fix:** Keep a clear system-glass rim outside the clipped rainbow, out of hit testing. Reserve its space during Pause. Smooth pointer changes through three time-based stages while retaining the current carve.
+**Commit:** d3da93f434135331a6113a87749c8137efd668fe
+**Guard:** Check the glass opening and the notch top, Reduce Transparency, and real rider paths through reversals at 30, 60 and 120 Hz.
+---
+
+
+---
 **Date:** 2026-12-24T22:59:44Z
 **Trigger:** Choosing recording sounds from a private library
 **Symptom:** A favourite can suit either recording event or neither. Importing every star would play sounds the listener never picked for that event.
