@@ -22,6 +22,7 @@ class SoundManager: ObservableObject {
 
     private func setupSounds() {
         let customSoundManager = CustomSoundManager.shared
+        RecordingSoundLibrary.shared.refreshRoomIfNeeded()
         playbackEngine.setup(
             defaultStartURL: customSoundManager.builtInSoundURL(for: .start),
             defaultStopURL: customSoundManager.builtInSoundURL(for: .stop),
@@ -33,8 +34,8 @@ class SoundManager: ObservableObject {
         )
     }
 
-    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection) {
-        playbackEngine.previewRecordingSound(url, selection: selection)
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?) {
+        playbackEngine.previewRecordingSound(url, selection: selection, gongCents: gongCents)
     }
 
     @objc private func reloadCustomSounds() {

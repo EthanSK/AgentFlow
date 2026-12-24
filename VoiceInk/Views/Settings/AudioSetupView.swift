@@ -34,9 +34,8 @@ struct AudioSetupView: View {
             Section {
                 CustomSoundSettingsView()
                 RecordingSoundsRow()
-                GongRoomSoundNote()
             } header: {
-                Text("Recording Sounds")
+                Text("Sound Effects")
             }
 
             Section {

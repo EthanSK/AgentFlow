@@ -211,6 +211,59 @@ struct GongRoomPlaybackTests {
         #expect(player.play(start: false))
     }
 
+    @MainActor @Test func soundEffectsPlaceGongsAfterCategoriesWithoutChangingSharedStars() throws {
+        let room = try Room()
+        let suite = "SoundEffects." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        let folder = room.library.folder
+        try room.star(["B"])
+        let clips = ["escape", "usual", "custom"].map { id in
+            RecordingClip(id: id, name: id, source: "fixture", milliseconds: 100,
+                          favourite: id != "usual", goodStart: id == "custom", goodEnd: false, isNew: false)
+        }
+        try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {}
+        #expect(library.clips.map(\.id) == ["custom", "gong_B", "gong_A", "gong_C", "usual", "escape"])
+        try library.star(clips[2], on: false)
+        #expect(library.clips.first?.id == "gong_B")
+        try library.star(clips[2], on: true)
+        #expect(library.clips.first?.id == "custom")
+        var selection = library.selection
+        selection.start.insert("custom")
+        selection.stop.insert("gong_A")
+        #expect(library.apply(selection))
+        let stop = try #require(library.plan.stop.first)
+        #expect(stop.lastPathComponent == "A-1.wav")
+        #expect(library.plan.alternate[stop]?.lastPathComponent == "A-2.wav")
+        #expect(library.plan.start.map(\.lastPathComponent) == ["custom.wav"])
+        #expect(try room.library.selection().gongs.map(\.id) == ["B"])
+        let gong = try #require(library.clips.first { $0.id == "gong_A" })
+        try library.star(gong, on: true)
+        #expect(try room.library.selection().gongs.map(\.id) == ["A", "B"])
+        #expect(library.selection == selection)
+    }
+
+    @MainActor @Test func standaloneSoundEffectsUseTheSharedGongsWithoutAPrivateCatalogue() throws {
+        let room = try Room()
+        defer { room.remove() }
+        let suite = "SoundEffects." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = room.library.folder
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {}
+        #expect(library.clips.count == 3)
+        #expect(library.plan.start.isEmpty)
+        let labels = ["gong_C": ["end"]]
+        try JSONEncoder().encode(labels).write(to: folder.appending(path: "ratings.json"))
+        library.reload()
+        var picks = library.selection
+        picks.usePicks(from: library.clips)
+        #expect(picks.stop == ["gong_C"])
+        #expect(library.selection.stop.isEmpty)
+        #expect(try !room.library.selection().hasStars)
+    }
+
     @Test func extensionsIsAPrimarySidebarDestination() {
         #expect(ViewType.primaryItems.contains(.extensions))
         #expect(!ViewType.secondaryItems.contains(.extensions))

@@ -14,7 +14,12 @@ struct GongRoomLibrary: Equatable, Sendable {
 
     /// One gong with two variations, so the same strike never repeats. — Claude Opus 5.6
     struct Gong: Decodable, Equatable, Sendable {
-        struct Hit: Decodable, Equatable, Sendable { let file: String }
+        struct Hit: Decodable, Equatable, Sendable {
+            let file: String
+            let duration: Double?
+        }
+        let subtitle: String?
+        let maker: String?
 
         let id: String
         let name: String

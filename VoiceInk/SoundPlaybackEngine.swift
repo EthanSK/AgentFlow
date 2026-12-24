@@ -31,7 +31,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         self.queue = queue
         self.ring = ring
         self.gongStruck = gongStruck
-        recordings = RecordingSoundPlayer(ring: ring)
+        recordings = RecordingSoundPlayer(queue: queue, ring: ring)
         gongs = GongRoomPlayer(queue: queue, ring: ring)
     }
 
@@ -63,8 +63,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         }
     }
 
-    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection) {
-        queue.async { [weak self] in self?.recordings.audition(url, selection: selection) }
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?) {
+        queue.async { [weak self] in self?.recordings.audition(url, selection: selection, gongCents: gongCents) }
     }
 
     func playStartSound(gongRoom: GongRoomLibrary? = nil) {

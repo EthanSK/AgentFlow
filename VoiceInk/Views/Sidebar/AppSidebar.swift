@@ -179,6 +179,9 @@ extension ViewType {
 extension ViewType {
     var title: LocalizedStringKey {
         switch self {
+        case .extensions:
+            // Keep the existing Extensions navigation ID and the user's sidebar order. — GPT-6.3 Astra
+            return "Sound Effects"
         case .transcribeAudio:
             return "Transcribe"
         case .audio:
@@ -198,7 +201,7 @@ extension ViewType {
         case .modes: return "sparkles.square.fill.on.square"
         case .audio: return "mic.fill"
         case .vocabulary: return "text.book.closed.fill"
-        case .extensions: return "puzzlepiece.extension.fill"
+        case .extensions: return "speaker.wave.2.fill"
         case .settings: return "gearshape.fill"
         }
     }

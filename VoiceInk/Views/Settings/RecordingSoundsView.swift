@@ -1,29 +1,23 @@
 import SwiftUI
 
-/// Ethan asked for “a whole UI to like manage the sounds”. This row shows what plays
-/// now and opens the picker. It hides itself when this Mac has no sound library, so
-/// the parent calls `reload()`. — Claude Opus 5.6
+/// A shortcut from Audio Settings, keeping microphone settings on their own page. — GPT-6.3 Astra
 struct RecordingSoundsRow: View {
     @ObservedObject private var library = RecordingSoundLibrary.shared
     @ObservedObject private var sounds = CustomSoundManager.shared
     @ObservedObject private var gongRoom = GongRoomExtension.shared
-    @State private var managing = false
 
     var body: some View {
-        if !library.clips.isEmpty || library.issue != nil {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("My Sounds")
-                    Text("Start: \(library.nowPlaying(.start, sounds, gongRoom)) · Stop: \(library.nowPlaying(.stop, sounds, gongRoom))")
-                        .settingsDescription()
-                        .accessibilityIdentifier("recordingSounds.summary")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Manage Sounds…", systemImage: "music.note.list") { managing = true }
-                    .help("Choose which sounds play at random when recording starts and stops.")
-                    .accessibilityIdentifier("recordingSounds.manage")
+        HStack {
+            Text("Start: \(library.nowPlaying(.start, sounds, gongRoom)) · Stop: \(library.nowPlaying(.stop, sounds, gongRoom))")
+                .settingsDescription()
+                .accessibilityIdentifier("recordingSounds.summary")
+            Spacer()
+            Button("Sound Effects", systemImage: "speaker.wave.2") {
+                NotificationCenter.default.post(name: .navigateToDestination, object: nil,
+                    userInfo: ["destination": ViewType.extensions.rawValue])
             }
-            .sheet(isPresented: $managing) { RecordingSoundsView() }
+            .help("Preview sounds, choose Start and Stop or change Gong Room settings.")
+            .accessibilityIdentifier("recordingSounds.manage")
         }
     }
 }
@@ -32,7 +26,7 @@ struct RecordingSoundsRow: View {
 /// on screen. — Claude Opus 5.6
 struct RecordingSoundsView: View {
     private enum Filter: CaseIterable {
-        case all, starred, new, chosen
+        case all, starred, new, chosen, gongs
 
         var title: LocalizedStringKey {
             switch self {
@@ -40,6 +34,7 @@ struct RecordingSoundsView: View {
             case .starred: "Starred"
             case .new: "New"
             case .chosen: "Chosen"
+            case .gongs: "Gongs"
             }
         }
     }
@@ -48,33 +43,39 @@ struct RecordingSoundsView: View {
     @ObservedObject private var sounds = CustomSoundManager.shared
     @ObservedObject private var gongRoom = GongRoomExtension.shared
     @ObservedObject private var media = MediaController.shared
-    @Environment(\.dismiss) private var dismiss
+    @State private var settings = false
+    @State private var starError = false
     @State private var search = ""
     @State private var filter = Filter.all
     @State private var volume = RecordingSoundLibrary.shared.selection.volume
     @State private var saveFailed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 0) {
             header
-            HStack(alignment: .top, spacing: 12) {
-                roleCard(.start)
-                roleCard(.stop)
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(alignment: .top, spacing: 12) {
+                    roleCard(.start)
+                    roleCard(.stop)
+                }
+                soundOptions
+                if saveFailed || library.issue != nil {
+                    Text(verbatim: library.issue ?? String(localized: "Couldn’t save your sounds. Try again."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.Status.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("recordingSounds.issue")
+                }
+                listControls
+                soundList
             }
-            soundOptions
-            if saveFailed || library.issue != nil {
-                Text(verbatim: library.issue ?? String(localized: "Couldn’t save your sounds. Try again."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(AppTheme.Status.error)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("recordingSounds.issue")
-            }
-            listControls
-            soundList
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .padding(20)
-        .frame(width: 660, height: 680)
-        .background(SurfBackdrop())
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onChange(of: gongRoom.library) { _, _ in library.reload() }
+        .alert("Couldn’t save the star. Try again.", isPresented: $starError) { Button("OK") {} }
         .task(id: volume) {
             // Save once the slider rests, not on every step of a drag.
             try? await Task.sleep(for: .milliseconds(200))
@@ -83,28 +84,30 @@ struct RecordingSoundsView: View {
         .onDisappear(perform: saveVolume)
     }
 
+    private func refresh() {
+        gongRoom.setupIfNeeded()
+        library.reload()
+    }
+
     private var header: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("My Sounds")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .accessibilityAddTraits(.isHeader)
-                Text("One of your chosen sounds plays at random each time.")
-                    .settingsDescription()
-            }
-            Spacer()
+        AppScreenHeader(title: ViewType.extensions.title) {
             if hasPicks {
-                Button("Use My Picks", systemImage: "wand.and.stars", action: usePicks)
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.Sidebar.extensions)
+                Button("Use My Picks", action: usePicks)
                     .disabled(picks == library.selection)
-                    .help("Use every Good start sound for Start and every Good end sound for Stop. This replaces the sounds chosen now.")
+                    .help("Use your Good start and Good end picks. Each replaces that recording selection if it has picks.")
                     .accessibilityIdentifier("recordingSounds.usePicks")
             }
-            // Escape, not Return, so Return in the search field doesn't close the sheet.
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("recordingSounds.done")
+            Button("Gong Room", systemImage: "bell") { settings.toggle() }
+                .accessibilityIdentifier("recordingSounds.gongSettings")
+                .help("Set up Gong Room or change what plays when no sounds are selected.")
+                .popover(isPresented: $settings) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        GongRoomSettings(gongRoom: gongRoom)
+                        HStack { Spacer(); Button("Done") { settings = false }.keyboardShortcut(.cancelAction) }
+                    }
+                    .padding(20)
+                    .frame(width: 395)
+                }
         }
     }
 
@@ -130,7 +133,7 @@ struct RecordingSoundsView: View {
                 .accessibilityLabel("Reset \(role.name) sounds")
                 .accessibilityIdentifier("recordingSounds.\(role.rawValue).reset")
         }
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(AppTheme.Surface.cardFill, in: RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous))
         .overlay {
@@ -147,7 +150,7 @@ struct RecordingSoundsView: View {
                     .accessibilityHidden(true)
                 Slider(value: $volume, in: 0...1) { Text("Volume") }
                     .labelsHidden()
-                    .frame(width: 150)
+                    .frame(minWidth: 58, idealWidth: 110, maxWidth: 160)
                     .simultaneousGesture(TapGesture(count: 2).onEnded { volume = RecordingSoundSelection().volume })
                     .help("Double-click to reset the volume.")
                     .accessibilityIdentifier("recordingSounds.volume")
@@ -191,9 +194,9 @@ struct RecordingSoundsView: View {
             Picker("Show", selection: $filter) {
                 ForEach(filters, id: \.self) { Text($0.title).tag($0) }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
-            .fixedSize()
+            .frame(width: 110)
             .accessibilityIdentifier("recordingSounds.filter")
             Text("\(visible.count) of \(library.clips.count)")
                 .font(.system(size: 12))
@@ -206,9 +209,13 @@ struct RecordingSoundsView: View {
     private var soundList: some View {
         List(visible) { clip in
             row(clip)
+                .listRowInsets(EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10))
+                .listRowBackground(Color.clear)
         }
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(AppTheme.Surface.cardFill)
+        .background(Color(red: 0.055, green: 0.17, blue: 0.15).opacity(0.95))
+        .environment(\.colorScheme, .dark)
         .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous))
         .overlay {
             if visible.isEmpty { Text("No matching sounds").foregroundStyle(.secondary) }
@@ -219,64 +226,91 @@ struct RecordingSoundsView: View {
     private func row(_ clip: RecordingClip) -> some View {
         HStack(spacing: 10) {
             Button { library.preview(clip) } label: {
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(AppTheme.Sidebar.extensions)
-                    .contentShape(Circle())
+                Image(systemName: "play.fill").font(.system(size: 12))
+                    .foregroundStyle(Color(red: 0.06, green: 0.18, blue: 0.16))
+                    .frame(width: 32, height: 32)
+                    .background(Color(red: 0.97, green: 0.81, blue: 0.55), in: Circle())
             }
-            .buttonStyle(.borderless)
-            .help("Preview")
+            .buttonStyle(.plain)
+            .help("Play \(clip.name)")
             .accessibilityLabel("Preview \(clip.name)")
             .accessibilityIdentifier("recordingSounds.preview.\(clip.id)")
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(verbatim: clip.name).lineLimit(1)
-                    if clip.favourite {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(AppTheme.Sidebar.extensions)
-                            .accessibilityLabel("Starred")
-                    }
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: clip.name)
+                    .font(.system(size: 17, weight: .semibold, design: .serif))
+                    .lineLimit(1)
                 Text(verbatim: details(clip))
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(Color(red: 0.83, green: 0.86, blue: 0.77))
+                    .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .help(details(clip))
             .accessibilityElement(children: .combine)
-
             roleToggle(.start, clip)
             roleToggle(.stop, clip)
+            Button {
+                do {
+                    try library.star(clip, on: !clip.favourite)
+                    if clip.gongID != nil { gongRoom.refresh() }
+                } catch { starError = true }
+            } label: {
+                Image(systemName: clip.favourite ? "star.fill" : "star")
+                    .font(.system(size: 16))
+                    .foregroundStyle(clip.favourite ? Color.orange : Color.white.opacity(0.55))
+                    .frame(width: 27, height: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(clip.gongID == nil ? "Favourite this sound" : "Gong stars also change which gongs play on Codex send.")
+            .accessibilityLabel(clip.favourite ? "Unstar \(clip.name)" : "Star \(clip.name)")
+            .accessibilityIdentifier("recordingSounds.star.\(clip.id)")
         }
         .padding(.vertical, 3)
     }
 
     private func roleToggle(_ role: CustomSoundManager.SoundType, _ clip: RecordingClip) -> some View {
         let isOn = library.selection[keyPath: role.chosen].contains(clip.id)
+        let colour = role == .start ? Color(red: 0.64, green: 0.89, blue: 0.74) : Color(red: 0.96, green: 0.76, blue: 0.52)
         return Toggle(isOn: Binding(
             get: { library.selection[keyPath: role.chosen].contains(clip.id) },
             set: { value in
-                var chosen = library.selection[keyPath: role.chosen]
-                if value { chosen.insert(clip.id) } else { chosen.remove(clip.id) }
-                update { $0[keyPath: role.chosen] = chosen }
+                if value && !clip.favourite && clip.gongID == nil {
+                    do { try library.star(clip, on: true) }
+                    catch { starError = true; return }
+                }
+                update { selection in
+                    if value { selection[keyPath: role.chosen].insert(clip.id) }
+                    else { selection[keyPath: role.chosen].remove(clip.id) }
+                }
             }
         )) {
-            // A mark as well as a colour, at a fixed width so the columns line up.
-            Label(role.title, systemImage: isOn ? "checkmark" : "plus").frame(width: 58)
+            HStack(spacing: 5) {
+                Image(systemName: isOn ? "checkmark" : "square")
+                Text(role.title)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .frame(width: 70, height: 29)
+            .foregroundStyle(isOn ? Color.black.opacity(0.82) : Color.white.opacity(0.82))
+            .background(isOn ? colour : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(colour.opacity(0.35)))
+            .contentShape(Rectangle())
         }
         .toggleStyle(.button)
-        .tint(role.colour)
+        .buttonStyle(.plain)
+        .help(role == .start ? "Include this sound when recording starts." : "Include this sound when recording stops.")
         .accessibilityLabel(role == .start ? "Use \(clip.name) for Start" : "Use \(clip.name) for Stop")
         .accessibilityIdentifier("recordingSounds.\(role.rawValue).\(clip.id)")
     }
 
     private func details(_ clip: RecordingClip) -> String {
+        if clip.gongID != nil {
+            return [clip.source, clip.favourite ? "Codex send" : nil].compactMap { $0 }.joined(separator: " · ")
+        }
         let duration = String(localized: "\(clip.milliseconds) ms")
         var parts = [clip.source, duration]
         if clip.goodStart { parts.append(String(localized: "Good start")) }
         if clip.goodEnd { parts.append(String(localized: "Good end")) }
+        if clip.codex == true { parts.append(String(localized: "Codex message")) }
         if clip.isNew { parts.append(String(localized: "New")) }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -295,7 +329,7 @@ struct RecordingSoundsView: View {
             switch option {
             case .all, .chosen: true
             // Keep the current one, so a reload never leaves the control blank.
-            case .starred, .new: option == filter || library.clips.contains { matches($0, option) }
+            case .starred, .new, .gongs: option == filter || library.clips.contains { matches($0, option) }
             }
         }
     }
@@ -303,6 +337,7 @@ struct RecordingSoundsView: View {
     private func matches(_ clip: RecordingClip, _ filter: Filter) -> Bool {
         switch filter {
         case .all: true
+        case .gongs: clip.gongID != nil
         case .starred: clip.favourite
         case .new: clip.isNew
         case .chosen: library.selection.start.contains(clip.id) || library.selection.stop.contains(clip.id)
