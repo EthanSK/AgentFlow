@@ -1,6 +1,16 @@
 # Learnings
 
 ---
+**Date:** 2026-12-25T00:20:49Z
+**Trigger:** Sound Effects integration, overlapping recording cues and clear nights
+**Symptom:** The picker forced its own dark palette. A new Start could be silenced by a previous job’s Stop. Turning off forecasts still left decorative clouds at night.
+**Root cause:** Preview colours bypassed AppTheme, the player had a single retained slot and the sky painted a permanent night layer.
+**Fix:** Share the app’s card surface and role colours. Keep one player per role, replace only after acceptance, fade long tails and fall back on explicit refusal. Fade decorative clouds by civil dusk. The extra glass rim was rejected on a real desktop and removed. Preserve the original rainbow geometry.
+**Commit:** 5a96a3a64a4dda554a092976b900e8d4b7e2bbd0
+**Guard:** Exercise both cue orders and player refusal without audible output. Inspect light and dark Sound Effects fixtures, the clear sky after a storm and the compact and expanded recorder. Playback acceptance cannot prove audibility.
+---
+
+---
 **Date:** 2026-12-24T23:53:50Z
 **Trigger:** Matching the Magic Wand recording light to the rainbow border
 **Symptom:** An independent pulse cannot follow the visible acceleration and coasting.
