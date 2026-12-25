@@ -12,6 +12,87 @@ import Testing
 
 @Suite(.serialized)
 struct MicrophoneWaveformTests {
+    private func tone(_ hz: Double, amplitude: Double = 8_000, frames: Int = 512) -> [Int16] {
+        (0..<frames).map { i in
+            Int16(amplitude * sin(Double(i) * 2 * .pi * hz / SpectrumSamples.sampleRate))
+        }
+    }
+
+    @Test func spectrumTracksPitchAcrossCallbackSizesAndGoesQuiet() throws {
+        let analyzer = try #require(MicrophoneSpectrum())
+        let source = SpectrumSamples()
+        var last = -1
+        for hz in [125.0, 250, 1_000, 3_000, 6_000] {
+            let samples = tone(hz)
+            for i in stride(from: 0, to: samples.count, by: 71) {
+                samples.withUnsafeBufferPointer { p in
+                    source.offer(p.baseAddress!.advanced(by: i), count: min(71, p.count - i))
+                }
+            }
+            let bins = try #require(analyzer.measure(source, elapsed: 0.033))
+            let peak = try #require(bins.firstIndex(of: bins.max() ?? 0))
+            #expect(peak > last)
+            #expect(bins[peak] > 0.85)
+            #expect(bins.allSatisfy { (0...1).contains($0) })
+            #expect(analyzer.measure(source, elapsed: 0.033) == nil)
+            last = peak
+        }
+        #expect(last > MicrophoneSpectrum.bandCount * 3 / 4)
+        source.offer(tone(0), count: SpectrumSamples.capacity)
+        let quiet = try #require(analyzer.measure(source, elapsed: 0.033))
+        #expect(quiet == zeros(MicrophoneSpectrum.bandCount))
+        let meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: quiet)
+        #expect(meter.isSilent)
+        let dots = AudioVisualizerLayout.bars(for: meter, width: 320, slidesWithCapturedAudio: true)
+        #expect(dots.count == MicrophoneSpectrum.bandCount)
+        #expect(dots.allSatisfy { $0.frame.height == $0.frame.width && $0.opacity < 0.3 })
+    }
+
+    @Test func spectrumRetainsOnlyLatestAudioAndClearsOnPause() throws {
+        let source = SpectrumSamples()
+        var output = [Int16](repeating: -1, count: SpectrumSamples.capacity)
+        let data = (0..<2037).map { Int16($0) }
+        source.offer(data, count: data.count)
+        let firstRead = source.take(into: &output)
+        #expect(firstRead)
+        #expect(output == Array(data.suffix(output.count)))
+        source.offer(data, count: 7)
+        let wrappedRead = source.take(into: &output)
+        #expect(wrappedRead)
+        #expect(output == Array(data.suffix(output.count - 7) + data.prefix(7)))
+        source.reset()
+        let afterReset = source.take(into: &output)
+        #expect(!afterReset)
+        source.offer(data, count: 7)
+        let shortRead = source.take(into: &output)
+        #expect(shortRead)
+        #expect(output.dropLast(7).allSatisfy { $0 == 0 })
+        #expect(output.suffix(7).elementsEqual(data.prefix(7)))
+        let core = try self.source("VoiceInk/CoreAudioRecorder.swift")
+        #expect(core.contains("spectrumSamples.reset()"))
+        #expect(core.contains("spectrumSamples.offer(outputBuffer, count: Int(outputFrameCount))"))
+        #expect(!core.contains("vDSP_fft"))
+    }
+
+    @Test func spectrumIsOnByDefaultAndHistoryRemainsSelectable() throws {
+        let name = "SpectrumTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(SpectrumPreference.enabled(in: defaults))
+        defaults.set(false, forKey: SpectrumPreference.key)
+        #expect(!SpectrumPreference.enabled(in: defaults))
+        defaults.set(true, forKey: SpectrumPreference.key)
+        #expect(SpectrumPreference.enabled(in: defaults))
+        for width: CGFloat in [1, 73, 215, 580] {
+            let frames = (0..<MicrophoneSpectrum.bandCount).map { Float($0) / 80 }
+            let meter = AudioMeter(levels: [], currentSliceProgress: 0.75, spectrum: frames)
+            let bars = AudioVisualizerLayout.bars(for: meter, width: width, slidesWithCapturedAudio: true)
+            #expect(bars == AudioVisualizerLayout.bars(for: meter, width: width, slidesWithCapturedAudio: false))
+            #expect(!bars.isEmpty && bars.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= width })
+            #expect((bars.last?.frame.height ?? 0) > 26)
+        }
+    }
+
     // MARK: Measured sound → history
 
     @Test func barsFollowTheOrderSoundWasCaptured() {
@@ -513,6 +594,23 @@ struct MicrophoneWaveformTests {
                 let loud = try await render("loud", meter(loudAges: Set(0...MicrophoneLevelHistory.completedSliceCount)))
                 let newest = try await render("newest", meter(loudAges: [0, 1, 2, 3]))
                 let earlier = try await render("earlier", meter(loudAges: [6, 7, 8]))
+                let spectrum = try #require(MicrophoneSpectrum())
+                let samples = SpectrumSamples()
+                func live(_ frequencies: [Double]) throws -> AudioMeter {
+                    var pcm = [Int16](repeating: 0, count: SpectrumSamples.capacity)
+                    for hz in frequencies {
+                        let component = tone(hz, amplitude: 3_500)
+                        for i in pcm.indices { pcm[i] += component[i] }
+                    }
+                    samples.offer(pcm, count: pcm.count)
+                    let bins = try #require(spectrum.measure(samples, elapsed: 0.033))
+                    return AudioMeter(levels: [], currentSliceProgress: 0, spectrum: bins)
+                }
+                let frequencies = try await render("spectrum", live([125, 250, 375, 625, 1_000, 1_875, 3_125, 4_500]))
+                let quietDots = try await render("spectrum-quiet", live([]))
+                let response = changedRegion(quietDots, frequencies, hostSize: size).scaled(by: 1 / scale)
+                #expect(response.count > 0 && response.height > 10)
+                #expect(response.height <= AudioVisualizerLayout.height + 2)
                 let silentAgain = try await render("silent-again", .silent)
                 // Optional private envelope data is transported only for this finite
                 // native diagnostic. Public CI uses the synthetic cases above; no

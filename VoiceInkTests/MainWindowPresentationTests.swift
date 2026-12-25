@@ -565,6 +565,97 @@ struct MainWindowPresentationTests {
         #expect(AppDelegate.shouldBlockTermination(hasInFlightSessions: true, hasHistoryRetries: false))
     }
 
+    @MainActor @Test func historyTucksOnlyTheListAndReturnsAtTheSameScrollPosition() throws {
+        let suite = "HistorySlideTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rows = (1...18).map { Transcription(text: "Surf report \($0). The swell is building at the point.", duration: 6) }
+        let scene = HStack(spacing: 0) {
+            AppSidebar(navigation: PageNavigation(initial: .history))
+            HistoryCardScrollView {
+                ForEach(rows) { row in
+                    HistoryCardRow(transcription: row, isExpanded: false, isChecked: false,
+                                   onToggleExpand: {}, onToggleCheck: {}, onShowInfo: {})
+                        .historyCardSurface()
+                }
+            }
+            .modifier(HistoryIdleSlide(busy: false))
+        }
+        .frame(width: 950, height: 730)
+        .background(SurfScene(selection: .history))
+        .environment(\.colorScheme, .dark)
+        .defaultAppStorage(defaults)
+        let win = NSWindow(contentRect: NSRect(x: -4000, y: -3000, width: 950, height: 730),
+                           styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: scene)
+        win.isReleasedWhenClosed = false
+        win.contentView = host
+        win.orderFrontRegardless()
+        defer { win.orderOut(nil); win.close() }
+        settle(host)
+        func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+            if let match = view as? T { return match }
+            for child in view.subviews {
+                if let match = find(type, in: child) { return match }
+            }
+            return nil
+        }
+        let observer = try #require(find(HistoryWindowActivity.Observer.self, in: host))
+        let area = try #require(host.trackingAreas.first { ($0.owner as? NSView) === observer })
+        #expect(area.options.contains(.activeAlways) && area.options.contains(.inVisibleRect))
+        #expect(observer.hitTest(.zero) == nil)
+        let scroll = try #require(find(NSScrollView.self, in: host))
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: 250))
+        scroll.reflectScrolledClipView(clip)
+        settle(host)
+        let start = clip.bounds.origin.y
+        #expect(start > 0)
+        try saveHistoryLayoutSnapshot(host, suffix: "visible")
+        let original = scroll.convert(scroll.bounds, to: host)
+        let timer = try #require(observer.timer)
+        #expect(timer.isValid && timer.fireDate.timeIntervalSinceNow <= Double(HistoryIdleSlide.idleSeconds))
+        timer.fire()
+        settle(host)
+        try saveHistoryLayoutSnapshot(host, suffix: "sliding")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.75))
+        settle(host)
+        try saveHistoryLayoutSnapshot(host, suffix: "aside")
+        let aside = scroll.convert(scroll.bounds, to: host)
+        #expect(abs(aside.minX - original.minX - HistoryIdleSlide.distance(for: original.width)) < 1)
+        #expect(clip.bounds.origin.y == start)
+        let entry = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: NSPoint(x: 15, y: 50),
+            modifierFlags: [], timestamp: 0, windowNumber: win.windowNumber, context: nil,
+            eventNumber: 1, trackingNumber: 0, userData: nil))
+        observer.mouseEntered(with: entry)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        settle(host)
+        #expect(observer.timer == nil)
+        #expect(abs(scroll.convert(scroll.bounds, to: host).minX - original.minX) < 1)
+        #expect(clip.bounds.origin.y == start)
+        try saveHistoryLayoutSnapshot(host, suffix: "returned")
+        observer.mouseExited(with: entry)
+        let pending = try #require(observer.timer)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: win)
+        #expect(!pending.isValid && observer.timer?.isValid == true)
+        defaults.set(false, forKey: HistoryIdleSlide.preference)
+        settle(host)
+        #expect(observer.timer == nil)
+        #expect(!host.trackingAreas.contains(area))
+    }
+
+    @MainActor @Test func historySlideReservesOneEdgeAndExcludesBusyLists() throws {
+        for width in [CGFloat(380), 730, 1400] {
+            #expect(width - HistoryIdleSlide.distance(for: width) - HistoryCardLayout.horizontalInset
+                == HistoryIdleSlide.visibleEdge)
+        }
+        #expect(HistoryIdleSlide.distance(for: 5) == 0)
+        try withWindow(Text("Active selection").modifier(HistoryIdleSlide(busy: true))) { window in
+            let host = try #require(window.contentView)
+            #expect(!host.trackingAreas.contains { $0.owner is HistoryWindowActivity.Observer })
+        }
+    }
+
     @MainActor @Test func historyCardScrollingBuildsOnlyNearbyCompleteMessages() throws {
         let payload = String(repeating: "Complete selected context and all of its words. ", count: 120)
         let records = (0..<20).map { index in

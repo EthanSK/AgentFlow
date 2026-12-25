@@ -1,19 +1,10 @@
-// Draws microphone history and the recorder's idle/processing indicators in one
+// Draws the live spectrum or microphone history and the recorder's idle/processing indicators in one
 // stable control-row slot. Active bars use measured audio, not a clock. — GPT-6.1 Sol
 import SwiftUI
 
-/// The recorder's live microphone waveform: one bar per 100 ms of recently captured
-/// audio, newest at the right, sliding left as more audio arrives.
-///
-/// Found by Ethan. Fixed by Claude Opus 5.5. Ethan said the old bars weren't
-/// "representative of what I'm actually saying … just like a random animation". Every
-/// bar shared one smoothed, boosted level multiplied by a clock-driven sine ripple and a
-/// centre bump, so the shape came from the clock rather than his voice. Each bar
-/// now shows one measured slice of `AudioMeter`, and drawing is a pure function of that
-/// value: no clock, no randomness, no implicit animation. Silence leaves empty slots
-/// and no captured audio means no movement. Reduce Motion steps whole bars instead of
-/// sliding. The compact size remains 73 × 28 pt. A wider canvas shows more
-/// measured slices with the same height and bar thickness.
+/// Ethan’s live spectrum changes in place as he speaks. The optional scrolling
+/// waveform keeps the original measured 100 ms slices. Neither uses a separate
+/// clock, decorative ripple or random motion. — GPT-6.3 Astra
 struct AudioVisualizer: View {
     let audioMeter: AudioMeter
     let color: Color
@@ -83,6 +74,7 @@ enum AudioVisualizerLayout {
         for meter: AudioMeter, width: CGFloat = AudioVisualizerLayout.width, slidesWithCapturedAudio: Bool
     ) -> [Bar] {
         guard width.isFinite, width > 0 else { return [] }
+        if let levels = meter.spectrum { return spectrumBars(levels, width: width) }
         let historyLimit = MicrophoneLevelHistory.completedSliceCount
         // Keep the render bounded even if a future layout offers a very wide slot.
         let pitch = max(barPitch, (width + barSpacing) / CGFloat(historyLimit))
@@ -112,6 +104,24 @@ enum AudioVisualizerLayout {
             ))
         }
         return bars
+    }
+
+    /// Keep the full voice range in view even on the smallest Notch mirror.
+    /// Group adjacent bands on narrow panels. Dots mark a quiet, live input.
+    private static func spectrumBars(_ levels: [Float], width: CGFloat) -> [Bar] {
+        guard !levels.isEmpty else { return [] }
+        let count = max(1, Int(min(CGFloat(levels.count), (width + 1) / 3.6)))
+        let pitch = width / CGFloat(count)
+        let ink = min(3, pitch * 0.55)
+        return (0..<count).map { i in
+            let low = i * levels.count / count
+            let high = (i + 1) * levels.count / count
+            let value = unitInterval(Double(levels[low..<high].max() ?? 0))
+            let h = ink + (height - ink) * CGFloat(value)
+            return Bar(frame: CGRect(x: (CGFloat(i) + 0.5) * pitch - ink / 2,
+                                     y: (height - h) / 2, width: ink, height: h),
+                       opacity: 0.26 + 0.74 * min(1, value * 1.55))
+        }
     }
 
     static let barCount = 15

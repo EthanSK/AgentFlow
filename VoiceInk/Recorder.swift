@@ -57,6 +57,7 @@ class Recorder: NSObject, ObservableObject {
     /// waveform draws from, via `audioMeter`. Fixed size whatever the recording length.
     /// — Claude Opus 5.5
     private var levelHistory = MicrophoneLevelHistory()
+    private var spectrum: MicrophoneSpectrum?
     private var audioMeterUpdateTimer: DispatchSourceTimer?
     /// Idle preparation stays below UI work; Start/first enable/Resume explicitly
     /// request interactive scheduling on this same FIFO hardware queue.
@@ -764,6 +765,7 @@ class Recorder: NSObject, ObservableObject {
         // hardware started stays in CoreAudioRecorder's accumulator and reaches the first
         // tick. — Claude Opus 5.5
         resetAudioMeter()
+        if SpectrumPreference.enabled() { spectrum = MicrophoneSpectrum() }
         let timer = DispatchSource.makeTimerSource(queue: .main)
         // Thirty reads per second keep the newest bar within one display frame of the
         // voice and keep three mirrored SwiftUI panels from consuming a main-thread update
@@ -789,6 +791,7 @@ class Recorder: NSObject, ObservableObject {
         // Found by Claude Opus 5.5. Fixed by GPT-6.1 Sol.
         guard audioMeterUpdateTimer == nil else { return }
         levelHistory = MicrophoneLevelHistory()
+        spectrum = nil
         audioMeter = .silent
     }
 
@@ -845,10 +848,7 @@ class Recorder: NSObject, ObservableObject {
     /// Moves everything captured since the previous tick into the shared history and
     /// publishes what the waveform should draw.
     ///
-    /// Found by Ethan. Fixed by Claude Opus 5.5. This used to sample only the newest
-    /// buffer's level, smooth it 60/40 and leave the visualizer to animate one shared
-    /// value. Now each window's measured energy lands in its own slice of audio time, with
-    /// no smoothing: Ethan's pauses read as quiet straight away. — Claude Opus 5.5
+    /// Use a single spectrum per tick or the measured history from the original meter.
     private func updateAudioMeter() {
         guard let recorder = recorder else { return }
 
@@ -857,8 +857,14 @@ class Recorder: NSObject, ObservableObject {
         // not lost audio either: the drained window simply covers the longer span.
         let window = recorder.drainMeterWindow()
         // No buffer arrived: keep the last frame rather than move without sound.
-        guard levelHistory.append(window) else { return }
-        let meter = levelHistory.meter
+        let meter: AudioMeter
+        if let spectrum {
+            guard let levels = spectrum.measure(recorder.spectrumSamples, elapsed: window.duration) else { return }
+            meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: levels)
+        } else {
+            guard levelHistory.append(window) else { return }
+            meter = levelHistory.meter
+        }
         // Silence after silence would redraw identical pixels on every mirrored panel.
         // — Claude Opus 5.5
         if meter != audioMeter {

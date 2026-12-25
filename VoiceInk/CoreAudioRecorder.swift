@@ -210,6 +210,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
     // One energy measurement shared by all panels. The superseded averagePower /
     // peakPower getters had no remaining consumers; RMS now runs off the audio thread
     // when the meter window is drained. — GPT-6.1 Sol
+    let spectrumSamples = SpectrumSamples()
     private let meterLock = NSLock()
     /// Energy captured since the recorder HUD last drained it, guarded by `meterLock`.
     /// See `MicrophoneLevelAccumulator` for why every buffer counts. — Claude Opus 5.5
@@ -679,7 +680,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
 
         // Configure output format: 16kHz, mono, PCM Int16
         outputFormat = AudioStreamBasicDescription(
-            mSampleRate: 16000.0,
+            mSampleRate: SpectrumSamples.sampleRate,
             mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
             mBytesPerPacket: 2,
@@ -1076,6 +1077,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
     }
 
     private func resetMeters() {
+        spectrumSamples.reset()
         meterLock.lock()
         // Pause and stop close the input gate first, so no paused or post-stop sound can
         // reach the next capture run's waveform. — Claude Opus 5.5
@@ -1281,6 +1283,8 @@ final class CoreAudioRecorder: @unchecked Sendable {
         if writeStatus == noErr {
             captureStartConfirmation.noteAudio(frameCount: outputFrameCount)
         }
+        // After both existing sinks. A busy visualizer skips its own frame.
+        spectrumSamples.offer(outputBuffer, count: Int(outputFrameCount))
     }
 
     // MARK: - Device Info Logging

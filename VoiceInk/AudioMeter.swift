@@ -1,16 +1,10 @@
-// The recorder HUD's microphone meter: what the waveform draws and how it is built
-// from measured sound. CoreAudioRecorder sums captured energy on the audio thread
-// (`MicrophoneLevelAccumulator`); Recorder's 33 ms main-queue tick drains it into the
-// one bounded `MicrophoneLevelHistory` and publishes an `AudioMeter` snapshot; every
-// mirrored Mini/Notch `AudioVisualizer` draws that snapshot. It is a separate file
-// because all three layers share it and its pure types are the unit-test seam.
-// Microphone loudness only: it never proves that words were recognised. — Claude Opus 5.5
+// The microphone meter shares one measured snapshot across the Mini and Notch
+// panels. The spectrum and optional loudness history use the existing 33 ms
+// recording tick. Neither indicates that speech was recognized. — GPT-6.3 Astra
 import Foundation
 
-/// What every mirrored recorder waveform draws: the loudness of the most recently
-/// captured audio, oldest slice first. Only `MicrophoneLevelHistory` builds it, from
-/// measured microphone energy; nothing in it is animated, boosted or invented.
-/// — Claude Opus 5.5
+/// All recorder mirrors share this snapshot. Live spectrum bars are low to high.
+/// With the spectrum off, the original loudness history runs oldest first.
 struct AudioMeter: Equatable, Sendable {
     /// Display levels in 0...1, oldest first: `MicrophoneLevelHistory.completedSliceCount`
     /// finished slices, then the slice still being captured. — Claude Opus 5.5
@@ -19,6 +13,7 @@ struct AudioMeter: Equatable, Sendable {
     /// this fraction of a bar, so its motion follows captured audio time, not a clock.
     /// — Claude Opus 5.5
     let currentSliceProgress: Double
+    var spectrum: [Float]? = nil
 
     /// Fresh capture, input at/below the quiet floor and microphone-off typing use this
     /// zero-level state. Silence carries no slide progress, so equal quiet ticks do not
@@ -28,7 +23,7 @@ struct AudioMeter: Equatable, Sendable {
         currentSliceProgress: 0
     )
 
-    var isSilent: Bool { levels.allSatisfy { $0 == 0 } }
+    var isSilent: Bool { (spectrum ?? levels).allSatisfy { $0 == 0 } }
 }
 
 /// The one bounded record of recent microphone loudness that Recorder keeps for all

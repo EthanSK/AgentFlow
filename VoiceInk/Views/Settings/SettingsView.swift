@@ -31,6 +31,8 @@ struct SettingsView: View {
     @State private var showResetOnboardingAlert = false
     @State private var hasCancelRecordingShortcut = ShortcutStore.shortcut(for: .cancelRecorder) != nil
 
+    @AppStorage(SpectrumPreference.key) private var liveSpectrum = SpectrumPreference.enabledByDefault
+    @AppStorage(HistoryIdleSlide.preference) private var slideHistoryCards = HistoryIdleSlide.enabledByDefault
     @State private var isMiddleClickExpanded = false
     @State private var isRestoreClipboardExpanded = false
 
@@ -237,6 +239,9 @@ struct SettingsView: View {
             SurfWeatherSettings()
 
             Section("Interface") {
+                Toggle("Slide History cards aside when idle", isOn: $slideHistoryCards)
+                    .help("Turn this off to keep History cards in view.")
+
                 Picker("Recorder Style", selection: $recorderUIManager.recorderPanelStyle) {
                     ForEach(RecorderPanelStyle.allCases) { style in
                         Text(style.displayName).tag(style)
@@ -258,6 +263,9 @@ struct SettingsView: View {
                         .monospacedDigit()
                         .frame(width: 42, alignment: .trailing)
                 }
+
+                Toggle("Live frequency spectrum", isOn: $liveSpectrum)
+                    .help("Show low sounds on the left and high sounds on the right. Turn off to show volume over time. Applies to your next recording.")
 
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
                 RecorderOutlineCrazyModeCheckbox()

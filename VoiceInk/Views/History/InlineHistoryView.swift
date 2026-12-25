@@ -14,6 +14,7 @@ struct InlineHistoryView: View {
     @State private var panelMode: PanelMode = .info
     @State private var panelTranscriptionId: UUID?
     @State private var displayedTranscriptions: [Transcription] = []
+    @ObservedObject private var retries = HistoryAudioRetryState.shared
     @State private var isLoading = false
     @State private var hasMoreContent = true
     @State private var lastTimestamp: Date?
@@ -92,6 +93,9 @@ struct InlineHistoryView: View {
                 emptyStateView
             } else {
                 cardListView
+                    .modifier(HistoryIdleSlide(busy: isLoading || !searchText.isEmpty ||
+                        hasExpandedCard || !selectedTranscriptions.isEmpty || isPanelPresented ||
+                        showDeleteConfirmation || !retries.activeIDs.isEmpty))
             }
 
             if !selectedTranscriptions.isEmpty {
@@ -251,6 +255,11 @@ struct InlineHistoryView: View {
     }
 
     // MARK: - Card List
+
+    private var hasExpandedCard: Bool {
+        guard let expandedId else { return false }
+        return displayedTranscriptions.contains { $0.id == expandedId }
+    }
 
     private var cardListView: some View {
         HistoryCardScrollView {
@@ -449,6 +458,10 @@ struct InlineHistoryView: View {
     }
 }
 
+enum HistoryCardLayout {
+    static let horizontalInset: CGFloat = 20
+}
+
 // The other History layout already uses ScrollView/LazyVStack. Grouped Form
 // eagerly shaped all 20 complete Flow messages during each stop-time refresh,
 // causing measured 365–407 ms main-thread hangs. Keep the full message and copy
@@ -461,7 +474,7 @@ struct HistoryCardScrollView<Content: View>: View {
             LazyVStack(spacing: 12) {
                 content
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, HistoryCardLayout.horizontalInset)
             .padding(.vertical, 16)
         }
     }
