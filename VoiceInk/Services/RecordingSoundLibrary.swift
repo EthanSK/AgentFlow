@@ -243,7 +243,9 @@ final class RecordingSoundPlayer {
     private var plan: RecordingSoundPlan?
     private var loaded: [Bool: Hit] = [:]
     private var last: [Bool: URL] = [:]
-    private var playing: AVAudioPlayer?
+    // Stop follows the previous transcription. It can arrive just after Start
+    // for the next recording. Give each its own voice, bounded to one per role.
+    private var playing: [Bool: AVAudioPlayer] = [:]
     private var preview: AVAudioPlayer?
     private let queue: DispatchQueue
     private let ring: (AVAudioPlayer) -> Bool
@@ -295,26 +297,30 @@ final class RecordingSoundPlayer {
         if let preview { _ = ring(preview) }
     }
 
-    func play(start: Bool) -> Bool {
-        guard let plan, !(start ? plan.start : plan.stop).isEmpty else { return false }
-        if plan.volume == 0 { return true }
-        guard let hit = loaded.removeValue(forKey: start) else { return false }
+    enum Outcome { case unselected, silent, accepted, unavailable }
+
+    func play(start: Bool) -> Outcome {
+        guard let plan, !(start ? plan.start : plan.stop).isEmpty else { return .unselected }
+        if plan.volume == 0 { return .silent }
+        defer { prepareNext(start: start) }
+        guard let hit = loaded.removeValue(forKey: start), ring(hit.player) else { return .unavailable }
         preview?.stop()
-        playing?.stop()
-        let played = ring(hit.player)
-        if played {
-            playing = hit.player
-            last[start] = hit.url
-            lastTake[hit.url] = hit.take
-            if start && plan.alternate[hit.url] != nil {
-                queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak self, weak player = hit.player] in
-                    guard let self, let player, self.playing === player else { return }
-                    player.setVolume(0, fadeDuration: GongRoomPlayer.startFade)
-                    self.queue.asyncAfter(deadline: .now() + GongRoomPlayer.startFade) { [weak player] in player?.stop() }
-                }
+        playing.updateValue(hit.player, forKey: start)?.stop()
+        last[start] = hit.url
+        lastTake[hit.url] = hit.take
+        // Let short effects finish. Fade a long gong under the next cue
+        // instead of letting its tail carry through the next dictation.
+        if let other = playing[!start], other.duration > 3.1, other.isPlaying {
+            other.setVolume(0, fadeDuration: 0.25)
+            queue.asyncAfter(deadline: .now() + 0.27) { [weak other] in other?.stop() }
+        }
+        if start && plan.alternate[hit.url] != nil {
+            queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak self, weak player = hit.player] in
+                guard let self, let player, self.playing[start] === player, player.isPlaying else { return }
+                player.setVolume(0, fadeDuration: GongRoomPlayer.startFade)
+                self.queue.asyncAfter(deadline: .now() + GongRoomPlayer.startFade) { [weak player] in player?.stop() }
             }
         }
-        prepareNext(start: start)
-        return played
+        return .accepted
     }
 }

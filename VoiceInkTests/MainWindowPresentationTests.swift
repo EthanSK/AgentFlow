@@ -7,6 +7,57 @@ import Testing
 
 @Suite(.serialized)
 struct MainWindowPresentationTests {
+    @MainActor @Test func recordingSoundsUseTheAppAppearanceAndKeepBothSelections() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let suite = "RecordingSoundsViewTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        defaults.set(false, forKey: GongRoomExtension.enabledKey)
+        let room = GongRoomExtension(defaults: defaults, home: folder, soundsChanged: {})
+        let names = ["Hollow block", "Coconut", "Damp hide", "Low water drum", "Birch tom",
+                     "Canvas tap", "Palm on fabric", "Muted tabla", "Bongo thumb", "Shore break"]
+        let clips = try names.enumerated().map { index, name in
+            let id = "effect-\(index)"
+            // The appearance test never requests playback or touches the real sound library.
+            try Data(count: 44).write(to: folder.appending(path: id + ".wav"))
+            return RecordingClip(id: id, name: name, source: "Percussion", milliseconds: 88 + index * 51,
+                                 favourite: index < 6, goodStart: index < 3, goodEnd: (3...5).contains(index),
+                                 isNew: false)
+        }
+        try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, notify: {})
+        var selection = RecordingSoundSelection()
+        selection.usePicks(from: clips)
+        #expect(library.apply(selection))
+        for scheme in [ColorScheme.light, .dark] {
+            let view = HStack(spacing: 0) {
+                AppSidebar(navigation: PageNavigation(initial: .extensions))
+                RecordingSoundsView(library: library, gongRoom: room)
+            }
+            .frame(width: MainWindowLayout.logicalWidth, height: MainWindowLayout.logicalMinimumHeight)
+            .background(SurfScene(selection: .extensions))
+            .environment(\.colorScheme, scheme)
+            try withWindow(view) { window in
+                let host = try #require(window.contentView)
+                #expect(library.chosenCount(.start) == 3 && library.chosenCount(.stop) == 3)
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                #expect(bitmap.pixelsWide > bitmap.pixelsHigh)
+                if let output = ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] {
+                    let directory = URL(fileURLWithPath: output)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let data = try #require(bitmap.representation(using: .png, properties: [:]))
+                    try data.write(to: directory.appendingPathComponent("sound-effects-\(scheme).png"))
+                }
+            }
+            #expect(library.selection == selection)
+        }
+    }
+
     @MainActor @Test func sidebarKeepsFrequentToolsFirstAndAudioNavigationCompatible() throws {
         #expect(ViewType.primaryItems == [
             .history, .vocabulary, .models, .audio, .dashboard, .extensions, .transcribeAudio, .modes

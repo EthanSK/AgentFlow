@@ -3,7 +3,7 @@ import Foundation
 import os
 
 final class SoundPlaybackEngine: @unchecked Sendable {
-    private enum Sound {
+    private enum Sound: String {
         case start
         case stop
         case esc
@@ -106,11 +106,27 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
 
-            // Each role independently falls back to Gong Room, then Audio settings.
-            if sound != .esc, self.recordings.play(start: sound == .start) { return }
+            // AVAudioPlayer can confirm accepting playback, never audibility.
+            // Never log the chosen clip, file path or recording contents.
+            let role = sound.rawValue
+            if sound != .esc {
+                switch self.recordings.play(start: sound == .start) {
+                case .accepted:
+                    self.logger.notice("cue \(role, privacy: .public) selection accepted")
+                    return
+                case .silent:
+                    self.logger.info("cue \(role, privacy: .public) volume zero")
+                    return
+                case .unavailable:
+                    self.logger.error("cue \(role, privacy: .public) selection unavailable, trying fallback")
+                case .unselected:
+                    break
+                }
+            }
             if let gongRoom {
                 switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start) {
                 case .struck(let name):
+                    self.logger.notice("cue \(role, privacy: .public) gong accepted")
                     self.gongStruck(name)
                     return
                 case .silent:
@@ -120,17 +136,26 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                 }
             }
 
-            let player: AVAudioPlayer?
+            let custom: AVAudioPlayer?
+            let standard: AVAudioPlayer?
             switch sound {
             case .start:
-                player = self.customStartSound ?? self.startSound
+                (custom, standard) = (self.customStartSound, self.startSound)
             case .stop:
-                player = self.customStopSound ?? self.stopSound
+                (custom, standard) = (self.customStopSound, self.stopSound)
             case .esc:
-                player = self.escSound
+                (custom, standard) = (nil, self.escSound)
             }
 
-            if let player { _ = self.ring(player) }
+            for player in [custom, standard].compactMap({ $0 }) {
+                if player.currentTime != 0 { player.currentTime = 0 }
+                if self.ring(player) {
+                    self.logger.notice("cue \(role, privacy: .public) audio setting accepted")
+                    return
+                }
+                self.logger.error("cue \(role, privacy: .public) player declined")
+            }
+            self.logger.error("cue \(role, privacy: .public) no playback started")
         }
     }
 
@@ -143,7 +168,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             player.prepareToPlay()
             return player
         } catch {
-            logger.error("Failed to load sound: \(error, privacy: .public)")
+            logger.error("Failed to load sound, error code \((error as NSError).code, privacy: .public)")
             return nil
         }
     }

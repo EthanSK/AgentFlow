@@ -200,11 +200,6 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             }
         }
         .clipShape(pillShape)
-        .background {
-            if captureOutlineEnabled && stateProvider.showsRecordingActivityOutline {
-                RecorderGlassRim(shape: pillShape, atNotch: true).transition(.identity)
-            }
-        }
     }
 
     // MARK: - Main Row

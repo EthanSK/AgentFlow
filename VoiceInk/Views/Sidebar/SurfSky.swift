@@ -253,7 +253,6 @@ final class SurfSky {
     private let moonshine = CALayer()
     private let amber = CAShapeLayer()
 
-    private let nightClouds = CALayer()
     private let duskClouds = CALayer()
     private let dawnClouds = CALayer()
     private let dayClouds = CALayer()
@@ -383,10 +382,12 @@ final class SurfSky {
         amber.opacity = Float(0.58 * lowMoon)
 
         // The hour's own clouds thin out on a clear day and give way to the deck.
-        let lowClouds: CGFloat = low * air.fair
-        let fine: CGFloat = max(low, 0.34 * day, 0.08)
+        // Ethan wants a clear night even when the local forecast is off.
+        // Keep the painted sunrise and sunset, fading out by civil dusk.
+        let twilight = low * surfEase(elevation, -6, -2)
+        let lowClouds: CGFloat = twilight * air.fair
+        let fine: CGFloat = max(twilight, 0.34 * day)
         let thinning: CGFloat = 1 - 0.7 * air.closed
-        nightClouds.opacity = Float(0.6 * night * air.fair)
         duskClouds.opacity = Float(lowClouds * (1 - morning) * (dark ? 0.8 : 0.62))
         dawnClouds.opacity = Float(lowClouds * morning * (dark ? 0.76 : 0.66))
         dayClouds.opacity = Float(day * air.fair * (dark ? 0.84 : 0.96))
@@ -467,7 +468,7 @@ final class SurfSky {
             layer.surfLoop("shimmer", "opacity", beat, 3.9 + 0.43 * Double(index))
         }
         for (layer, reach, period): (CALayer, CGFloat, Double) in [
-            (nightClouds, 46, 118), (duskClouds, 28, 142), (dawnClouds, -26, 134), (dayClouds, 42, 164), (wisps, 15, 73)
+            (duskClouds, 28, 142), (dawnClouds, -26, 134), (dayClouds, 42, 164), (wisps, 15, 73)
         ] {
             layer.surfWander("drift", [(0, 0), (reach, -3), (reach * 0.2, -5), (-reach, 2), (0, 0)], period)
         }
@@ -630,9 +631,6 @@ final class SurfSky {
         // Soft shapes need no Retina plane. Paint past both sides of the window
         // so drifting never brings an edge into view.
         let field = CGRect(x: -60, y: 40, width: 1070, height: 460)
-        SurfPaint.render(nightClouds, in: field, scale: 1) { p in
-            streaks(p, seed: 900, count: 11, band: 140...345, body: 0x22376A, under: 0x6D8DC4, crest: 0xD3E2FB)
-        }
         SurfPaint.render(duskClouds, in: field, scale: 1) { p in
             streaks(p, seed: 500, count: 16, band: 235...448, body: 0x7A3A86, under: 0xFF7E5E, crest: 0xFFD9A0)
         }
@@ -649,7 +647,6 @@ final class SurfSky {
                 cumulus(p, x: bank.x, y: bank.y, width: bank.width, seed: 1100 + index * 40)
             }
         }
-        add(nightClouds, "clouds.night", to: backdrop)
         add(duskClouds, "clouds.dusk", to: backdrop)
         add(dawnClouds, "clouds.dawn", to: backdrop)
         add(dayClouds, "clouds.day", to: backdrop)

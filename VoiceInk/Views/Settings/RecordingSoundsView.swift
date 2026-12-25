@@ -39,16 +39,22 @@ struct RecordingSoundsView: View {
         }
     }
 
-    @ObservedObject private var library = RecordingSoundLibrary.shared
+    @ObservedObject private var library: RecordingSoundLibrary
     @ObservedObject private var sounds = CustomSoundManager.shared
-    @ObservedObject private var gongRoom = GongRoomExtension.shared
+    @ObservedObject private var gongRoom: GongRoomExtension
     @ObservedObject private var media = MediaController.shared
     @State private var settings = false
     @State private var starError = false
     @State private var search = ""
     @State private var filter = Filter.all
-    @State private var volume = RecordingSoundLibrary.shared.selection.volume
+    @State private var volume: Double
     @State private var saveFailed = false
+
+    init(library: RecordingSoundLibrary = .shared, gongRoom: GongRoomExtension = .shared) {
+        self.library = library
+        self.gongRoom = gongRoom
+        _volume = State(initialValue: library.selection.volume)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -149,6 +155,7 @@ struct RecordingSoundsView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 Slider(value: $volume, in: 0...1) { Text("Volume") }
+                    .tint(AppTheme.Surf.lagoon)
                     .labelsHidden()
                     .frame(minWidth: 58, idealWidth: 110, maxWidth: 160)
                     .simultaneousGesture(TapGesture(count: 2).onEnded { volume = RecordingSoundSelection().volume })
@@ -207,18 +214,21 @@ struct RecordingSoundsView: View {
     }
 
     private var soundList: some View {
-        List(visible) { clip in
+        let clips = visible
+        let panel = RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
+        return List(clips) { clip in
             row(clip)
-                .listRowInsets(EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10))
+                .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
+                .listRowSeparatorTint(AppTheme.Border.subtle)
                 .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color(red: 0.055, green: 0.17, blue: 0.15).opacity(0.95))
-        .environment(\.colorScheme, .dark)
-        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous))
+        .background(AppTheme.Surface.cardFill, in: panel)
+        .clipShape(panel)
+        .overlay { panel.strokeBorder(AppTheme.Border.card).allowsHitTesting(false) }
         .overlay {
-            if visible.isEmpty { Text("No matching sounds").foregroundStyle(.secondary) }
+            if clips.isEmpty { Text("No matching sounds").foregroundStyle(.secondary) }
         }
         .accessibilityIdentifier("recordingSounds.list")
     }
@@ -226,22 +236,24 @@ struct RecordingSoundsView: View {
     private func row(_ clip: RecordingClip) -> some View {
         HStack(spacing: 10) {
             Button { library.preview(clip) } label: {
-                Image(systemName: "play.fill").font(.system(size: 12))
-                    .foregroundStyle(Color(red: 0.06, green: 0.18, blue: 0.16))
+                Image(systemName: "play.fill").font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(AppTheme.Surf.lagoon)
                     .frame(width: 32, height: 32)
-                    .background(Color(red: 0.97, green: 0.81, blue: 0.55), in: Circle())
+                    .background(AppTheme.Selection.fill, in: Circle())
+                    .overlay { Circle().strokeBorder(AppTheme.Border.card) }
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .help("Play \(clip.name)")
             .accessibilityLabel("Preview \(clip.name)")
             .accessibilityIdentifier("recordingSounds.preview.\(clip.id)")
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: clip.name)
-                    .font(.system(size: 17, weight: .semibold, design: .serif))
+                    .font(.headline)
                     .lineLimit(1)
                 Text(verbatim: details(clip))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color(red: 0.83, green: 0.86, blue: 0.77))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -257,7 +269,7 @@ struct RecordingSoundsView: View {
             } label: {
                 Image(systemName: clip.favourite ? "star.fill" : "star")
                     .font(.system(size: 16))
-                    .foregroundStyle(clip.favourite ? Color.orange : Color.white.opacity(0.55))
+                    .foregroundStyle(clip.favourite ? AppTheme.Data.orange : Color.secondary)
                     .frame(width: 27, height: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -270,7 +282,8 @@ struct RecordingSoundsView: View {
 
     private func roleToggle(_ role: CustomSoundManager.SoundType, _ clip: RecordingClip) -> some View {
         let isOn = library.selection[keyPath: role.chosen].contains(clip.id)
-        let colour = role == .start ? Color(red: 0.64, green: 0.89, blue: 0.74) : Color(red: 0.96, green: 0.76, blue: 0.52)
+        // Match the Start and Stop cards above the list, including in light mode.
+        let colour = role.colour
         return Toggle(isOn: Binding(
             get: { library.selection[keyPath: role.chosen].contains(clip.id) },
             set: { value in
@@ -285,14 +298,15 @@ struct RecordingSoundsView: View {
             }
         )) {
             HStack(spacing: 5) {
-                Image(systemName: isOn ? "checkmark" : "square")
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isOn ? colour : Color.secondary)
                 Text(role.title)
             }
             .font(.system(size: 12, weight: .semibold))
-            .frame(width: 70, height: 29)
-            .foregroundStyle(isOn ? Color.black.opacity(0.82) : Color.white.opacity(0.82))
-            .background(isOn ? colour : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(colour.opacity(0.35)))
+            .frame(width: 74, height: 28)
+            .foregroundStyle(isOn ? Color.primary : Color.secondary)
+            .background(isOn ? colour.opacity(0.14) : AppTheme.Surface.subtle, in: Capsule())
+            .overlay { Capsule().strokeBorder(isOn ? colour.opacity(0.54) : AppTheme.Border.tint) }
             .contentShape(Rectangle())
         }
         .toggleStyle(.button)

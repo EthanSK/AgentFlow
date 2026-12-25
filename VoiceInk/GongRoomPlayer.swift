@@ -55,10 +55,10 @@ final class GongRoomPlayer: @unchecked Sendable {
                 next = nil
             }
             let gong = try next ?? load(from: library, gongs: eligible)
-            // Two overlapping gongs turn to mush, so the new one takes over.
-            if let ringing { fade(ringing, over: 0.06) }
             gong.player.volume = selection.volume
             guard ring(gong.player) else { throw CocoaError(.fileReadUnknown) }
+            // A refused strike must not cut off the previous one.
+            if let ringing { fade(ringing, over: 0.25) }
             ringing = gong.player
             striker.played(gong.strike)
             logger.info("Gong struck id=\(gong.strike.gong, privacy: .public) hit=\(gong.strike.hit, privacy: .public) cents=\(gong.strike.cents, privacy: .public)")

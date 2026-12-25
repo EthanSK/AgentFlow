@@ -53,6 +53,28 @@ struct SurfWeatherRenderingTests {
         return values
     }
 
+    @Test func clearNightKeepsMoonAndStarsWithoutPaintedClouds() throws {
+        let renderer = AstraSurf()
+        for dark in [false, true] {
+            renderer.setDark(dark)
+            renderer.setLighting(try noon(), animated: false)
+            let cloud = try #require(find("clouds.day", in: renderer.root))
+            #expect(cloud.opacity > 0)
+            renderer.setWeather(weather(.storm), animated: false)
+            renderer.setLighting(try midnight(), animated: false)
+            renderer.setWeather(nil, animated: false)
+            #expect(find("clouds.night", in: renderer.root) == nil)
+            for name in ["clouds.day", "clouds.dawn", "clouds.dusk", "wisps", "weather.clouds"] {
+                let layer = try #require(find(name, in: renderer.root))
+                #expect(layer.opacity == 0)
+            }
+            for name in ["moon", "stars"] {
+                let layer = try #require(find(name, in: renderer.root))
+                #expect(layer.opacity > 0)
+            }
+        }
+    }
+
     @Test func noForecastRestoresTheDaylightSceneExactly() throws {
         let renderer = AstraSurf()
         for light in [try noon(), try midnight()] {

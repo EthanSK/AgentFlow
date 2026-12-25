@@ -207,8 +207,43 @@ struct GongRoomPlaybackTests {
         try Data("broken".utf8).write(to: bad)
         let player = RecordingSoundPlayer { _ in true }
         player.prepare(.init(start: [bad], stop: [bad, room.custom], volume: 1, varyPitch: false))
-        #expect(!player.play(start: true))
-        #expect(player.play(start: false))
+        #expect(player.play(start: true) == .unavailable)
+        #expect(player.play(start: false) == .accepted)
+    }
+
+    @Test func delayedStopAndNextStartKeepIndependentPlayers() throws {
+        let room = try Room()
+        defer { room.remove() }
+        for firstStart in [true, false] {
+            weak var first: AVAudioPlayer?
+            weak var other: AVAudioPlayer?
+            var attempts = 0
+            let player = RecordingSoundPlayer { cue in
+                attempts += 1
+                if attempts == 1 { first = cue }
+                if attempts == 2 { other = cue }
+                return attempts != 3
+            }
+            player.prepare(.init(start: [room.custom], stop: [room.usual], volume: 0.65, varyPitch: false))
+            #expect(player.play(start: firstStart) == .accepted)
+            #expect(player.play(start: !firstStart) == .accepted)
+            #expect(first != nil && other != nil && first !== other)
+            #expect(player.play(start: firstStart) == .unavailable)
+            #expect(first != nil && other != nil)
+            #expect(player.play(start: firstStart) == .accepted)
+            #expect(attempts == 4)
+            withExtendedLifetime(player) { #expect(other != nil) }
+        }
+    }
+
+    @Test func refusedCustomPlaybackFallsBackOnceToTheBuiltInSound() throws {
+        let room = try Room()
+        defer { room.remove() }
+        let speaker = Speaker(room, customStart: room.custom, reject: room.custom)
+        speaker.engine.playStartSound()
+        #expect(speaker.settle().sounds == ["custom.wav", "usual.wav"])
+        speaker.engine.playStopSound()
+        #expect(speaker.settle().sounds == ["custom.wav", "usual.wav", "usual.wav"])
     }
 
     @MainActor @Test func soundEffectsPlaceGongsAfterCategoriesWithoutChangingSharedStars() throws {
@@ -282,13 +317,13 @@ private final class Speaker: @unchecked Sendable {
     private var played = Played()
     private(set) var engine: SoundPlaybackEngine!
 
-    init(_ room: Room, customStart: URL? = nil, plan: RecordingSoundPlan? = nil) {
+    init(_ room: Room, customStart: URL? = nil, plan: RecordingSoundPlan? = nil, reject: URL? = nil) {
         engine = SoundPlaybackEngine(
             queue: queue,
             ring: { [unowned self] player in
                 played.sounds.append(player.url?.lastPathComponent)
                 played.volumes.append(player.volume)
-                return true
+                return reject == nil || player.url != reject
             },
             gongStruck: { [unowned self] name in played.gongs.append(name) }
         )
