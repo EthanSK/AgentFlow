@@ -3,6 +3,7 @@ import SwiftUI
 struct AppSidebar: View {
     @ObservedObject var navigation: PageNavigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var previewSurf: () -> Void = {}
     static let headerHeight: CGFloat = 60
 
     var body: some View {
@@ -19,7 +20,7 @@ struct AppSidebar: View {
         VStack(spacing: 0) {
             pageControls
                 .padding(.top, Self.headerHeight)
-            sidebarSection(ViewType.primaryItems)
+            sidebarSection(ViewType.sidebarItems)
                 .background {
                     // White spray can cross the labels in
                     // dark mode. Fade away before the open water. — GPT-6.3 Astra
@@ -38,10 +39,13 @@ struct AppSidebar: View {
                     .allowsHitTesting(false)
                 }
 
-            Spacer(minLength: 16)
-
-            sidebarSection(ViewType.secondaryItems)
-                .padding(.bottom, 14)
+            // Ethan’s double-click shortcut belongs only to the empty water below
+            // Settings. Let the rows, title and page keep their own gestures. — GPT-6.3 Astra
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2, perform: previewSurf)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -153,7 +157,7 @@ private struct PageMouseInput: NSViewRepresentable {
 }
 
 extension ViewType {
-    static let primaryItems: [ViewType] = [
+    static let sidebarItems: [ViewType] = [
         .history,
         .vocabulary,
         .models,
@@ -161,16 +165,12 @@ extension ViewType {
         .dashboard,
         .extensions,
         .transcribeAudio,
-        .modes
-    ]
-
-    static let secondaryItems: [ViewType] = [
+        .modes,
         .settings
     ]
 
     static func assertSidebarItemsCoverAllCases() {
         #if DEBUG
-        let sidebarItems = primaryItems + secondaryItems
         assert(Set(sidebarItems) == Set(allCases) && sidebarItems.count == allCases.count)
         #endif
     }
@@ -244,8 +244,6 @@ private struct SidebarItemButton: View {
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var onWater: Bool { viewType == .settings }
-
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
@@ -267,7 +265,7 @@ private struct SidebarItemButton: View {
                     .opacity(isSelected ? 1 : 0)
                     .accessibilityHidden(true)
             }
-            .foregroundStyle(isSelected || onWater ? Color.white : Color.primary)
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
             .padding(.leading, 8)
             .padding(.trailing, 10)
             .frame(height: 38)
@@ -291,8 +289,6 @@ private struct SidebarItemButton: View {
                 outline.fill(AppTheme.Surf.horizon)
                 SurfWash().frame(height: 11).opacity(0.44)
                 outline.strokeBorder(AppTheme.Surf.foam.opacity(0.55), lineWidth: 1)
-            } else if onWater {
-                outline.fill(AppTheme.Surf.ink.opacity(hovering ? 0.88 : 0.68))
             } else if hovering {
                 outline.fill(AppTheme.Selection.fill)
             }

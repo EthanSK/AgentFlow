@@ -300,8 +300,8 @@ struct GongRoomPlaybackTests {
     }
 
     @Test func extensionsIsAPrimarySidebarDestination() {
-        #expect(ViewType.primaryItems.contains(.extensions))
-        #expect(!ViewType.secondaryItems.contains(.extensions))
+        #expect(ViewType.sidebarItems.contains(.extensions))
+        #expect(ViewType.sidebarItems.filter { $0 == .extensions }.count == 1)
     }
 }
 

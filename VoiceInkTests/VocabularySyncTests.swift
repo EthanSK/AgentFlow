@@ -176,10 +176,10 @@ struct VocabularySyncTests {
     }
 
     @Test func navigationUsesVocabularyWhileOlderInternalRequestsStillResolve() {
-        #expect(ViewType.primaryItems.contains(.vocabulary))
-        #expect(ViewType.primaryItems.allSatisfy { $0.rawValue != "Dictionary" })
+        #expect(ViewType.sidebarItems.contains(.vocabulary))
+        #expect(ViewType.sidebarItems.allSatisfy { $0.rawValue != "Dictionary" })
         #expect(ViewType.destination(named: "Vocabulary") == .vocabulary)
         #expect(ViewType.destination(named: "Dictionary") == .vocabulary)
-        #expect(ViewType.secondaryItems.contains(.settings))
+        #expect(ViewType.sidebarItems.last == .settings)
     }
 }

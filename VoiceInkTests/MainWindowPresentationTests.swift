@@ -59,10 +59,9 @@ struct MainWindowPresentationTests {
     }
 
     @MainActor @Test func sidebarKeepsFrequentToolsFirstAndAudioNavigationCompatible() throws {
-        #expect(ViewType.primaryItems == [
-            .history, .vocabulary, .models, .audio, .dashboard, .extensions, .transcribeAudio, .modes
+        #expect(ViewType.sidebarItems == [
+            .history, .vocabulary, .models, .audio, .dashboard, .extensions, .transcribeAudio, .modes, .settings
         ])
-        #expect(ViewType.secondaryItems == [.settings])
         #expect(ViewType.audio.title == LocalizedStringKey("Audio Settings"))
         #expect(ViewType.destination(named: "Audio") == .audio)
 
@@ -163,7 +162,7 @@ struct MainWindowPresentationTests {
         pages.goForward()
         pages.goBack()
         #expect(pages.backDestination == nil && pages.forwardDestination == nil)
-        let visits = ViewType.primaryItems + ViewType.secondaryItems + [.history, .modes]
+        let visits = ViewType.sidebarItems + [.history, .modes]
         for page in visits { pages.visit(page) }
         for page in visits.dropLast().reversed() {
             pages.goBack()
@@ -236,7 +235,7 @@ struct MainWindowPresentationTests {
             try press(60, 74) // Back is disabled on first opening.
             #expect(pages.current == .history)
             // Exercise the actual row hit targets, including the pages moved lower down.
-            for (index, page) in ViewType.primaryItems.enumerated().dropFirst() {
+            for (index, page) in ViewType.sidebarItems.dropLast().enumerated().dropFirst() {
                 try press(80, 117 + CGFloat(index) * 44)
                 #expect(pages.current == page)
             }
@@ -250,9 +249,63 @@ struct MainWindowPresentationTests {
             try command("]", code: 30)
             #expect(pages.current == .modes)
             try press(60, 74)
-            try press(80, 697) // Settings
+            try press(80, 469) // Settings is the next row after Modes.
             try press(160, 74)
             #expect(pages.current == .settings && pages.forwardDestination == nil)
+        }
+    }
+
+    // Use the real preview hierarchy with a synthetic page. The shortcut must
+    // not take a click from Settings or dismiss the page being edited. — GPT-6.3 Astra
+    private struct PreviewFixture: View {
+        @State private var preview = false
+        let navigation: PageNavigation
+        let changed: (Bool) -> Void
+
+        var body: some View {
+            SurfPages(navigation: navigation, showingSurf: $preview,
+                      detailContent: Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity))
+                .onChange(of: preview) { _, value in changed(value) }
+                .environment(\.colorScheme, .dark)
+        }
+    }
+
+    @MainActor @Test func onlyDoubleClickingEmptySidebarPreviewsAndCloseRestoresTheSamePage() throws {
+        let pages = PageNavigation()
+        var previews: [Bool] = []
+        let fixture = PreviewFixture(navigation: pages) { previews.append($0) }
+        try withWindow(fixture) { window in
+            let host = try #require(window.contentView)
+            let zoom = MainWindowLayout.defaultZoom
+            @MainActor func press(_ x: CGFloat, _ y: CGFloat, count: Int = 1) throws {
+                let point = NSPoint(x: x * zoom, y: MainWindowLayout.minimumSize.height - y * zoom)
+                try click(window, windowPoint: point, count: count)
+            }
+            try press(80, 469) // Settings, directly after Modes
+            try press(80, 469, count: 2)
+            #expect(pages.current == .settings && previews.isEmpty)
+            try press(340, 690)
+            try press(340, 690, count: 2)
+            #expect(previews.isEmpty)
+            try press(80, 697) // former Settings position
+            #expect(pages.current == .settings && previews.isEmpty)
+            try press(80, 697, count: 2)
+            settle(host)
+            #expect(previews == [true])
+            try saveHistoryLayoutSnapshot(host, suffix: "surf-preview")
+            try press(194, 30) // existing Close preview button
+            settle(host)
+            #expect(previews == [true, false] && pages.current == .settings)
+            try saveHistoryLayoutSnapshot(host, suffix: "surf-restored")
+            try press(80, 117)
+            #expect(pages.current == .history)
+            try press(154, 528)
+            try press(154, 528, count: 2)
+            settle(host)
+            #expect(previews == [true, false, true] && pages.current == .history)
+            try press(194, 30)
+            settle(host)
+            #expect(previews == [true, false, true, false] && pages.current == .history)
         }
     }
 
@@ -814,12 +867,12 @@ struct MainWindowPresentationTests {
         try click(window, windowPoint: point)
     }
 
-    @MainActor private func click(_ window: NSWindow, windowPoint point: NSPoint) throws {
+    @MainActor private func click(_ window: NSWindow, windowPoint point: NSPoint, count: Int = 1) throws {
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(with: type, location: point,
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1,
-                clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+                clickCount: count, pressure: type == .leftMouseDown ? 1 : 0))
         }
         // Dispatch one balanced click through AppKit's queue. Sending mouse-up
         // again after a control's tracking loop consumed the queued release left

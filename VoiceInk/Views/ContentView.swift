@@ -80,78 +80,23 @@ struct ContentView: View {
     @State private var showingSurf = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            AppSidebar(navigation: navigation)
-
-            detailContent
-        }
-        .frame(width: 950)
-        .frame(minHeight: 730)
-        // A full History can cover the ride. Keep its search, selection and
-        // scroll position mounted while previewing the surf. — GPT-6.3 Astra
-        .opacity(showingSurf ? 0 : 1)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: showingSurf)
-        .disabled(showingSurf)
-        .allowsHitTesting(!showingSurf)
-        .accessibilityHidden(showingSurf)
-        .background {
-            // Ethan’s “whole app’s background” has one horizon across navigation,
-            // document and titlebar. Keep the scene alive between page changes. — GPT-6.3 Astra
-            SurfScene(selection: selectedView, unobstructed: showingSurf)
-                .ignoresSafeArea(.container, edges: .top)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .overlay(alignment: .topLeading) {
-            surfControls
-        }
-        .surfWindowStyle()
-        .onAppear {
-            logger.notice("ContentView appeared")
-        }
-        .onDisappear {
-            showingSurf = false
-            logger.notice("ContentView disappeared")
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .navigateToDestination)) { notification in
-            if let destination = notification.userInfo?["destination"] as? String,
-               let viewType = ViewType.destination(named: destination) {
-                logger.notice("navigateToDestination received: \(destination, privacy: .public)")
+        SurfPages(navigation: navigation, showingSurf: $showingSurf, detailContent: detailContent)
+            .surfWindowStyle()
+            .onAppear {
+                logger.notice("ContentView appeared")
+            }
+            .onDisappear {
                 showingSurf = false
-                navigation.visit(viewType)
+                logger.notice("ContentView disappeared")
             }
-        }
-    }
-
-    private var surfControls: some View {
-        HStack(spacing: 9) {
-            AstraWordmark()
-            if showingSurf {
-                previewButton
-                    .help("Close preview")
-                    .keyboardShortcut(.cancelAction)
-            } else {
-                previewButton
-                    .help("Preview the animation without the pages in front")
+            .onReceive(NotificationCenter.default.publisher(for: .navigateToDestination)) { notification in
+                if let destination = notification.userInfo?["destination"] as? String,
+                   let viewType = ViewType.destination(named: destination) {
+                    logger.notice("navigateToDestination received: \(destination, privacy: .public)")
+                    showingSurf = false
+                    navigation.visit(viewType)
+                }
             }
-        }
-        .frame(width: 220, height: AppSidebar.headerHeight)
-    }
-
-    private var previewButton: some View {
-        Button {
-            showingSurf.toggle()
-        } label: {
-            Image(systemName: showingSurf ? "xmark" : "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 30, height: 26)
-                .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(SurfActionStyle())
-        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: showingSurf)
-        .accessibilityLabel(showingSurf ? "Close preview" : "Preview animation")
-        .accessibilityIdentifier("surf-preview")
     }
 
     @ViewBuilder
@@ -189,5 +134,72 @@ struct ContentView: View {
         case .settings:
             SettingsView()
         }
+    }
+}
+
+// Keep both ways into preview on one live page hierarchy. — GPT-6.3 Astra
+struct SurfPages<Detail: View>: View {
+    @ObservedObject var navigation: PageNavigation
+    @Binding var showingSurf: Bool
+    let detailContent: Detail
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            AppSidebar(navigation: navigation) { showingSurf = true }
+
+            detailContent
+        }
+        .frame(width: 950)
+        .frame(minHeight: 730)
+        // A full History can cover the ride. Keep its search, selection and
+        // scroll position mounted while previewing the surf. — GPT-6.3 Astra
+        .opacity(showingSurf ? 0 : 1)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: showingSurf)
+        .disabled(showingSurf)
+        .allowsHitTesting(!showingSurf)
+        .accessibilityHidden(showingSurf)
+        .background {
+            // Ethan’s “whole app’s background” has one horizon across navigation,
+            // document and titlebar. Keep the scene alive between page changes. — GPT-6.3 Astra
+            SurfScene(selection: navigation.current, unobstructed: showingSurf)
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .overlay(alignment: .topLeading) {
+            surfControls
+        }
+    }
+
+    private var surfControls: some View {
+        HStack(spacing: 9) {
+            AstraWordmark()
+            if showingSurf {
+                previewButton
+                    .help("Close preview")
+                    .keyboardShortcut(.cancelAction)
+            } else {
+                previewButton
+                    .help("Preview the animation without the pages in front")
+            }
+        }
+        .frame(width: 220, height: AppSidebar.headerHeight)
+    }
+
+    private var previewButton: some View {
+        Button {
+            showingSurf.toggle()
+        } label: {
+            Image(systemName: showingSurf ? "xmark" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 30, height: 26)
+                .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SurfActionStyle())
+        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: showingSurf)
+        .accessibilityLabel(showingSurf ? "Close preview" : "Preview animation")
+        .accessibilityIdentifier("surf-preview")
     }
 }
