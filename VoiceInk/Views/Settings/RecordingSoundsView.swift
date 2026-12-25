@@ -59,21 +59,40 @@ struct RecordingSoundsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+                // The moon can pass directly behind the toolbar. Keep the
+                // hour visible while the title follows the Mac's appearance.
+                .background {
+                    LinearGradient(colors: [AppTheme.Surface.window.opacity(0.92),
+                                            AppTheme.Surface.window.opacity(0.83), .clear],
+                                   startPoint: .top, endPoint: .bottom)
+                        .padding(.bottom, -47)
+                        .allowsHitTesting(false)
+                }
             VStack(alignment: .leading, spacing: 11) {
                 HStack(alignment: .top, spacing: 12) {
                     roleCard(.start)
                     roleCard(.stop)
                 }
-                soundOptions
-                if saveFailed || library.issue != nil {
-                    Text(verbatim: library.issue ?? String(localized: "Couldn’t save your sounds. Try again."))
-                        .font(.system(size: 12))
-                        .foregroundStyle(AppTheme.Status.error)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("recordingSounds.issue")
+                VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        soundOptions
+                        if saveFailed || library.issue != nil {
+                            Text(verbatim: library.issue ?? String(localized: "Couldn’t save your sounds. Try again."))
+                                .font(.system(size: 12))
+                                .foregroundStyle(AppTheme.Status.error)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("recordingSounds.issue")
+                        }
+                        listControls
+                    }
+                    .padding(12)
+                    .background(AppTheme.Selection.fill.opacity(0.35))
+                    Divider()
+                    soundList
                 }
-                listControls
-                soundList
+                .background(AppTheme.Surface.cardFill)
+                .clipShape(panel)
+                .overlay { panel.strokeBorder(AppTheme.Border.card).allowsHitTesting(false) }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -93,6 +112,10 @@ struct RecordingSoundsView: View {
     private func refresh() {
         gongRoom.setupIfNeeded()
         library.reload()
+    }
+
+    private var panel: RoundedRectangle {
+        RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
     }
 
     private var header: some View {
@@ -141,10 +164,9 @@ struct RecordingSoundsView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(AppTheme.Surface.cardFill, in: RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous))
+        .background(AppTheme.Surface.cardFill, in: panel)
         .overlay {
-            RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                .strokeBorder(role.colour.opacity(0.45), lineWidth: 1)
+            panel.strokeBorder(role.colour.opacity(0.45), lineWidth: 1).allowsHitTesting(false)
         }
     }
 
@@ -215,7 +237,6 @@ struct RecordingSoundsView: View {
 
     private var soundList: some View {
         let clips = visible
-        let panel = RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
         return List(clips) { clip in
             row(clip)
                 .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
@@ -224,9 +245,6 @@ struct RecordingSoundsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(AppTheme.Surface.cardFill, in: panel)
-        .clipShape(panel)
-        .overlay { panel.strokeBorder(AppTheme.Border.card).allowsHitTesting(false) }
         .overlay {
             if clips.isEmpty { Text("No matching sounds").foregroundStyle(.secondary) }
         }
