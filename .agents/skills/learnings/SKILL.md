@@ -532,20 +532,19 @@ apostrophes — 2026-09-27; see LEARNINGS.md, “Compact metadata needs a bounda
 For default compact file-linked prompts, persist the complete canonical message before
 publishing its link, with a private directory and exclusive, synced, owner-only
 files. Never auto-expire them or replace full History/Copy recovery with a preview.
-Every local-Codex prompt now uses the plain editable opening, inline angular
-markers, first-line archive link and separate `Read the full prompt before
-answering.` footer. Never append styled XML to its bubble, including short and
-pure speech/typing messages; no length threshold selects an inline timeline.
-Keep all authored words and both encoded viewer targets. The canonical file
-retains every timeline event and the existing response-preferences snapshot
-policy. Do not reread that newly written archive during preparation. Agent
-interpretation guidance already known in a chat can still be reused without
-rereading the skill each message. Preserve normal/manual-paste parity and the
-independent inline recipients, raw/skip modes and complete History/Copy recovery.
-User-requested — 2026-11-14: Codex's plain sent-message display exposed the LaTeX;
-“always do read the prompts, not have the minimum”. This supersedes the October
-short-inline threshold and conditional authored-only footer, not archive safety
-or the first-line link restored for queued messages.
+Every compact local-Codex prompt keeps the editable authored words, inline
+markers and one plain footer link to the viewer or Markdown fallback. Keep
+the archive even for short speech or typing. Never append styled XML to this
+bubble. Preserve the full timeline, response-preferences snapshot policy,
+normal/manual-paste parity, inline recipients, raw/skip modes and History/Copy.
+Do not reread the newly written archive during preparation.
+
+User-requested — 2026-12-26: explain what the link contains without making a
+clear inline request wait for the file. Keep the producer in
+`AgentFlowPromptPreview.fullPromptPointer` and the [reader guidance](../interpret-agent-flow-context/SKILL.md#read-the-complete-request-efficiently)
+aligned. Preserve explicit read requests and older links. See LEARNINGS.md,
+“Saving a full prompt and requiring a read are separate decisions”.
+
 The optional offline HTML companion parses canonical XML into coloured sections;
 metadata stays in disclosures, but there is no second embedded Full source copy.
 The human-facing link uses that

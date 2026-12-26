@@ -1,5 +1,14 @@
 # Learnings
 
+## 2026-12-26 — Saving a full prompt and requiring a read are separate decisions
+
+The compact opening already includes the authored words. Earlier footers asked
+for a file read on every turn, and the reader skill independently gave the same
+instruction. Keep the full archive and one link for all message lengths. The
+reader can answer a self-contained message immediately and consult the archive
+for needed context or an explicit read. Test the actual footer on viewer and
+Markdown paths without rewriting the speaker’s own words or old archives.
+
 ---
 **Date:** 2026-12-25T00:20:49Z
 **Trigger:** Sound Effects integration, overlapping recording cues and clear nights

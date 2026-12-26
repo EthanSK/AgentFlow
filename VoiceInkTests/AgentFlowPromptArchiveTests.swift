@@ -425,7 +425,7 @@ struct AgentFlowPromptArchiveTests {
         #expect(preview.utf16.count < 5_000)
     }
 
-    @Test func authoredOnlyAndMissingCanonicalPromptsStillRequireTheFileRead() throws {
+    @Test func authoredOnlyAndMissingCanonicalTextKeepTheDetailsLink() throws {
         let file = URL(fileURLWithPath: "/tmp/full.md")
         let plain = try #require(AgentFlowPromptPreview.make(authoredText: "editable words", sections: [],
             fileURL: file, completePromptText: "<speech>editable words</speech>"))
@@ -472,17 +472,17 @@ struct AgentFlowPromptArchiveTests {
         #expect(!preview.contains("…"))
         for word in words { #expect(preview.contains(word)) }
         #expect(!preview.contains("private quoted context") && !preview.contains("private image path"))
-        #expect(preview.hasSuffix("Read the [full prompt](/Users/test/Library/Application%20Support/AgentFlow/Prompts/full.md) before answering."))
+        #expect(preview.hasSuffix("Read the [full prompt](/Users/test/Library/Application%20Support/AgentFlow/Prompts/full.md) for selection and screenshot details, along with timings."))
         #expect(!preview.contains("\\("))
         let firstTail = try #require(preview.range(of: "word1000"))
         let lastHead = try #require(preview.range(of: "word999"))
         #expect(lastHead.lowerBound < firstTail.lowerBound)
-        // Even one huge unbroken word survives; the file read remains required.
+        // Even one huge unbroken word survives alongside the details link.
         let huge = String(repeating: "z", count: 70_000)
         let hugePreview = try #require(AgentFlowPromptPreview.make(authoredText: huge, sections: [],
             fileURL: URL(fileURLWithPath: "/tmp/full.md")))
         #expect(hugePreview.filter { $0 == "z" }.count == huge.count)
-        #expect(!hugePreview.contains("…") && hugePreview.contains("before answering."))
+        #expect(!hugePreview.contains("…") && !hugePreview.contains("before answering"))
         #expect(hugePreview.hasSuffix(AgentFlowPromptPreview.fullPromptPointer(target: "/tmp/full.md")))
     }
 
@@ -827,11 +827,20 @@ struct AgentFlowPromptArchiveTests {
         #expect(preview.components(separatedBy: "\n\n")[0] == "editable words `<selection>`")
         #expect(preview.hasSuffix(AgentFlowPromptPreview.fullPromptPointer(target: "/tmp/full.html")))
         #expect(preview.components(separatedBy: "/tmp/full.html").count == 2)
-        #expect(preview.hasSuffix("Read the [full prompt](/tmp/full.html) before answering."))
+        #expect(preview.hasSuffix("Read the [full prompt](/tmp/full.html) for selection and screenshot details, along with timings."))
         #expect(!preview.contains("\\(") && !preview.contains("$$") && !preview.contains("\\color"))
     }
 
-    @Test func authoredSpeechAndTypingRequireReadEvenWithoutActualReferences() throws {
+    @Test func promptLinkDoesNotTurnAnInlineQuestionIntoARequiredRead() throws {
+        // The app's footer is a hint. Leave an explicit request from the
+        // speaker intact, even if it contains the previous footer's wording.
+        let text = "Please check the screenshot before answering."
+        let preview = try #require(AgentFlowPromptPreview.make(authoredText: text, sections: [],
+            fileURL: URL(fileURLWithPath: "/tmp/the prompt.md")))
+        #expect(preview == text + "\n\nRead the [full prompt](/tmp/the%20prompt.md) for selection and screenshot details, along with timings.")
+    }
+
+    @Test func authoredSpeechAndTypingRemainReadableWithoutOpeningTheLink() throws {
         let preview = try #require(AgentFlowPromptPreview.make(authoredText: "", sections: [
             .init(tag: "speech", text: "Discuss <selection> and screenshots", color: "#f1f5f9"),
             .init(tag: "typed_text", text: "without attaching either", color: "#f4f4f5")
@@ -841,7 +850,7 @@ struct AgentFlowPromptArchiveTests {
     }
 
     @Test(arguments: ["selection", "screenshot", "potential_tts", "future_reference"])
-    func hiddenContextRetainsMandatoryRead(tag: String) throws {
+    func hiddenContextRetainsMarkerAndDetailsLink(tag: String) throws {
         let preview = try #require(AgentFlowPromptPreview.make(authoredText: "", sections: [
             .init(tag: "speech", text: "Look at this", color: "#f1f5f9"),
             .init(tag: tag, text: "context payload", color: "#67e8f9")

@@ -831,10 +831,11 @@ enum AgentFlowPromptPreview {
     // without actual recipient bubble evidence; keep both file targets intact.
     static let fullPromptLinkLabel = "full prompt"
 
-    // Codex now displays sent plain-text messages literally too. The always-file
-    // footer must itself be ordinary Markdown or it would still expose TeX.
+    // Ethan wants the full prompt for selection and screenshot details and
+    // timings. Keep the link available without making a clear inline request
+    // wait for a file read before the first reply. — GPT-6.3 Astra
     static func fullPromptPointer(target: String) -> String {
-        "Read the [" + fullPromptLinkLabel + "](" + target + ") before answering."
+        "Read the [" + fullPromptLinkLabel + "](" + target + ") for selection and screenshot details, along with timings."
     }
 
     static func make(authoredText: String, sections: [Section], fileURL: URL,
@@ -864,11 +865,8 @@ enum AgentFlowPromptPreview {
         // excerpt. Only context payload/attributes move to the archive; markers
         // keep their positions. A host may package a huge paste as an attachment,
         // but we must not silently discard a word or a long token.
-        // Ethan's "always read the full prompt" supersedes the short inline
-        // threshold, including pure speech/typing. Current Codex plain composer
-        // mode also makes sent messages literal, exposing the styled XML source.
-        // Keep every authored word and marker here; the durable file owns the
-        // complete timeline and interpretation guidance at every message length.
+        // Keep the same plain opening and link at every length. The archive
+        // holds the full timeline even when the visible words are sufficient.
         for section in ordered {
             if section.tag == "speech" || section.tag == "typed_text" || section.tag == "potential_tts" {
                 if section.tag == "potential_tts" { parts.append("`<potential_tts>`") }
