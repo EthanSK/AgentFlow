@@ -146,11 +146,20 @@ struct SurfImpact {
 struct BreakerFrame {
     let sheet = CGMutablePath()
     let foam = CGMutablePath()
+    /// Water showing between the strands of falling foam.
+    let lace = CGMutablePath()
     let streaks = CGMutablePath()
     let spray = CGMutablePath()
     let wash = CGMutablePath()
 
     static let samples = 108
+
+    /// A drop drawn out along its own path. Round ones read as beads.
+    private func drop(_ path: CGMutablePath, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ length: CGFloat,
+                      along angle: CGFloat) {
+        let turn = CGAffineTransform(translationX: x, y: y).rotated(by: angle)
+        path.addEllipse(in: CGRect(x: -length, y: -width, width: 2 * length, height: 2 * width), transform: turn)
+    }
 
     init(phase: CGFloat) {
         let a = 2 * CGFloat.pi * phase
@@ -203,32 +212,45 @@ struct BreakerFrame {
             ink.addQuadCurve(to: curl(angle + reach, 0), control: curl(angle, radius * (1/cos(reach)-1) + 7 * weight))
             ink.addQuadCurve(to: start, control: curl(angle, radius * (1/cos(reach)-1) - 4 * weight))
             ink.closeSubpath()
+            guard i < 20 else { continue }
+            // Thinner than the foam strand beside it and a little behind, so the
+            // white sheet opens and closes as it comes over.
+            let gap = -7 - 19 * surfNoise(i, 37)
+            let span = reach * 0.62
+            let bow = (radius + gap) * (1 / cos(span) - 1) + gap
+            let trailing = angle - 0.09
+            let opening = curl(trailing - span, gap)
+            let half = (0.8 + 1.9 * surfNoise(i, 38)) * weight
+            lace.move(to: opening)
+            lace.addQuadCurve(to: curl(trailing + span, gap), control: curl(trailing, bow + half))
+            lace.addQuadCurve(to: opening, control: curl(trailing, bow - half))
+            lace.closeSubpath()
         }
         for i in 0..<115 {
             let (u, weight) = progress(100 + i, turns: 5 + i % 5)
             let seed = surfNoise(i, 53)
-            let radius = (0.65 + 3.1 * surfNoise(i, 20)) * weight
-            let x: CGFloat, y: CGFloat
-            let path: CGMutablePath
+            // Mostly mist, with a few drops heavy enough to follow.
+            let radius = (0.36 + 1.9 * pow(surfNoise(i, 20), 2.2)) * weight
             if i < 44 {
+                // Torn off the crest and drawn out downwind.
                 let origin = 61 + 213 * seed
-                x = origin - (27 + 54 * surfNoise(i, 31)) * u
-                y = lip + 10 + 0.004 * pow(origin - 147, 2) - (31 + 137 * surfNoise(i, 32)) * u * (1 - u)
-                path = spray
+                let blown = 27 + 54 * surfNoise(i, 31), lift = 31 + 137 * surfNoise(i, 32)
+                let x = origin - blown * u
+                let y = lip + 10 + 0.004 * pow(origin - 147, 2) - lift * u * (1 - u)
+                let heading = atan2(-lift * (1 - 2 * u), -blown)
+                drop(spray, x, y, radius * 0.62, radius * (1.5 + 1.8 * surfNoise(i, 33)), along: heading)
             } else if i < 87 {
                 // Fragments carry their release velocity down into the trough.
                 let past = a - u * 2 * .pi / CGFloat(5 + i % 5)
-                x = 255 + 19 * sin(2*past) + 9 * sin(3*past + 0.7) + 37 * seed + 29 * u
-                y = 458 + 24 * seed + 41 * u + 189 * u * u
-                path = spray
+                let x = 255 + 19 * sin(2*past) + 9 * sin(3*past + 0.7) + 37 * seed + 29 * u
+                let y = 458 + 24 * seed + 41 * u + 189 * u * u
+                let heading = atan2(41 + 378 * u, CGFloat(29))
+                drop(spray, x, y, radius * (0.8 - 0.3 * u), radius * (1.1 + 1.7 * u), along: heading)
             } else {
-                x = 926 - 160 * seed - 96 * u
-                y = 549 + 0.0018 * pow(x - 854, 2) - (24 + 86 * seed) * u * (1-u)
-                path = wash
+                let x = 926 - 160 * seed - 96 * u
+                let y = 549 + 0.0018 * pow(x - 854, 2) - (24 + 86 * seed) * u * (1-u)
+                drop(wash, x, y, radius * 0.8, radius * 1.3, along: 2.8 - 0.9 * u)
             }
-            let falling = i >= 44 && i < 87
-            let length = falling ? radius * (1 + 1.8*u) : radius
-            path.addEllipse(in: CGRect(x: x - radius, y: y - length, width: 2*radius, height: 2*length))
         }
         // The catch below the lip spreads sideways as the falling sheet
         // thickens. A little white water drifts down the opposing shoulder.

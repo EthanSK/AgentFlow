@@ -27,6 +27,10 @@ struct SurfWeatherRenderingTests {
         return nil
     }
 
+    private func all(_ name: String, in layer: CALayer) -> [CALayer] {
+        (layer.name == "surf." + name ? [layer] : []) + (layer.sublayers ?? []).flatMap { all(name, in: $0) }
+    }
+
     private func hasMotion(_ layer: CALayer) -> Bool {
         !(layer.animationKeys() ?? []).isEmpty || (layer.sublayers ?? []).contains { hasMotion($0) }
     }
@@ -64,9 +68,10 @@ struct SurfWeatherRenderingTests {
             renderer.setLighting(try midnight(), animated: false)
             renderer.setWeather(nil, animated: false)
             #expect(find("clouds.night", in: renderer.root) == nil)
-            for name in ["clouds.day", "clouds.dawn", "clouds.dusk", "wisps", "weather.clouds"] {
-                let layer = try #require(find(name, in: renderer.root))
-                #expect(layer.opacity == 0)
+            for name in ["clouds.day", "clouds.dawn", "clouds.dusk", "clouds.ember", "wisps", "weather.clouds"] {
+                // Every cloud in the sky, not only the first one of its kind.
+                let layers = all(name, in: renderer.root)
+                #expect(!layers.isEmpty && layers.allSatisfy { $0.opacity == 0 })
             }
             for name in ["moon", "stars"] {
                 let layer = try #require(find(name, in: renderer.root))

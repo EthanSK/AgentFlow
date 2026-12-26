@@ -47,7 +47,9 @@ func surfEase(_ value: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
 /// One keyframe of the day. `dark` and `light` are the two macOS appearances of
 /// the *same* hour: noon stays blue in Dark Mode, night stays night in Light Mode.
 struct SurfHour {
-    enum Role { case water, foam, neon, kit, key }
+    /// `sky` is what the water reflects, and `sea` its own colour between the
+    /// horizon (0) and the shore (1).
+    enum Role { case water, foam, neon, kit, key, sky, sea(CGFloat) }
 
     let elevation: CGFloat
     let dark: [SurfTone]   // six stops, zenith to horizon
@@ -58,6 +60,8 @@ struct SurfHour {
     let water: SurfCast
     let foam: SurfCast
     let mist: SurfCast
+    /// How far this day's colour climbs above its usual place at the horizon.
+    var rise: CGFloat = 0
 
     var key: SurfTone { lamp[0] }
     var halo: SurfTone { lamp[1] }
@@ -72,7 +76,15 @@ struct SurfHour {
         // The surfer must stay easy to find. Dim her board far less than the sea.
         case .kit: SurfCast(tone: water.tone, amount: water.amount * 0.26)
         case .key: SurfCast(tone: key, amount: 1)
+        case .sky: SurfCast(tone: sea[0].mixed(sea[1], 0.35), amount: 0.86)
+        case .sea(let depth): SurfCast(tone: seaTone(depth), amount: 1)
         }
+    }
+
+    private func seaTone(_ depth: CGFloat) -> SurfTone {
+        let stop = min(3.999, max(0, depth * 4))
+        let index = Int(stop)
+        return sea[index].mixed(sea[index + 1], stop - CGFloat(index))
     }
 
     func mixed(_ other: SurfHour, _ t: CGFloat) -> SurfHour {
@@ -81,12 +93,15 @@ struct SurfHour {
                         dark: blend(dark, other.dark), light: blend(light, other.light),
                         sea: blend(sea, other.sea), land: blend(land, other.land), lamp: blend(lamp, other.lamp),
                         water: water.mixed(other.water, t), foam: foam.mixed(other.foam, t),
-                        mist: mist.mixed(other.mist, t))
+                        mist: mist.mixed(other.mist, t), rise: rise + (other.rise - rise) * t)
     }
 
+    /// The painted hour, leaning towards the colours dealt to this day.
     static func at(_ daylight: SurfDaylight) -> SurfHour {
         let elevation = daylight.solarElevation
-        return sample(evenings, elevation).mixed(sample(mornings, elevation), morning(daylight))
+        let dusk = sample(evenings, elevation).touched(by: .evening(daylight.evening, at: elevation))
+        let dawn = sample(mornings, elevation).touched(by: .morning(daylight.dawn, at: elevation))
+        return dusk.mixed(dawn, morning(daylight))
     }
 
     /// 1 around dawn, 0 around dusk. Ease between them through noon and midnight:
@@ -213,11 +228,15 @@ extension SurfHour {
         water: (0x3C97C0, 0.12), foam: (0xFFFFFF, 0.08), mist: (0xFFF3E4, 0.32))
 }
 
-/// Everything behind the breaking waves, plus the light they carry. The art is
-/// painted once. The hour only moves layers and changes their colour or opacity.
+/// Everything behind the breaking waves, plus the light they carry. Apart from
+/// the clouds, which are always new, the art is painted once. The hour only moves
+/// layers and changes their colour or opacity.
 @MainActor
 final class SurfSky {
     let backdrop = CALayer()
+    /// Lines of swell coming in from the horizon. AstraSurf draws them, below the
+    /// sun's reflection and the boats.
+    let offing = CALayer()
     /// Sun and moonlight lying on the big waves. AstraSurf hangs this in the
     /// swell so it rises and falls with the water beneath it.
     let glade = CALayer()
@@ -236,8 +255,6 @@ final class SurfSky {
     private let afterglow = CAGradientLayer()
     private let duskGlow = CALayer()
     private let starlight = CALayer()
-    private let meteorSky = CALayer()
-    private let meteor = CAShapeLayer()
     private var stars: [CAShapeLayer] = []
 
     private let sun = CALayer()
@@ -253,10 +270,10 @@ final class SurfSky {
     private let moonshine = CALayer()
     private let amber = CAShapeLayer()
 
-    private let duskClouds = CALayer()
-    private let dawnClouds = CALayer()
-    private let dayClouds = CALayer()
+    private let clouds = SurfClouds()
+    private let life = SurfLife()
     private let wisps = CALayer()
+    private var wispDay: Int?
     private let headerMist = CAGradientLayer()
 
     private let ridge = CAShapeLayer()
@@ -276,7 +293,6 @@ final class SurfSky {
     private let sunGlade = CALayer()
     private let moonGlade = CALayer()
     private var glints: [CAShapeLayer] = []
-    private let gulls = CAShapeLayer()
 
     init(light: SurfDaylight) {
         self.light = light
@@ -286,7 +302,10 @@ final class SurfSky {
         drawClouds()
         drawCoast()
         drawSea()
-        drawGulls()
+        // In front of the glints on the open sea and behind every breaking wave.
+        add(life.boats, "boats", to: backdrop)
+        add(life.gulls, "gulls", to: backdrop)
+        backdrop.addSublayer(weather.distance)
     }
 
     // MARK: Following the hour
@@ -295,15 +314,25 @@ final class SurfSky {
     /// crops the sky, negative when a tall one reveals more. The sun and moon
     /// scale their arcs to it, so neither passes out of view at its highest.
     func fit(top: CGFloat) {
+        // A layout pass for History or the sidebar can leave the sky exactly
+        // as it was. Only a change of framing should interrupt a sunset.
+        guard sky.bounds.isEmpty || top != self.top else { return }
         self.top = top
         let zenith = min(0, top)
         sky.frame = CGRect(x: 0, y: zenith, width: 950, height: 580 - zenith)
         afterglow.frame = sky.frame
         // The field already covers 620 points of extra sky. Lift it for more.
         starlight.position.y = min(0, top + 620)
-        meteorSky.position.y = top - starlight.position.y
+        life.meteors.position.y = top - starlight.position.y
         headerMist.frame = CGRect(x: -490, y: top - 360, width: 980, height: 720)
         weather.fit(top: top)
+        clouds.fit(top: top)
+        // Land exactly here now. A glide still on its way to the old position
+        // would hold the sun there until the next minute.
+        for layer in [sun, moon, sunGlint, sunGlade, moonGlint, moonGlade] {
+            layer.removeAnimation(forKey: "position")
+            layer.removeAnimation(forKey: "transform")
+        }
         place()
     }
 
@@ -347,9 +376,32 @@ final class SurfSky {
     /// Runs inside the caller's transaction, which decides whether it animates.
     /// `hour` already carries the weather's colour. `air` only decides how much
     /// light gets through, and without a forecast every factor from it is 1.
-    func relight(_ daylight: SurfDaylight, hour: SurfHour, dark: Bool, air: SurfAir) {
+    ///
+    /// Ethan's “it could, like, gradually sunset”: with a `glide` the sun, moon
+    /// and the great washes of colour spend the whole minute on their way to the
+    /// next reading, so the sky is always moving and never seen to step.
+    func relight(_ daylight: SurfDaylight, hour: SurfHour, dark: Bool, air: SurfAir, glide: CFTimeInterval = 0) {
         light = daylight
+        let tones = dark ? hour.dark : hour.light
+        CATransaction.begin()
+        if glide > 0 {
+            CATransaction.setDisableActions(false)
+            CATransaction.setAnimationDuration(glide)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+        }
         place()
+        sky.colors = tones.map { $0.ink() }
+        // The breathing layer carries the horizon's colour one stop higher.
+        afterglow.colors = tones.indices.map { tones[$0].mixed(tones[min($0 + 1, 5)], 0.45).ink() }
+        // Some evenings burn low along the water and others fill the sky.
+        let rise = hour.rise
+        let band: [CGFloat] = [0, 0.37 - 0.5 * rise, 0.70 - 1.1 * rise, 0.82 - 0.9 * rise, 0.92 - 0.5 * rise, 1]
+        let stops = band.map { NSNumber(value: Double($0)) }
+        sky.locations = stops
+        afterglow.locations = stops
+        sea.colors = hour.sea.map { $0.ink() }
+        CATransaction.commit()
+
         let elevation = daylight.solarElevation
         let night = surfEase(elevation, -2, -11)
         let day = surfEase(elevation, 3, 14)
@@ -357,10 +409,6 @@ final class SurfSky {
         let low = surfEase(elevation, 14, 5) * surfEase(elevation, -11, -3)
         let morning = SurfHour.morning(daylight)
 
-        let tones = dark ? hour.dark : hour.light
-        sky.colors = tones.map { $0.ink() }
-        // The breathing layer carries the horizon's colour one stop higher.
-        afterglow.colors = tones.indices.map { tones[$0].mixed(tones[min($0 + 1, 5)], 0.45).ink() }
         let clearing: CGFloat = 1 - 0.86 * air.closed
         let dusk: CGFloat = surfEase(elevation, 9, 2) * (1 - 0.65 * night)
         duskGlow.opacity = Float(dusk * clearing)
@@ -388,9 +436,15 @@ final class SurfSky {
         let lowClouds: CGFloat = twilight * air.fair
         let fine: CGFloat = max(twilight, 0.34 * day)
         let thinning: CGFloat = 1 - 0.7 * air.closed
-        duskClouds.opacity = Float(lowClouds * (1 - morning) * (dark ? 0.8 : 0.62))
-        dawnClouds.opacity = Float(lowClouds * morning * (dark ? 0.76 : 0.66))
-        dayClouds.opacity = Float(day * air.fair * (dark ? 0.84 : 0.96))
+        // Gold underneath while the sun is up, then a last red as it goes.
+        let ember: CGFloat = surfEase(elevation, 1.6, -2.2)
+        let lateLight: CGFloat = lowClouds * (1 - morning) * (dark ? 0.86 : 0.7)
+        let shown: [CGFloat] = [
+            day * air.fair * (dark ? 0.84 : 0.96), lateLight * (1 - ember), lateLight * ember,
+            lowClouds * morning * (dark ? 0.8 : 0.7)
+        ]
+        clouds.relight(shown, evening: daylight.evening, morning: daylight.dawn)
+        paintWisps(for: daylight.day)
         wisps.opacity = Float(fine * thinning)
 
         // The app title and Back/Forward sit directly on this corner of the sky
@@ -424,7 +478,6 @@ final class SurfSky {
         haze.colors = [hour.mist.tone.ink(0), hour.mist.tone.ink(hour.mist.amount),
                        hour.mist.tone.ink(hour.mist.amount * 0.5)]
 
-        sea.colors = hour.sea.map { $0.ink() }
         let sparkle: CGFloat = 0.32 * (1 - 0.5 * air.closed)
         ripples.fillColor = hour.key.mixed(hour.core, 0.5 * (1 - night)).ink(sparkle)
         furrows.fillColor = hour.sea[3].mixed(SurfTone(0x1B1A45), 0.5).ink(0.32)
@@ -442,10 +495,7 @@ final class SurfSky {
         moonGlint.opacity = Float(risen)
         moonGlade.opacity = Float(0.74 * risen)
 
-        // The gulls roost once the light has gone, and sit out bad weather.
-        gulls.fillColor = hour.land[1].mixed(SurfTone(0x120F3C), 0.42).ink(0.86)
-        gulls.opacity = Float(surfEase(elevation, -7, -2) * (1 - air.roost))
-
+        life.relight(hour, sky: tones, air: air)
         weather.relight(air, hour: hour, sky: tones, night: night)
     }
 
@@ -454,7 +504,8 @@ final class SurfSky {
     /// Each loop animates a child or a property that `relight` leaves alone.
     /// Changing the hour therefore never restarts or fights one. AstraSurf
     /// clears the whole tree when the window hides or motion is reduced.
-    func start() {
+    func start(_ clock: SurfClock) {
+        travel(clock, afresh: true)
         afterglow.surfLoop("breathe", "opacity", [0, 0.72, 0], 17)
         shine.surfLoop("shine", "opacity", [1, 0.87, 0.97, 0.84, 1], 9.4)
         moonshine.surfLoop("moonbeam", "opacity", [1, 0.7, 0.93, 0.64, 1], 11.6)
@@ -467,28 +518,32 @@ final class SurfSky {
             let beat: [CGFloat] = index.isMultiple(of: 2) ? [1, 0.34, 0.92, 0.46, 1] : [0.44, 1, 0.38, 0.9, 0.44]
             layer.surfLoop("shimmer", "opacity", beat, 3.9 + 0.43 * Double(index))
         }
-        for (layer, reach, period): (CALayer, CGFloat, Double) in [
-            (duskClouds, 28, 142), (dawnClouds, -26, 134), (dayClouds, 42, 164), (wisps, 15, 73)
-        ] {
-            layer.surfWander("drift", [(0, 0), (reach, -3), (reach * 0.2, -5), (-reach, 2), (0, 0)], period)
+        for (layer, reach, period): (CALayer, CGFloat, Double) in [(wisps, 15, 73), (ripples, 7, 19), (furrows, -9, 31)] {
+            layer.surfWander("drift", [(0, 0), (reach, 0.4), (reach * 0.2, -0.5), (-reach, 0.3), (0, 0)], period)
         }
-        gulls.surfWander("soar", [(0, 0), (36, -13), (54, 2), (-13, 10), (-32, 5), (0, 0)], 27)
         beacon.surfLoop("beacon", "opacity", [0.2, 1, 0.26, 0.14, 0.2], 6.2)
-
-        // One brief shooting star, well after the window opens and then rarely.
-        let fall = CAKeyframeAnimation(keyPath: "position")
-        let origin = CGPoint(x: 838, y: 74), end = CGPoint(x: 590, y: 162)
-        fall.values = [origin, origin, end, end].map { NSValue(point: $0) }
-        fall.keyTimes = [0, 0.38, 0.41, 1]
-        let flash = CAKeyframeAnimation(keyPath: "opacity")
-        flash.values = [0, 0, 0.9, 0, 0]
-        flash.keyTimes = [0, 0.38, 0.39, 0.41, 1]
-        let pass = CAAnimationGroup()
-        pass.animations = [fall, flash]
-        pass.duration = 31
-        pass.repeatCount = .infinity
-        meteor.add(pass, forKey: "meteor")
         weather.begin()
+    }
+
+    /// Clouds, birds, boats and shooting stars. Called again with each minute's
+    /// light, it leaves whatever is already moving alone and prepares what is
+    /// next. `afresh` puts everything where the clock says it should be.
+    func travel(_ clock: SurfClock, afresh: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        clouds.run(clock, afresh: afresh)
+        life.run(clock, afresh: afresh)
+        CATransaction.commit()
+    }
+
+    /// The same moment without motion. A still scene is only composed again when
+    /// it comes back into view: moving its clouds every minute would be motion.
+    func rest(at moment: Double) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        clouds.rest(at: moment)
+        life.rest(at: moment)
+        CATransaction.commit()
     }
 
     // MARK: Painting
@@ -559,17 +614,8 @@ final class SurfSky {
             starlight.addSublayer(layer)
             stars.append(layer)
         }
-        let streak = CGMutablePath()
-        streak.move(to: CGPoint(x: 0, y: -1.2))
-        streak.addLine(to: CGPoint(x: 112, y: -39.7))
-        streak.addLine(to: CGPoint(x: 0.6, y: 1.2))
-        streak.addQuadCurve(to: CGPoint(x: 0, y: -1.2), control: CGPoint(x: -2.4, y: 0.8))
-        streak.closeSubpath()
-        meteor.path = streak
-        meteor.fillColor = surfPigment(0xF4FBFF)
-        meteor.opacity = 0
-        meteorSky.addSublayer(meteor)
-        starlight.addSublayer(meteorSky)
+        // Shooting stars fade with the stars and stay inside the window.
+        starlight.addSublayer(life.meteors)
     }
 
     private func drawSun() {
@@ -628,42 +674,8 @@ final class SurfSky {
     }
 
     private func drawClouds() {
-        // Soft shapes need no Retina plane. Paint past both sides of the window
-        // so drifting never brings an edge into view.
-        let field = CGRect(x: -60, y: 40, width: 1070, height: 460)
-        SurfPaint.render(duskClouds, in: field, scale: 1) { p in
-            streaks(p, seed: 500, count: 16, band: 235...448, body: 0x7A3A86, under: 0xFF7E5E, crest: 0xFFD9A0)
-        }
-        SurfPaint.render(dawnClouds, in: field, scale: 1) { p in
-            streaks(p, seed: 700, count: 14, band: 215...440, body: 0x9C8CC8, under: 0xFFB0B4, crest: 0xFFF0D8)
-        }
-        SurfPaint.render(dayClouds, in: field, scale: 1) { p in
-            // Leave the middle clear for the sun's climb.
-            let banks: [(x: CGFloat, y: CGFloat, width: CGFloat)] = [
-                (474, 481, 124), (793, 443, 224), (989, 398, 190), (281, 359, 222),
-                (840, 238, 340), (108, 212, 385)
-            ]
-            for (index, bank) in banks.enumerated() {
-                cumulus(p, x: bank.x, y: bank.y, width: bank.width, seed: 1100 + index * 40)
-            }
-        }
-        add(duskClouds, "clouds.dusk", to: backdrop)
-        add(dawnClouds, "clouds.dawn", to: backdrop)
-        add(dayClouds, "clouds.day", to: backdrop)
-
-        // The original fine cloud over the horizon.
-        SurfPaint.render(wisps, in: CGRect(x: -20, y: 436, width: 990, height: 142)) { p in
-            for i in 0..<26 {
-                let x = surfNoise(i, 4) * 1040 - 120
-                let y = 453 + surfNoise(i, 5) * 109
-                let w = 29 + surfNoise(i, 6) * 174
-                let h = 2 + surfNoise(i, 7) * 9
-                let over: SurfCubic = (x + w * 0.27, y - h, x + w * 0.32, y + h, x + w, y - h)
-                let back: SurfCubic = (x + w * 0.67, y, x + w * 0.5, y + h * 0.25, x, y)
-                p.fill(surfCurve(x, y, [over, back]), 0xFFF6C8, 0.12 + surfNoise(i, 23) * 0.3)
-            }
-        }
         add(wisps, "wisps", to: backdrop)
+        add(clouds.body, "clouds", to: backdrop)
         backdrop.addSublayer(weather.heavens)
 
         headerMist.type = .radial
@@ -673,44 +685,28 @@ final class SurfSky {
         add(headerMist, "headermist", to: backdrop)
     }
 
-    /// Long evening cloud: a dim body, lit from beneath by a sun near the horizon.
-    private func streaks(_ p: SurfPaint, seed: Int, count: Int, band: ClosedRange<CGFloat>,
-                         body: UInt32, under: UInt32, crest: UInt32) {
-        for i in seed..<(seed + count) {
-            let depth = surfNoise(i, 51)
-            let x = surfNoise(i, 52) * 1080 - 130
-            let y = band.lowerBound + depth * (band.upperBound - band.lowerBound)
-            // Perspective: shorter and flatter bars closer to the horizon.
-            let w = (90 + 250 * surfNoise(i, 53)) * (1.12 - 0.5 * depth)
-            let h = w * (0.035 + 0.04 * surfNoise(i, 54))
-            p.smear(x + w * 0.5, y, w * 0.62, h * 1.9, tint: body, opacity: 0.5)
-            p.smear(x + w * 0.3, y - h * 0.5, w * 0.36, h * 1.4, tint: body, opacity: 0.34)
-            p.smear(x + w * 0.56, y + h * 0.6, w * 0.5, h, tint: under, opacity: 0.62)
-            let belly: SurfCubic = (x + w * 0.27, y + h * 1.2, x + w * 0.6, y + h * 1.1, x + w, y - h * 0.1)
-            let back: SurfCubic = (x + w * 0.66, y + h * 0.62, x + w * 0.3, y + h * 0.72, x, y + h * 0.4)
-            p.fill(surfCurve(x, y + h * 0.4, [belly, back]), crest, 0.3)
+    /// The fine cloud resting on the horizon, new each day. The day's number
+    /// changes in the middle of the night, but far enough north the summer sky is
+    /// still light then. Repaint only while it is out of sight, or when the whole
+    /// scene is changing at once because the window has just come back.
+    private func paintWisps(for day: Int) {
+        guard day != wispDay, wispDay == nil || wisps.opacity == 0 || CATransaction.disableActions() else { return }
+        wispDay = day
+        var dice = SurfChance(.wisps, day)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        SurfPaint.render(wisps, in: CGRect(x: -20, y: 436, width: 990, height: 142)) { p in
+            let count = dice.count(15...30)
+            for _ in 0..<count {
+                let w = 26 + 170 * pow(dice.unit(), 1.6)
+                let x = dice.within(-60...1010) - w / 2, y = dice.within(453...564)
+                let h = dice.within(1.6...7)
+                let over: SurfCubic = (x + w * 0.27, y - h, x + w * 0.32, y + h, x + w, y - h)
+                let back: SurfCubic = (x + w * 0.67, y, x + w * 0.5, y + h * 0.25, x, y)
+                p.fill(surfCurve(x, y, [over, back]), 0xFFF6C8, dice.within(0.1...0.36))
+            }
         }
-    }
-
-    /// Long, flat undersides and uneven towers on the windward side. The
-    /// smaller, distant banks flatten as they meet the horizon. — GPT-6.3 Astra
-    private func cumulus(_ p: SurfPaint, x: CGFloat, y: CGFloat, width: CGFloat, seed: Int) {
-        let height = width * (0.12 + 0.13 * surfNoise(seed, 39))
-        let peak = 0.24 + 0.5 * surfNoise(seed, 40)
-        p.smear(x, y, width * 0.61, height * 0.31, tint: 0xA2C6E6, opacity: 0.48)
-        p.smear(x + width * 0.1, y - height * 0.09, width * 0.66, height * 0.17, tint: 0xF6FDFF, opacity: 0.84)
-        for i in 0..<42 {
-            let u = (CGFloat(i) + surfNoise(seed + i, 41)) / 42
-            let rise = exp(-34 * pow(u - peak, 2)) + 0.46 * exp(-65 * pow(u - (1 - peak), 2))
-            let lift = (0.11 + 0.5 * rise) * (0.66 + surfNoise(seed + i / 4, 42) * 0.5)
-            let cx = x + (u - 0.5) * width
-            let radius = height * (0.06 + 0.23 * lift + 0.1 * surfNoise(seed + i, 43))
-            let cy = y - lift * height
-            p.smear(cx, y - lift * height * 0.54, radius * 1.9, radius + lift * height * 0.57,
-                    tint: 0xE1F1FF, opacity: 0.62)
-            p.puff(cx, cy, radius: radius, tint: 0xFFFFFF, opacity: 0.54)
-        }
-        p.smear(x, y + 2, width * 0.54, height * 0.26, tint: 0x90B8DD, opacity: 0.55)
+        CATransaction.commit()
     }
 
     private func drawCoast() {
@@ -770,17 +766,21 @@ final class SurfSky {
         // Opaque from the horizon down: this is what the sun and moon sink into.
         sea.frame = CGRect(x: 0, y: Self.horizon, width: 950, height: 97)
         add(sea, "sea", to: backdrop)
+        // Crowded and hair-thin at the horizon, longer and wider apart close to.
+        // One size everywhere made the sea stand up like a wall.
         let bright = CGMutablePath(), dim = CGMutablePath()
-        for i in 0..<190 {
-            let y = Self.horizon + surfNoise(i, 9) * 84
-            let reach = (5 + surfNoise(i, 10) * 66) / 2
+        for i in 0..<250 {
+            let near = pow(surfNoise(i, 9), 1.7)
+            let y = Self.horizon + 0.8 + near * 84
+            let reach = (2.4 + 34 * pow(surfNoise(i, 10), 1.5)) * (0.4 + 1.2 * near)
             let path = i.isMultiple(of: 3) ? bright : dim
-            path.addRipple(surfNoise(i, 8) * 950 + reach, y, reach, 0.3 + surfNoise(i, 11))
+            path.addRipple(surfNoise(i, 8) * 990 - 20, y, reach, (0.2 + 0.9 * surfNoise(i, 11)) * (0.34 + near))
         }
         ripples.path = bright
         furrows.path = dim
         backdrop.addSublayer(furrows)
         backdrop.addSublayer(ripples)
+        add(offing, "offing", to: backdrop)
 
         // Pairs in this order: sun and moon on the open sea, then on the waves.
         // `relight` colours each group of four as two gold and two silver.
@@ -801,7 +801,9 @@ final class SurfSky {
             for i in stride(from: seed + half, to: seed + count, by: 2) {
                 let d = surfNoise(i, 12)
                 let x = (surfNoise(i, 13) - 0.5) * (spread.near + d * spread.far)
-                let reach = 5 + surfNoise(i, 14) * 33
+                // On the open sea the furthest glints are the shortest.
+                let distance: CGFloat = surface < 600 ? 0.5 + 0.7 * d : 1
+                let reach = (5 + surfNoise(i, 14) * 33) * distance
                 path.addRipple(x, surface + d * depth, reach, 0.6 + d * 1.1)
             }
             let layer = CAShapeLayer()
@@ -810,33 +812,9 @@ final class SurfSky {
             glints.append(layer)
         }
     }
-
-    private func drawGulls() {
-        let flock = CGMutablePath()
-        for (x, y, w): (CGFloat, CGFloat, CGFloat) in [(520, 512, 12), (567, 491, 17), (577, 520, 8),
-                                                        (596, 507, 5), (620, 484, 10), (661, 469, 6)] {
-            let left: SurfCubic = (x-w*0.55, y-w*0.4, x-w*0.15, y-w*0.33, x, y)
-            let right: SurfCubic = (x+w*0.19, y-w*0.46, x+w*0.5, y-w*0.42, x+w, y-w*0.55)
-            let rightEdge: SurfCubic = (x+w*0.47, y-w*0.34, x+w*0.28, y-w*0.32, x, y+w*0.23)
-            let leftEdge: SurfCubic = (x-w*0.22, y-w*0.09, x-w*0.45, y-w*0.26, x-w, y-w*0.35)
-            flock.addPath(surfCurve(x-w, y-w*0.35, [left, right, rightEdge, leftEdge]))
-        }
-        gulls.path = flock
-        add(gulls, "gulls", to: backdrop)
-        backdrop.addSublayer(weather.distance)
-    }
 }
 
 private extension CGMutablePath {
-    /// A glint tapered at both ends, centred on `x`.
-    func addRipple(_ x: CGFloat, _ y: CGFloat, _ reach: CGFloat, _ thickness: CGFloat) {
-        let end = CGPoint(x: x + reach, y: y), start = CGPoint(x: x - reach, y: y)
-        move(to: start)
-        addQuadCurve(to: end, control: CGPoint(x: x, y: y - 2 * thickness))
-        addQuadCurve(to: start, control: CGPoint(x: x, y: y + 2 * thickness))
-        closeSubpath()
-    }
-
     func addSparkle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
         let waist = r * 0.09
         move(to: CGPoint(x: x, y: y - r))

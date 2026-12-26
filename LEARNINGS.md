@@ -1,5 +1,16 @@
 # Learnings
 
+## 2026-12-26 — Keep the sky moving between clock readings
+
+The visible surf clock reads once a minute with two seconds of tolerance.
+A three-second transition left the sun still for most of that minute. Let
+Core Animation carry the sun, sky and sea through the next reading. Keep
+that movement through layout passes with unchanged framing. Stop everything
+when hidden or under Reduce Motion. Check consecutive dates at the same
+solar height and compare visible, steering and hidden costs at matched sizes.
+
+---
+
 ## 2026-12-26 — Verify both recording spectrum motion settings
 
 The Mini's full preflight passed while the hosted Mac's seven card sizes all

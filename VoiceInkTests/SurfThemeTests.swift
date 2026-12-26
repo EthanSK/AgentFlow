@@ -619,7 +619,7 @@ struct SurfThemeTests {
             path.applyWithBlock { result.append($0.pointee.type) }
             return result
         }
-        for key in [\BreakerFrame.sheet, \.foam, \.spray, \.streaks, \.wash] {
+        for key in [\BreakerFrame.sheet, \.foam, \.lace, \.spray, \.streaks, \.wash] {
             let first = frames[0][keyPath: key]
             let expected = elements(first)
             #expect(first == frames[BreakerFrame.samples][keyPath: key])
