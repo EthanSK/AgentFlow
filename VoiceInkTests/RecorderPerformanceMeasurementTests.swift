@@ -50,6 +50,8 @@ struct RecorderPerformanceMeasurementTests {
             ("still-baseline", false, false, false),
             ("waveform", true, false, false),
             ("waveform-and-outline", true, true, false),
+            ("live-spectrum", true, false, false),
+            ("live-spectrum-and-outline", true, true, false),
             ("long-draft-baseline", false, false, true),
             ("long-draft-waveform", true, false, true),
             ("long-growing-draft", true, true, true)
@@ -60,6 +62,20 @@ struct RecorderPerformanceMeasurementTests {
             for host in hosts { host.layoutSubtreeIfNeeded() }
             try await Task.sleep(for: .milliseconds(800))
             var history = MicrophoneLevelHistory()
+            // Includes the one shared transform per tick as well as three drawings.
+            // The sound is prepared first, so its synthesis is not measured.
+            let showsSpectrum = name.hasPrefix("live-spectrum")
+            let spectrum = try #require(MicrophoneSpectrum())
+            let samples = SpectrumSamples()
+            let voiced: [Int16] = (0..<SpectrumSamples.capacity).map { index in
+                let time = Double(index) / SpectrumSamples.sampleRate
+                var sum = 0.0
+                for harmonic in 1...32 {
+                    sum += 3_000 / Double(harmonic) * sin(2 * Double.pi * 130 * Double(harmonic) * time)
+                }
+                return Int16(sum)
+            }
+            let quiet = [Int16](repeating: 0, count: SpectrumSamples.capacity)
             var intervals: [Double] = []
             var previous = ProcessInfo.processInfo.systemUptime
             let started = previous
@@ -70,7 +86,13 @@ struct RecorderPerformanceMeasurementTests {
                 let now = ProcessInfo.processInfo.systemUptime
                 intervals.append((now - previous) * 1_000)
                 previous = now
-                if waveform {
+                if showsSpectrum {
+                    let heard = tick % 20 < 8 ? quiet : voiced
+                    samples.offer(heard, count: heard.count)
+                    let frame = try #require(spectrum.measure(samples, elapsed: 0.033))
+                    let meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
+                    if meter != recorder.audioMeter { recorder.audioMeter = meter }
+                } else if waveform {
                     history.append(MicrophoneLevelWindow(duration: 0.033, rmsDecibels: tick % 20 < 8 ? -65 : -25))
                     recorder.audioMeter = history.meter
                 }
@@ -88,7 +110,7 @@ struct RecorderPerformanceMeasurementTests {
             reports.append(report)
             print("Recorder performance: \(report)")
             #expect(intervals.count == 180)
-            #expect(history.meter.levels.count == 16)
+            #expect(history.meter.levels.count == MicrophoneLevelHistory.completedSliceCount + 1)
         }
         let folder = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

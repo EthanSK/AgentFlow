@@ -9517,3 +9517,18 @@ and foam paths on a common clock with a dry interval at particle wraparound.
 The standalone rendered scene left zero animations after hiding. The playback
 waveform needs each bar’s own position for hover. The distance to the first
 bar alone made every bar move together.
+
+## 2026-12-26 — Preserve voice detail across recorder widths
+
+One measured spectrum per recorder tick drives every mirror. A 64 ms analysis
+window peaks 16 ms behind the newest samples. A separate quiet check on the
+last 32 ms lets the bars settle promptly. The fading colour is each band's
+own recent peak. Reduce Motion drops just that layer. Keep the time-history
+option independent and never add a display timer to the audio callback.
+
+A 73 pt Retina slot fits 36 columns. At 432 pt the 216 measured bands all
+fit. Verify both sides of pixel boundaries when resizing. The isolated Swift
+probe retained 216 columns at both 540 and 541 pt, and at 648 and 649 pt on
+1x and 2x displays. Compare rendered vowels, consonants and silence as well
+as counts. Offscreen ImageRenderer timing does not measure the microphone
+or the complete recorder window.

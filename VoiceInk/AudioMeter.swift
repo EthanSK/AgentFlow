@@ -13,7 +13,8 @@ struct AudioMeter: Equatable, Sendable {
     /// this fraction of a bar, so its motion follows captured audio time, not a clock.
     /// — Claude Opus 5.5
     let currentSliceProgress: Double
-    var spectrum: [Float]? = nil
+    /// The live spectrum tick, or nil while the volume history is shown.
+    var spectrum: SpectrumFrame? = nil
 
     /// Fresh capture, input at/below the quiet floor and microphone-off typing use this
     /// zero-level state. Silence carries no slide progress, so equal quiet ticks do not
@@ -23,7 +24,7 @@ struct AudioMeter: Equatable, Sendable {
         currentSliceProgress: 0
     )
 
-    var isSilent: Bool { (spectrum ?? levels).allSatisfy { $0 == 0 } }
+    var isSilent: Bool { spectrum?.isResting ?? levels.allSatisfy { $0 == 0 } }
 }
 
 /// The one bounded record of recent microphone loudness that Recorder keeps for all

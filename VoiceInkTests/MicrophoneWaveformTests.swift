@@ -12,13 +12,73 @@ import Testing
 
 @Suite(.serialized)
 struct MicrophoneWaveformTests {
-    private func tone(_ hz: Double, amplitude: Double = 8_000, frames: Int = 512) -> [Int16] {
+    private struct Partial {
+        let hz: Double
+        let amplitude: Double
+        var phase = 0.0
+    }
+
+    private func mix(_ partials: [Partial], frames: Int = SpectrumSamples.capacity) -> [Int16] {
         (0..<frames).map { i in
-            Int16(amplitude * sin(Double(i) * 2 * .pi * hz / SpectrumSamples.sampleRate))
+            let time = Double(i) / SpectrumSamples.sampleRate
+            var sum = 0.0
+            for partial in partials {
+                sum += partial.amplitude * sin(2 * Double.pi * partial.hz * time + partial.phase)
+            }
+            return Int16(max(-32_767, min(32_767, sum)))
         }
     }
 
-    @Test func spectrumTracksPitchAcrossCallbackSizesAndGoesQuiet() throws {
+    private func tone(_ hz: Double, amplitude: Double = 8_000,
+                      frames: Int = SpectrumSamples.capacity) -> [Int16] {
+        mix([Partial(hz: hz, amplitude: amplitude)], frames: frames)
+    }
+
+    /// Voiced sound: harmonics of one pitch, shaped by three broad formants.
+    private var vowel: [Partial] {
+        (1...40).map { harmonic in
+            let hz = 125.0 * Double(harmonic)
+            var gain = 0.0
+            for (centre, width, strength) in [(600.0, 160.0, 1.0), (1_250.0, 200.0, 0.55), (2_600.0, 320.0, 0.3)] {
+                let distance = (hz - centre) / width
+                gain += strength / (1 + distance * distance)
+            }
+            return Partial(hz: hz, amplitude: 2_800 * gain)
+        }
+    }
+
+    /// Unvoiced hiss: many unrelated high partials with fixed, scattered phases.
+    private var consonant: [Partial] {
+        (0..<46).map { i in
+            Partial(hz: 3_500 + 83 * Double(i), amplitude: 160, phase: Double(i * i))
+        }
+    }
+
+    private func levels(of samples: [Int16]) throws -> [Float] {
+        let analyzer = try #require(MicrophoneSpectrum())
+        let source = SpectrumSamples()
+        source.offer(samples, count: samples.count)
+        return try #require(analyzer.measure(source, elapsed: 0.033)).levels
+    }
+
+    private func band(_ hz: Double) -> Int {
+        let position = MicrophoneSpectrum.position(ofHz: Float(hz))
+        return min(MicrophoneSpectrum.bandCount - 1, max(0, Int(position * Float(MicrophoneSpectrum.bandCount))))
+    }
+
+    private func spectrumPixels(_ width: CGFloat, hudScale: CGFloat = 1, displayScale: CGFloat = 1,
+                                origin: CGPoint = .zero) -> LiveSpectrumPixels {
+        let size = CGSize(width: width, height: AudioVisualizerLayout.height)
+        return LiveSpectrumPixels(
+            localSize: size,
+            frame: CGRect(origin: origin, size: CGSize(width: size.width * hudScale, height: size.height * hudScale)),
+            displayScale: displayScale
+        )
+    }
+
+    // MARK: Live spectrum
+
+    @Test func spectrumTracksPitchAcrossCallbackSizes() throws {
         let analyzer = try #require(MicrophoneSpectrum())
         let source = SpectrumSamples()
         var last = -1
@@ -29,23 +89,187 @@ struct MicrophoneWaveformTests {
                     source.offer(p.baseAddress!.advanced(by: i), count: min(71, p.count - i))
                 }
             }
-            let bins = try #require(analyzer.measure(source, elapsed: 0.033))
+            let bins = try #require(analyzer.measure(source, elapsed: 0.033)).levels
             let peak = try #require(bins.firstIndex(of: bins.max() ?? 0))
             #expect(peak > last)
+            #expect(abs(peak - band(hz)) <= 2, "\(hz) Hz drawn at band \(peak), expected \(band(hz))")
             #expect(bins[peak] > 0.85)
-            #expect(bins.allSatisfy { (0...1).contains($0) })
+            #expect(bins.count == MicrophoneSpectrum.bandCount && bins.allSatisfy { (0...1).contains($0) })
             #expect(analyzer.measure(source, elapsed: 0.033) == nil)
             last = peak
         }
         #expect(last > MicrophoneSpectrum.bandCount * 3 / 4)
+    }
+
+    /// The extra columns must carry extra sound. A low voice's harmonics are 90 Hz apart;
+    /// each one has to stand clear of the gap after it.
+    @Test func spectrumSeparatesTheHarmonicsOfALowVoice() throws {
+        let bins = try levels(of: mix((1...9).map { Partial(hz: 90 * Double($0), amplitude: 1_500) }))
+        for harmonic in 2...8 {
+            let centre = band(90 * Double(harmonic))
+            let peak = bins[(centre - 1)...(centre + 1)].max() ?? 0
+            let valley = bins[band(90 * (Double(harmonic) + 0.5))]
+            #expect(peak - valley > 0.2, "harmonic \(harmonic): peak \(peak) valley \(valley)")
+        }
+    }
+
+    /// The longer window must not make the voice appear later: one tick of new sound is
+    /// already within about 4 dB of the same sound held.
+    @Test func newSoundIsNearlyFullHeightOnItsFirstTick() throws {
+        let held = try levels(of: tone(1_000, amplitude: 1_000)).max() ?? 0
+        let analyzer = try #require(MicrophoneSpectrum())
+        let source = SpectrumSamples()
         source.offer(tone(0), count: SpectrumSamples.capacity)
-        let quiet = try #require(analyzer.measure(source, elapsed: 0.033))
-        #expect(quiet == zeros(MicrophoneSpectrum.bandCount))
-        let meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: quiet)
-        #expect(meter.isSilent)
-        let dots = AudioVisualizerLayout.bars(for: meter, width: 320, slidesWithCapturedAudio: true)
-        #expect(dots.count == MicrophoneSpectrum.bandCount)
-        #expect(dots.allSatisfy { $0.frame.height == $0.frame.width && $0.opacity < 0.3 })
+        let before = try #require(analyzer.measure(source, elapsed: 0.033))
+        #expect(before.isResting)
+        let tick = tone(1_000, amplitude: 1_000, frames: 528)
+        source.offer(tick, count: tick.count)
+        let frame = try #require(analyzer.measure(source, elapsed: 0.033))
+        let first = frame.levels.max() ?? 0
+        #expect(held > 0.5 && held < 1)
+        #expect(first > held - 0.08, "first tick \(first), held \(held)")
+    }
+
+    /// Equal decibel steps stay equal height steps for a soft or loud consonant, so the
+    /// fixed high-frequency weighting is not an automatic gain.
+    @Test func spectrumHeightFollowsLoudnessWithoutAutomaticGain() throws {
+        var heights: [Float] = []
+        for amplitude in [300.0, 600, 1_200] {
+            let measured = try levels(of: tone(4_000, amplitude: amplitude))
+            heights.append(measured.max() ?? 0)
+        }
+        #expect(heights[0] > 0 && heights[2] < 1)
+        #expect(abs((heights[1] - heights[0]) - 6.02 / 50) < 0.01)
+        #expect(abs((heights[2] - heights[1]) - 6.02 / 50) < 0.01)
+    }
+
+    @Test func silenceSettlesSmoothlyToAnExactRowOfDots() throws {
+        let analyzer = try #require(MicrophoneSpectrum())
+        let source = SpectrumSamples()
+        let voiced = mix(vowel)
+        source.offer(voiced, count: voiced.count)
+        var frame = try #require(analyzer.measure(source, elapsed: 0.033))
+        #expect(!frame.isResting)
+        var ticks = 0
+        var voiceSettledAt: Int?
+        while !frame.isResting && ticks < 30 {
+            source.offer(tone(0), count: SpectrumSamples.capacity)
+            let next = try #require(analyzer.measure(source, elapsed: 0.033))
+            ticks += 1
+            #expect(zip(next.levels, frame.levels).allSatisfy { $0 <= $1 }, "tick \(ticks)")
+            #expect(zip(next.afterglow, frame.afterglow).allSatisfy { $0 <= $1 }, "tick \(ticks)")
+            if voiceSettledAt == nil, next.levels.allSatisfy({ $0 == 0 }) { voiceSettledAt = ticks }
+            frame = next
+        }
+        // Falls rather than vanishing on the first quiet tick, then really stops.
+        let voiceTicks = try #require(voiceSettledAt)
+        #expect(voiceTicks >= 3 && voiceTicks <= 7, "voice settled after \(voiceTicks) ticks")
+        #expect(ticks > voiceTicks && ticks <= 12, "row settled after \(ticks) ticks")
+        #expect(frame.isResting)
+        // Equal quiet frames are what lets Recorder skip redrawing every mirror.
+        source.offer(tone(0), count: SpectrumSamples.capacity)
+        let stillQuiet = try #require(analyzer.measure(source, elapsed: 0.033))
+        #expect(stillQuiet == frame)
+        #expect(AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame).isSilent)
+
+        let dots = LiveSpectrumLayout.columns(for: frame, in: spectrumPixels(320), showsAfterglow: true)
+        #expect(dots.count > 100)
+        #expect(dots.allSatisfy {
+            $0.live.height == $0.live.width && $0.liveOpacity < 0.3 && $0.afterglow == nil
+        })
+    }
+
+    @Test func aLateTickFallsAsFarAsSeveralPunctualOnes() throws {
+        func fall(_ ticks: [TimeInterval]) throws -> SpectrumFrame {
+            let analyzer = try #require(MicrophoneSpectrum())
+            let source = SpectrumSamples()
+            let voiced = mix(vowel)
+            source.offer(voiced, count: voiced.count)
+            var frame = try #require(analyzer.measure(source, elapsed: 0.033))
+            for tick in ticks {
+                source.offer(tone(0), count: SpectrumSamples.capacity)
+                frame = try #require(analyzer.measure(source, elapsed: tick))
+            }
+            return frame
+        }
+        let punctual = try fall([0.033, 0.033, 0.033])
+        let late = try fall([0.099])
+        #expect(!late.isResting)
+        // One smallest visible level, in case a band stops exactly at the threshold.
+        #expect(zip(punctual.levels, late.levels).allSatisfy { abs($0 - $1) < 0.011 })
+        #expect(zip(punctual.afterglow, late.afterglow).allSatisfy { abs($0 - $1) < 0.011 })
+    }
+
+    @Test func afterglowIsOnlyTheVoicesOwnRecentPeak() throws {
+        let analyzer = try #require(MicrophoneSpectrum())
+        let source = SpectrumSamples()
+        var loudest = zeros(MicrophoneSpectrum.bandCount)
+        var lingered = false
+        for samples in [mix(vowel), mix(consonant), tone(0), tone(300, amplitude: 2_000), tone(0), tone(0)] {
+            let heard = try levels(of: samples)
+            loudest = zip(loudest, heard).map { max($0, $1) }
+            source.offer(samples, count: samples.count)
+            let frame = try #require(analyzer.measure(source, elapsed: 0.033))
+            #expect(zip(frame.afterglow, frame.levels).allSatisfy { $0 >= $1 })
+            #expect(zip(frame.afterglow, loudest).allSatisfy { $0 <= $1 + 0.0001 })
+            if zip(frame.afterglow, frame.levels).contains(where: { $0 - $1 > 0.1 }) { lingered = true }
+        }
+        #expect(lingered)
+    }
+
+    @Test func spectrumColumnsSitOnWholePixelsWithClearGapsAtEveryHUDSize() {
+        let full = [Float](repeating: 1, count: MicrophoneSpectrum.bandCount)
+        let spectrum = SpectrumFrame(levels: full, afterglow: full)
+        for display: CGFloat in [1, 2] {
+            for hudScale: CGFloat in [0.5, 0.85, 1] {
+                for width: CGFloat in [73, 215, 613, 860] {
+                    let origin = CGPoint(x: 0.3, y: 0.7)
+                    let pixels = spectrumPixels(width, hudScale: hudScale, displayScale: display, origin: origin)
+                    let columns = LiveSpectrumLayout.columns(for: spectrum, in: pixels, showsAfterglow: true)
+                    let label = "\(width) pt at \(hudScale), display \(display)x"
+                    func screenPixel(_ x: CGFloat) -> CGFloat {
+                        let slotX = pixels.bounds.minX + x
+                        return (origin.x + slotX * hudScale) * display
+                    }
+                    let left = columns.map { screenPixel($0.live.minX) }
+                    let right = columns.map { screenPixel($0.live.maxX) }
+                    #expect((left + right).allSatisfy { abs($0 - $0.rounded()) < 1e-6 }, "\(label)")
+                    #expect(zip(right, left.dropFirst()).allSatisfy { $1 - $0 > 0.999 }, "\(label)")
+                    let slotEnd = (origin.x + width * hudScale) * display
+                    #expect((left.first ?? -1) >= origin.x * display - 0.01, "\(label)")
+                    #expect((right.last ?? .infinity) <= slotEnd + 0.01, "\(label)")
+                    #expect(columns.count <= MicrophoneSpectrum.bandCount, "\(label)")
+                    // The previous row had one bar per 3.6 points and stopped at 80.
+                    if hudScale >= 0.85 { #expect(columns.count > min(80, Int((width + 1) / 3.6)), "\(label)") }
+                }
+            }
+        }
+    }
+
+    @Test func wideningTheRecorderNeverDropsFrequencyDetail() {
+        for display: CGFloat in [1, 2] {
+            var previous = 0
+            for width: CGFloat in [73, 240, 432, 433, 540, 541, 613, 648, 649, 860] {
+                let pixels = spectrumPixels(width, displayScale: display)
+                let columns = LiveSpectrumLayout.columns(for: .resting, in: pixels, showsAfterglow: true)
+                #expect(columns.count >= max(previous, 36))
+                if width >= 432 { #expect(columns.count == MicrophoneSpectrum.bandCount) }
+                previous = columns.count
+            }
+        }
+    }
+
+    @Test func spectrumTintsStayLegibleAndClearOfWarningColours() {
+        func linear(_ value: Double) -> Double {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        #expect(LiveSpectrumTint.components.count > 8)
+        for tint in LiveSpectrumTint.components {
+            let luminance = 0.2126 * linear(tint.red) + 0.7152 * linear(tint.green) + 0.0722 * linear(tint.blue)
+            #expect((luminance + 0.05) / 0.05 > 4.5, "\(tint)")
+            // Red, amber and yellow belong to Stop, Won't paste and Pause.
+            #expect(max(tint.green, tint.blue) > tint.red + 0.15, "\(tint)")
+        }
     }
 
     @Test func spectrumRetainsOnlyLatestAudioAndClearsOnPause() throws {
@@ -83,14 +307,20 @@ struct MicrophoneWaveformTests {
         #expect(!SpectrumPreference.enabled(in: defaults))
         defaults.set(true, forKey: SpectrumPreference.key)
         #expect(SpectrumPreference.enabled(in: defaults))
+        let rising = (1...MicrophoneSpectrum.bandCount).map { Float($0) / Float(MicrophoneSpectrum.bandCount) }
+        let spectrum = SpectrumFrame(levels: rising.map { $0 / 2 }, afterglow: rising)
         for width: CGFloat in [1, 73, 215, 580] {
-            let frames = (0..<MicrophoneSpectrum.bandCount).map { Float($0) / 80 }
-            let meter = AudioMeter(levels: [], currentSliceProgress: 0.75, spectrum: frames)
-            let bars = AudioVisualizerLayout.bars(for: meter, width: width, slidesWithCapturedAudio: true)
-            #expect(bars == AudioVisualizerLayout.bars(for: meter, width: width, slidesWithCapturedAudio: false))
-            #expect(!bars.isEmpty && bars.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= width })
-            #expect((bars.last?.frame.height ?? 0) > 26)
+            let pixels = spectrumPixels(width)
+            let columns = LiveSpectrumLayout.columns(for: spectrum, in: pixels, showsAfterglow: true)
+            #expect(!columns.isEmpty && columns.allSatisfy { $0.live.minX >= 0 && $0.live.maxX <= width })
+            // The highest band is never dropped, however narrow the panel.
+            #expect((columns.last?.afterglow?.height ?? 0) > 26)
+            // Reduce Motion keeps the measured voice and drops only what lingers.
+            let still = LiveSpectrumLayout.columns(for: spectrum, in: pixels, showsAfterglow: false)
+            #expect(still.map(\.live) == columns.map(\.live))
+            #expect(still.allSatisfy { $0.afterglow == nil })
         }
+        #expect(LiveSpectrumLayout.columns(for: spectrum, in: spectrumPixels(0), showsAfterglow: true).isEmpty)
     }
 
     // MARK: Measured sound → history
@@ -404,6 +634,19 @@ struct MicrophoneWaveformTests {
         #expect(code.contains("width: size.width"))
         #expect(!code.contains("GeometryReader"))
         #expect(code.contains("reduceMotionForPreview ?? systemReduceMotion"))
+
+        // The spectrum may read its final pixel position, as the outline does, but it
+        // owns no clock or state and sends no geometry back to the recorder.
+        let spectrum = try source("VoiceInk/Views/Recorder/LiveSpectrumView.swift")
+            .split(separator: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        for forbidden in ["sin(", "cos(", "pow(", "Date(", "TimelineView", "random", "withAnimation",
+                          ".animation(", "Timer", "@State", "@Published", "PreferenceKey", "onGeometryChange",
+                          "onAppear", ".task", ".blur(", ".shadow("] {
+            #expect(!spectrum.contains(forbidden), "LiveSpectrumView must not use \(forbidden)")
+        }
+        #expect(spectrum.contains("LiveSpectrumLayout.columns(for: spectrum"))
     }
 
     @Test func meterTickDrainsCapturedEnergyIntoOneBoundedHistory() throws {
@@ -596,21 +839,33 @@ struct MicrophoneWaveformTests {
                 let earlier = try await render("earlier", meter(loudAges: [6, 7, 8]))
                 let spectrum = try #require(MicrophoneSpectrum())
                 let samples = SpectrumSamples()
-                func live(_ frequencies: [Double]) throws -> AudioMeter {
-                    var pcm = [Int16](repeating: 0, count: SpectrumSamples.capacity)
-                    for hz in frequencies {
-                        let component = tone(hz, amplitude: 3_500)
-                        for i in pcm.indices { pcm[i] += component[i] }
+                func live(_ partials: [Partial], ticks: Int = 1) throws -> AudioMeter {
+                    let pcm = mix(partials)
+                    var frame: SpectrumFrame?
+                    for _ in 0..<ticks {
+                        samples.offer(pcm, count: pcm.count)
+                        frame = spectrum.measure(samples, elapsed: 0.033)
                     }
-                    samples.offer(pcm, count: pcm.count)
-                    let bins = try #require(spectrum.measure(samples, elapsed: 0.033))
-                    return AudioMeter(levels: [], currentSliceProgress: 0, spectrum: bins)
+                    return AudioMeter(levels: [], currentSliceProgress: 0, spectrum: try #require(frame))
                 }
-                let frequencies = try await render("spectrum", live([125, 250, 375, 625, 1_000, 1_875, 3_125, 4_500]))
-                let quietDots = try await render("spectrum-quiet", live([]))
-                let response = changedRegion(quietDots, frequencies, hostSize: size).scaled(by: 1 / scale)
+                let quietDots = try await render("spectrum-quiet", live([], ticks: 14))
+                let voiced = try await render("spectrum-vowel", live(vowel))
+                let fading = try await render("spectrum-afterglow", live([], ticks: 2))
+                let settled = try await render("spectrum-settled", live([], ticks: 14))
+                let hiss = try await render("spectrum-consonant", live(consonant))
+                let slot = changedRegion(silent, quietDots, hostSize: size).scaled(by: 1 / scale)
+                let response = changedRegion(quietDots, voiced, hostSize: size).scaled(by: 1 / scale)
                 #expect(response.count > 0 && response.height > 10)
                 #expect(response.height <= AudioVisualizerLayout.height + 2)
+                // Loud columns open into colour, which sinks back towards the same dots.
+                let sinking = changedRegion(quietDots, fading, hostSize: size).scaled(by: 1 / scale)
+                #expect(tintedPixels(quietDots, voiced) > 0 && tintedPixels(quietDots, fading) > 0)
+                #expect(sinking.count > 0 && sinking.height < response.height, "\(style) \(scale)")
+                #expect(changedRegion(quietDots, settled, hostSize: size).count == 0, "\(style) \(scale)")
+                // A hiss lights the right of the row; the body of a voice reaches the left.
+                let high = changedRegion(quietDots, hiss, hostSize: size).scaled(by: 1 / scale)
+                #expect(high.count > 0 && high.minX > slot.midX, "\(style) \(scale)")
+                #expect(response.minX < slot.midX, "\(style) \(scale)")
                 let silentAgain = try await render("silent-again", .silent)
                 // Optional private envelope data is transported only for this finite
                 // native diagnostic. Public CI uses the synthetic cases above; no
@@ -656,6 +911,48 @@ struct MicrophoneWaveformTests {
             }
         }
         recorder.audioMeter = .silent
+    }
+
+    /// Counts the lit runs across a real scaled render. A column that lands between
+    /// pixels fills its gap and merges with its neighbour, which geometry alone cannot show.
+    @Test @MainActor func everySpectrumColumnIsSeparateInTheScaledRender() async throws {
+        let full = [Float](repeating: 1, count: MicrophoneSpectrum.bandCount)
+        let spectrum = SpectrumFrame(levels: full, afterglow: full)
+        let meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: spectrum)
+        for scale: CGFloat in [0.5, 0.85, 1] {
+            let sourceSize = CGSize(width: 240, height: 40)
+            let size = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
+            let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
+                                       fillsAvailableWidth: true, reduceMotionForPreview: true)
+                .frame(width: sourceSize.width, height: sourceSize.height)
+                .background(Color.black)
+            let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            let host = ScaledRecorderHostingView(rootView: AnyView(root), scale: scale)
+            panel.contentView = host
+            panel.orderFrontRegardless()
+            defer { panel.orderOut(nil); panel.close() }
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+
+            let slotTop = (sourceSize.height - AudioVisualizerLayout.height) / 2 * scale
+            let pixels = spectrumPixels(sourceSize.width, hudScale: scale,
+                                        displayScale: CGFloat(bitmap.pixelsWide) / size.width,
+                                        origin: CGPoint(x: 0, y: slotTop))
+            let expected = LiveSpectrumLayout.columns(for: spectrum, in: pixels, showsAfterglow: false).count
+            var runs = 0
+            var wasLit = false
+            for x in 0..<bitmap.pixelsWide {
+                let color = try #require(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+                let isLit = color.greenComponent > 0.5
+                if isLit && !wasLit { runs += 1 }
+                wasLit = isLit
+            }
+            #expect(expected > 50 && runs == expected, "scale \(scale): \(runs) of \(expected) columns")
+        }
     }
 
     @Test @MainActor func pixelExtentResolvesAOnePixelEdgeAtFractionalHUDScale() throws {
@@ -783,6 +1080,22 @@ struct MicrophoneWaveformTests {
             }
         }
         return region
+    }
+
+    /// Changed pixels that are visibly coloured rather than a shade of white.
+    private func tintedPixels(_ first: NSBitmapImageRep, _ second: NSBitmapImageRep) -> Int {
+        var count = 0
+        for y in 0..<min(first.pixelsHigh, second.pixelsHigh) {
+            for x in 0..<min(first.pixelsWide, second.pixelsWide) {
+                guard let a = first.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      let b = second.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let channels = [b.redComponent, b.greenComponent, b.blueComponent]
+                let difference = abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent)
+                    + abs(a.blueComponent - b.blueComponent)
+                if difference > 0.3, (channels.max() ?? 0) - (channels.min() ?? 0) > 0.2 { count += 1 }
+            }
+        }
+        return count
     }
 
     /// Bounding box, in points, of visibly bright pixels on a black background.

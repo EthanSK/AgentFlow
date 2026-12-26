@@ -3189,3 +3189,11 @@ clients.
 **Replacement.** Match the raw display lookup key to the existing wrapper,
 supply the spaced label in each language including English, and verify both
 the file display name and the running application name.
+
+### 2026-12-26 — Rounding the live spectrum's pitch up to a whole pixel
+
+In the initial layout a one-point expansion from 540 to 541 pt on Retina
+cut the number of columns from 216 to 180. At 648 to 649 pt on 1x the count
+fell from 216 to 162. At widths above the band limit, distribute the available
+space and snap the start of each bar while preserving a clear pixel gap.
+Keep wideningTheRecorderNeverDropsFrequencyDetail with the pixel tests.

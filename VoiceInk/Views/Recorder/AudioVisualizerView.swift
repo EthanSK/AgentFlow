@@ -34,19 +34,25 @@ struct AudioVisualizer: View {
         // recorder lag (LEARNINGS, 2026-07-31). One Canvas also replaces fifteen bar views
         // that were re-diffed on every tick of every mirrored panel. — Claude Opus 5.5
         let slidesWithCapturedAudio = !(reduceMotionForPreview ?? systemReduceMotion)
-        Canvas { context, size in
-            // Canvas already has the size assigned by the control row. Avoid
-            // publishing geometry back into the recorder or its transcript.
-            let bars = AudioVisualizerLayout.bars(
-                for: isActive ? audioMeter : .silent, width: size.width,
-                slidesWithCapturedAudio: slidesWithCapturedAudio
-            )
-            context.clip(to: Path(CGRect(origin: .zero, size: size)))
-            for bar in bars {
-                context.fill(
-                    Path(roundedRect: bar.frame, cornerRadius: bar.frame.width / 2),
-                    with: .color(color.opacity(bar.opacity))
-                )
+        Group {
+            if isActive, let spectrum = audioMeter.spectrum {
+                LiveSpectrumView(spectrum: spectrum, core: color, showsAfterglow: slidesWithCapturedAudio)
+            } else {
+                Canvas { context, size in
+                    // Canvas already has the size assigned by the control row. Avoid
+                    // publishing geometry back into the recorder or its transcript.
+                    let bars = AudioVisualizerLayout.bars(
+                        for: isActive ? audioMeter : .silent, width: size.width,
+                        slidesWithCapturedAudio: slidesWithCapturedAudio
+                    )
+                    context.clip(to: Path(CGRect(origin: .zero, size: size)))
+                    for bar in bars {
+                        context.fill(
+                            Path(roundedRect: bar.frame, cornerRadius: bar.frame.width / 2),
+                            with: .color(color.opacity(bar.opacity))
+                        )
+                    }
+                }
             }
         }
         .frame(width: fillsAvailableWidth ? nil : AudioVisualizerLayout.width, height: AudioVisualizerLayout.height)
@@ -55,7 +61,8 @@ struct AudioVisualizer: View {
     }
 }
 
-/// Bar geometry for `AudioVisualizer`. It is a pure function so tests can prove the
+/// Bar geometry for the optional volume history; `LiveSpectrumLayout` owns the spectrum.
+/// It is a pure function so tests can prove the
 /// drawing depends only on the measured meter and the width the row already gave it.
 /// Extra width shows older slices, keeping 3 pt bars and at least 2 pt spacing.
 enum AudioVisualizerLayout {
@@ -74,7 +81,6 @@ enum AudioVisualizerLayout {
         for meter: AudioMeter, width: CGFloat = AudioVisualizerLayout.width, slidesWithCapturedAudio: Bool
     ) -> [Bar] {
         guard width.isFinite, width > 0 else { return [] }
-        if let levels = meter.spectrum { return spectrumBars(levels, width: width) }
         let historyLimit = MicrophoneLevelHistory.completedSliceCount
         // Keep the render bounded even if a future layout offers a very wide slot.
         let pitch = max(barPitch, (width + barSpacing) / CGFloat(historyLimit))
@@ -104,24 +110,6 @@ enum AudioVisualizerLayout {
             ))
         }
         return bars
-    }
-
-    /// Keep the full voice range in view even on the smallest Notch mirror.
-    /// Group adjacent bands on narrow panels. Dots mark a quiet, live input.
-    private static func spectrumBars(_ levels: [Float], width: CGFloat) -> [Bar] {
-        guard !levels.isEmpty else { return [] }
-        let count = max(1, Int(min(CGFloat(levels.count), (width + 1) / 3.6)))
-        let pitch = width / CGFloat(count)
-        let ink = min(3, pitch * 0.55)
-        return (0..<count).map { i in
-            let low = i * levels.count / count
-            let high = (i + 1) * levels.count / count
-            let value = unitInterval(Double(levels[low..<high].max() ?? 0))
-            let h = ink + (height - ink) * CGFloat(value)
-            return Bar(frame: CGRect(x: (CGFloat(i) + 0.5) * pitch - ink / 2,
-                                     y: (height - h) / 2, width: ink, height: h),
-                       opacity: 0.26 + 0.74 * min(1, value * 1.55))
-        }
     }
 
     static let barCount = 15

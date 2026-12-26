@@ -859,8 +859,8 @@ class Recorder: NSObject, ObservableObject {
         // No buffer arrived: keep the last frame rather than move without sound.
         let meter: AudioMeter
         if let spectrum {
-            guard let levels = spectrum.measure(recorder.spectrumSamples, elapsed: window.duration) else { return }
-            meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: levels)
+            guard let frame = spectrum.measure(recorder.spectrumSamples, elapsed: window.duration) else { return }
+            meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
         } else {
             guard levelHistory.append(window) else { return }
             meter = levelHistory.meter
