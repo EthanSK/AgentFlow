@@ -1,5 +1,16 @@
 # Learnings
 
+## 2026-12-26 — Verify both recording spectrum motion settings
+
+The Mini's full preflight passed while the hosted Mac's seven card sizes all
+failed the same colour assertion during decay. A forced Reduce Motion render
+reproduced the missing trail at both display densities. Read the card's own
+SwiftUI motion setting and compare against the same measured frame with its
+earlier peaks removed. Exercise both settings on every runner regardless of
+desktop preferences. The original run did not log its motion setting.
+
+---
+
 ## 2026-12-26 — The surf can follow a personal day
 
 The speech helper owns Bedtime and Wake up. Feed its confirmed schedule to the

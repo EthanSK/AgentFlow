@@ -801,7 +801,9 @@ struct MicrophoneWaveformTests {
                                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 panel.isOpaque = false
                 panel.backgroundColor = .clear
+                var motionSetting: Bool?
                 let host = ScaledRecorderHostingView(rootView: AnyView(card
+                    .background(WaveformMotionSetting { motionSetting = $0 })
                     .frame(width: sourceSize.width, height: sourceSize.height)
                     .defaultAppStorage(outlineOff)), scale: scale)
                 panel.contentView = host
@@ -850,7 +852,12 @@ struct MicrophoneWaveformTests {
                 }
                 let quietDots = try await render("spectrum-quiet", live([], ticks: 14))
                 let voiced = try await render("spectrum-vowel", live(vowel))
-                let fading = try await render("spectrum-afterglow", live([], ticks: 2))
+                let decay = try live([], ticks: 2)
+                let fading = try await render("spectrum-afterglow", decay)
+                let reduced = try #require(motionSetting)
+                print("Waveform card \(style) \(scale) Reduce Motion: \(reduced)")
+                let liveOnly = try removingAfterglow(from: decay)
+                let withoutTrail = try await render("spectrum-live-only", liveOnly)
                 let settled = try await render("spectrum-settled", live([], ticks: 14))
                 let hiss = try await render("spectrum-consonant", live(consonant))
                 let slot = changedRegion(silent, quietDots, hostSize: size).scaled(by: 1 / scale)
@@ -859,7 +866,16 @@ struct MicrophoneWaveformTests {
                 #expect(response.height <= AudioVisualizerLayout.height + 2)
                 // Loud columns open into colour, which sinks back towards the same dots.
                 let sinking = changedRegion(quietDots, fading, hostSize: size).scaled(by: 1 / scale)
-                #expect(tintedPixels(quietDots, voiced) > 0 && tintedPixels(quietDots, fading) > 0)
+                #expect(tintedPixels(quietDots, voiced) > 0)
+                // The system setting belongs to this host. When motion is reduced the
+                // live voice must still fall, but earlier peaks must leave no trace.
+                // Requiring a trail unconditionally failed on hosted macOS. — GPT-6.3 Astra
+                let trail = changedRegion(withoutTrail, fading, hostSize: size)
+                if reduced {
+                    #expect(trail.count == 0, "\(style) \(scale)")
+                } else {
+                    #expect(trail.count > 0 && tintedPixels(quietDots, fading) > 0, "\(style) \(scale)")
+                }
                 #expect(sinking.count > 0 && sinking.height < response.height, "\(style) \(scale)")
                 #expect(changedRegion(quietDots, settled, hostSize: size).count == 0, "\(style) \(scale)")
                 // A hiss lights the right of the row; the body of a voice reaches the left.
@@ -911,6 +927,56 @@ struct MicrophoneWaveformTests {
             }
         }
         recorder.audioMeter = .silent
+    }
+
+    private func removingAfterglow(from meter: AudioMeter) throws -> AudioMeter {
+        let levels = try #require(meter.spectrum?.levels)
+        var result = meter
+        result.spectrum = SpectrumFrame(levels: levels, afterglow: levels)
+        return result
+    }
+
+    /// Always exercise both branches with the same measured vowel, including on
+    /// Macs where the user's accessibility setting hides every trail. — GPT-6.3 Astra
+    @Test @MainActor func spectrumAfterglowObeysReduceMotionInBothRenderedModes() throws {
+        let spectrum = try #require(MicrophoneSpectrum())
+        let samples = SpectrumSamples()
+        func measure(_ partials: [Partial]) throws -> AudioMeter {
+            let pcm = mix(partials)
+            samples.offer(pcm, count: pcm.count)
+            let frame = try #require(spectrum.measure(samples, elapsed: 0.033))
+            return AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
+        }
+        let quiet = try measure([])
+        let voiced = try measure(vowel)
+        _ = try measure([])
+        let fading = try measure([])
+        let liveOnly = try removingAfterglow(from: fading)
+        let size = CGSize(width: 73, height: 28)
+        for scale: CGFloat in [1, 2] {
+            for reduced in [false, true] {
+                func draw(_ meter: AudioMeter) throws -> NSBitmapImageRep {
+                    let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
+                                               fillsAvailableWidth: true, reduceMotionForPreview: reduced)
+                        .frame(width: size.width, height: size.height).background(Color.black)
+                    let renderer = ImageRenderer(content: root.environment(\.displayScale, scale))
+                    renderer.scale = scale
+                    return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+                }
+                let dots = try draw(quiet)
+                let voice = try draw(voiced)
+                let decay = try draw(fading)
+                let clear = try draw(liveOnly)
+                #expect(tintedPixels(dots, voice) > 0)
+                #expect(changedRegion(dots, decay, hostSize: size).count > 0)
+                let trail = changedRegion(clear, decay, hostSize: size)
+                if reduced {
+                    #expect(trail.count == 0)
+                } else {
+                    #expect(trail.count > 0 && tintedPixels(dots, decay) > 0)
+                }
+            }
+        }
     }
 
     /// Counts the lit runs across a real scaled render. A column that lands between
@@ -1140,6 +1206,14 @@ private struct PixelRegion {
         result.minY *= factor
         result.maxY *= factor
         return result
+    }
+}
+
+private struct WaveformMotionSetting: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let report: (Bool) -> Void
+    var body: some View {
+        Color.clear.onAppear { report(reduced) }.onChange(of: reduced) { _, value in report(value) }
     }
 }
 
