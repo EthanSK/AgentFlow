@@ -45,7 +45,7 @@ struct SurfDayTests {
 
     @Test func everyDayHasItsOwnSunsetAndSunrise() {
         for morning in [false, true] {
-            let days = (20_440..<20_470).map { colours(light(0.8, day: $0, morning: morning)) }
+            let days = (20_440...20_806).map { colours(light(0.8, day: $0, morning: morning)) }
             for (today, tomorrow) in zip(days, days.dropFirst()) { #expect(step(today, tomorrow) > 0.03) }
             // Opening the window again must not deal a second sunset.
             #expect(days[7] == colours(light(0.8, day: 20_447, morning: morning)))

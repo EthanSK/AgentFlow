@@ -104,7 +104,11 @@ struct SurfMood {
         let journey = turn * dice.within(0.4...1.2)
         let rise = dice.within(-0.03...0.07)
         let strength = 0.7 * surfEase(elevation, 11, 1.5) * surfEase(elevation, -12, -5)
-        return blend(mornings, start(day, of: mornings.count) + journey * surfEase(elevation, -4.5, 8),
+        // Anchor the day's colour at sunrise. Otherwise neighbouring dawns
+        // can converge just as the sun clears the horizon. Ease into that
+        // colour through first light and out again as the sun climbs.
+        let travel = 0.7 * surfEase(elevation, 0, 8) - 0.3 * surfEase(elevation, 0, -4.5)
+        return blend(mornings, start(day, of: mornings.count) + journey * travel,
                      strength: strength, rise: rise)
     }
 
