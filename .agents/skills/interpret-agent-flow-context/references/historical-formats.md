@@ -4,7 +4,7 @@ Read this only for older coloured/escaped XML, legacy preview/timestamp formats,
 
 ## Link wording
 
-Builds 512–652 asked agents to read the linked prompt before answering even short messages. Build 653 keeps the complete archive and its link, but the footer describes the extra details available. Follow [the current reading guidance](../SKILL.md#read-the-complete-request-efficiently) when deciding whether to open it.
+Builds 512–652 asked agents to read the linked prompt before answering even short messages. From build 654, the link invites a read only if more context is needed. The complete archive stays available. Follow [the current reading guidance](../SKILL.md#read-the-complete-request-efficiently) when deciding whether to open it.
 
 ## Reader failures
 

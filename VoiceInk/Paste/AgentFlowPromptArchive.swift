@@ -831,11 +831,10 @@ enum AgentFlowPromptPreview {
     // without actual recipient bubble evidence; keep both file targets intact.
     static let fullPromptLinkLabel = "full prompt"
 
-    // Ethan wants the full prompt for selection and screenshot details and
-    // timings. Keep the link available without making a clear inline request
-    // wait for a file read before the first reply. — GPT-6.3 Astra
+    // Ethan wants “if you need more context” so a clear inline request
+    // can be answered immediately. — GPT-6.3 Astra
     static func fullPromptPointer(target: String) -> String {
-        "Read the [" + fullPromptLinkLabel + "](" + target + ") for selection and screenshot details, along with timings."
+        "Read the [" + fullPromptLinkLabel + "](" + target + ") if you need more context about selections, screenshots or timings."
     }
 
     static func make(authoredText: String, sections: [Section], fileURL: URL,

@@ -472,7 +472,7 @@ struct AgentFlowPromptArchiveTests {
         #expect(!preview.contains("…"))
         for word in words { #expect(preview.contains(word)) }
         #expect(!preview.contains("private quoted context") && !preview.contains("private image path"))
-        #expect(preview.hasSuffix("Read the [full prompt](/Users/test/Library/Application%20Support/AgentFlow/Prompts/full.md) for selection and screenshot details, along with timings."))
+        #expect(preview.hasSuffix("Read the [full prompt](/Users/test/Library/Application%20Support/AgentFlow/Prompts/full.md) if you need more context about selections, screenshots or timings."))
         #expect(!preview.contains("\\("))
         let firstTail = try #require(preview.range(of: "word1000"))
         let lastHead = try #require(preview.range(of: "word999"))
@@ -827,7 +827,7 @@ struct AgentFlowPromptArchiveTests {
         #expect(preview.components(separatedBy: "\n\n")[0] == "editable words `<selection>`")
         #expect(preview.hasSuffix(AgentFlowPromptPreview.fullPromptPointer(target: "/tmp/full.html")))
         #expect(preview.components(separatedBy: "/tmp/full.html").count == 2)
-        #expect(preview.hasSuffix("Read the [full prompt](/tmp/full.html) for selection and screenshot details, along with timings."))
+        #expect(preview.hasSuffix("Read the [full prompt](/tmp/full.html) if you need more context about selections, screenshots or timings."))
         #expect(!preview.contains("\\(") && !preview.contains("$$") && !preview.contains("\\color"))
     }
 
@@ -837,7 +837,7 @@ struct AgentFlowPromptArchiveTests {
         let text = "Please check the screenshot before answering."
         let preview = try #require(AgentFlowPromptPreview.make(authoredText: text, sections: [],
             fileURL: URL(fileURLWithPath: "/tmp/the prompt.md")))
-        #expect(preview == text + "\n\nRead the [full prompt](/tmp/the%20prompt.md) for selection and screenshot details, along with timings.")
+        #expect(preview == text + "\n\nRead the [full prompt](/tmp/the%20prompt.md) if you need more context about selections, screenshots or timings.")
     }
 
     @Test func authoredSpeechAndTypingRemainReadableWithoutOpeningTheLink() throws {
