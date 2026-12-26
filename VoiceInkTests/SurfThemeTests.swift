@@ -143,6 +143,40 @@ struct SurfThemeTests {
         #expect(flakes.opacity == 0)
     }
 
+    @Test func personalSkyReachesTheWholeSceneUnderReduceMotion() throws {
+        let hours = QuietHoursSnapshot(enabled: true, bedtime: "02:00", wakeUp: "11:00",
+            timeZone: "Europe/London", silenceCompletionSound: false, configured: true, quietNow: false)
+        let routine = try #require(SurfRoutine(hours))
+        let origin = try #require(ISO8601DateFormatter().date(from: "2026-12-26T11:00:00Z"))
+        let cycle = try #require(routine.cycle(containing: origin, estimate: nil))
+        try withScene { window, view in
+            view.configure(location: .workspace(.history), dark: true, reduceMotion: true,
+                           highContrast: false, unobstructed: true)
+            let layer = try #require(view.layer)
+            var images = Set<Data>()
+            for (name, minutes) in [("dawn",0),("day",335),("evening",638),("sunset",702),("twilight",720),("moon",900)] {
+                let date = origin.addingTimeInterval(TimeInterval(minutes * 60))
+                window.setExposed(false)
+                view.daylightSource = { cycle.light(at: date) }
+                window.setExposed(true)
+                #expect(!view.isAnimating && view.isFollowingDaylight)
+                let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 950, pixelsHigh: 768,
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+                let context = try #require(NSGraphicsContext(bitmapImageRep: image))
+                context.cgContext.translateBy(x: 0, y: 768)
+                context.cgContext.scaleBy(x: 1, y: -1)
+                layer.render(in: context.cgContext)
+                let data = try #require(image.representation(using: .png, properties: [:]))
+                images.insert(data)
+                if let dir = ProcessInfo.processInfo.environment["AGENTFLOW_SURF_FRAMES"] {
+                    try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("surf-\(name).png"))
+                }
+            }
+            #expect(images.count == 6)
+        }
+    }
+
     @Test func daylightRefreshesOnRevealAndSleepsWhileHidden() throws {
         let midnight = try sky("2026-12-22T00:00:00Z")
         let noon = try sky("2026-12-22T12:00:00Z")

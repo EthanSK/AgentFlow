@@ -27,7 +27,7 @@ struct SettingsView: View {
     #if LOCAL_BUILD
     @AppStorage(VocabularySyncPreference.key) private var syncVocabulary = true
     #endif
-    @StateObject private var notificationQuietHours = QuietHoursStore.fromBundle()
+    @ObservedObject private var surfRoutine = SurfRoutineStore.shared
     @State private var showResetOnboardingAlert = false
     @State private var hasCancelRecordingShortcut = ShortcutStore.shortcut(for: .cancelRecorder) != nil
 
@@ -41,9 +41,9 @@ struct SettingsView: View {
             // This is the actual Settings page Ethan uses. The optional Codex
             // speech helper owns the schedule; never create another store.
             // — GPT-6.1 Sol
-            if FileManager.default.fileExists(atPath: FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".codex/skills/speak-action-reminder/scripts/quiet_hours.py").path) {
-                QuietHoursSettingsRows(store: notificationQuietHours)
+            if surfRoutine.hours.isAvailable {
+                QuietHoursSettingsRows(store: surfRoutine.hours)
+                SurfDaylightSettings(store: surfRoutine)
             }
 
             Section {
@@ -406,5 +406,33 @@ extension Text {
             .font(.system(size: 12))
             .foregroundColor(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Only the surf follows this switch. Changing notification times remains
+/// an explicit edit in the existing Quiet Hours controls. — GPT-6.3 Astra
+private struct SurfDaylightSettings: View {
+    @ObservedObject var store: SurfRoutineStore
+
+    var body: some View {
+        Section("Surf background") {
+            Toggle("Follow my sleep schedule", isOn: Binding(
+                get: { store.followsSchedule }, set: { store.setEnabled($0) }
+            ))
+            .toggleStyle(.switch)
+            if store.followsSchedule, let routine = store.routine,
+               let cycle = store.cycle(at: Date()) {
+                let time = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: routine.zone)
+                Text("Sunrise around \(cycle.sunrise.formatted(time)) · Sunset around \(cycle.sunset.formatted(time))")
+                Text("The moon is highest at bedtime. Sunrise adjusts gradually to when this Mac’s display wakes after a long sleep. Turning this off clears the estimate on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if store.followsSchedule {
+                Text("The sky follows local daylight until you set up and enable Quiet hours.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("The sky follows local daylight.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }

@@ -34,6 +34,8 @@ final class QuietHoursStore: ObservableObject {
         return QuietHoursStore(python: URL(fileURLWithPath: python), script: URL(fileURLWithPath: script))
     }
 
+    var isAvailable: Bool { FileManager.default.fileExists(atPath: script.path) }
+
     // MARK: Reading
 
     /// Refresh the status. Controls follow the saved file unless an edit is

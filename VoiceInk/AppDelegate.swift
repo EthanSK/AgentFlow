@@ -111,6 +111,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         _ = KeychainService.shared
         // Prepare the first recording cue before the user reaches for Record. — GPT-6.3 Astra
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            SurfRoutineStore.shared.start()
             GongRoomExtension.shared.setupIfNeeded()
             _ = SoundManager.shared
         }

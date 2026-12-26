@@ -50,7 +50,7 @@ struct SurfDaylight: Equatable {
         return cycle(angle: angle, halfDay: halfDay, elevation: (altitude - horizon) * 180 / .pi)
     }
 
-    private static func cycle(angle: Double, halfDay: Double, elevation: Double) -> Self {
+    static func cycle(angle: Double, halfDay: Double, elevation: Double) -> Self {
         let morning = angle < 0
         let day = 0.5 + angle / (2 * max(halfDay, 1e-9))
         let sinceMidnight = morning ? angle + .pi : angle - .pi

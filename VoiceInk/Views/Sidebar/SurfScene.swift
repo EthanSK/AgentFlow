@@ -57,7 +57,8 @@ final class SurfSceneView: SurfMotionView {
     private var clockChanges: AnyCancellable?
     private var weatherUpdates: AnyCancellable?
     var weatherStore: SurfWeatherStore = .shared
-    var daylightSource: () -> SurfDaylight = { .current }
+    private var routineUpdates: AnyCancellable?
+    var daylightSource: @MainActor () -> SurfDaylight = { SurfRoutineStore.shared.light(at: Date()) }
     var isFollowingDaylight: Bool { daylightTimer != nil }
 
     var isAnimating: Bool { renderer.isAnimating }
@@ -224,6 +225,10 @@ final class SurfSceneView: SurfMotionView {
     // time after sleep, travel, or a change to the Mac’s clock. — GPT-6.3 Astra
     private func followDaylight() {
         guard daylightTimer == nil else { return }
+        let sky = SurfRoutineStore.shared
+        sky.refresh()
+        routineUpdates = sky.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshDaylight(tick: true) }
         weatherUpdates = weatherStore.observe { [weak self] weather in
             guard let self, self.isVisibleForMotion else { return }
             self.renderer.setWeather(weather, animated: self.isAnimating && !self.reduced)
@@ -260,6 +265,7 @@ final class SurfSceneView: SurfMotionView {
         daylightTimer = nil
         clockChanges = nil
         weatherUpdates = nil
+        routineUpdates = nil
         stopRide()
     }
 

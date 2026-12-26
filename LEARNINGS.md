@@ -1,5 +1,16 @@
 # Learnings
 
+## 2026-12-26 — The surf can follow a personal day
+
+The speech helper owns Bedtime and Wake up. Feed its confirmed schedule to the
+visible surf clock without changing notification times. Resolve sunrise and
+bedtime on their local calendar days before interpolating elapsed seconds. This
+keeps the sun moving forward even when the clock repeats an hour. Check the
+actual sky, water and rider together at dawn, dusk, and bedtime. A long screen
+sleep near Wake up is an estimate only. Keep no timeline of computer use.
+
+---
+
 ## 2026-12-26 — Saving a full prompt and requiring a read are separate decisions
 
 The compact opening already includes the authored words. Earlier footers asked
