@@ -1,5 +1,15 @@
 # Learnings
 
+## 2026-12-27 — Foreground tools and refused Primary downs
+
+A nil bundle identifier alone cannot distinguish an unbundled AppKit tool
+from a missing foreground app. Preserve existing ordinary-input proof only
+for an active, regular, matching bare process. Never grant proof from an
+activation or socket press. Unknown, login, screen saver, sleep and inactive
+sessions stay closed. The normal edge log runs after admission, so its silence
+cannot establish whether a blocked down arrived. Use the rate-limited refusal
+log for safe desktop attempts. A listening socket only proves reachability.
+
 ## 2026-12-27 — Gesture colours travel with the spoken words
 
 Use the same measured slices for colour and loudness. The live spectrum can
