@@ -4,7 +4,7 @@
 
 A nil bundle identifier alone cannot distinguish an unbundled AppKit tool
 from a missing foreground app. Preserve existing ordinary-input proof only
-for an active, regular, matching bare process. Never grant proof from an
+for an active, matching bare process (regular or accessory). Never grant proof from an
 activation or socket press. Unknown, login, screen saver, sleep and inactive
 sessions stay closed. The normal edge log runs after admission, so its silence
 cannot establish whether a blocked down arrived. Use the rate-limited refusal
@@ -13,7 +13,8 @@ log for safe desktop attempts. A listening socket only proves reachability.
 A background-only AppKit fixture reported no identifier. Its bundle and
 executable URLs compared unequal even though both pointed at the same file.
 Compare standardized file URLs. Verify the real metadata separately from
-the active-session guard. The fixture must stay in the background.
+the active-session guard. An accessory app can own the foreground without a
+Dock icon. Keep the test fixture itself inactive.
 
 ## 2026-12-27 — Gesture colours travel with the spoken words
 

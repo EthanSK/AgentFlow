@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 import Foundation
 import Darwin
@@ -233,13 +234,15 @@ struct PrimaryMouseInputTests {
     @Test func aStandaloneExecutableMayBeItsOwnBundleURL() {
         let tool = URL(fileURLWithPath: "/tmp/example-helper", isDirectory: false)
         let app = URL(fileURLWithPath: "/Applications/Example.app", isDirectory: true)
-        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: tool))
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: tool, policy: .regular))
         let sameFile = URL(fileURLWithPath: "/tmp/./example-helper", isDirectory: false)
-        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile))
-        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: nil))
-        #expect(!PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: app))
-        #expect(!PrimaryMouseForeground.isStandalone(executable: app, bundleURL: app))
-        #expect(!PrimaryMouseForeground.isStandalone(executable: nil, bundleURL: nil))
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile, policy: .regular))
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile, policy: .accessory))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile, policy: .prohibited))
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: nil, policy: .regular))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: app, policy: .regular))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: app, bundleURL: app, policy: .regular))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: nil, bundleURL: nil, policy: .regular))
     }
 
     @Test func foregroundToolPreservesProofButCannotGrantIt() {
