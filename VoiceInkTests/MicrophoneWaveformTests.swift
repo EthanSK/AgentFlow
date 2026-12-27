@@ -776,6 +776,10 @@ struct MicrophoneWaveformTests {
                     func draw(_ seconds: Double, _ name: String) throws -> NSBitmapImageRep {
                         let tint = RecorderWaveformTint.at(origin.addingTimeInterval(seconds),
                             pulse: seconds < 0.4 ? selection : screenshot, reducedMotion: reduced)
+                        if name == "normal" || name == "final" {
+                            #expect(tint == RecorderWaveformTint())
+                            #expect(tint.paint(in: EnvironmentValues()) == nil)
+                        }
                         let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
                             fillsAvailableWidth: true, reduceMotionForPreview: reduced, tint: tint)
                             .frame(width: size.width, height: size.height)
@@ -796,16 +800,32 @@ struct MicrophoneWaveformTests {
                     let final = try draw(2, "final")
                     let delta = changedRegion(blue, purple, hostSize: size, minimumDifference: 0.08)
                     #expect(delta.count > 0, "\(label) \(scale) \(reduced)")
-                    #expect(changedRegion(normal, final, hostSize: size, minimumDifference: 0).count == 0)
+                    // The same untinted gradient rendered twice differed by one
+                    // red step even on opaque pixels. For 3/255 alpha one step
+                    // becomes 85 in straight RGB. Compare the light visible on
+                    // the black card, keeping coverage and tint expiry exact.
+                    // Found and fixed by GPT-6.3 Astra.
+                    var biggestStep = 0
                     var alphaChange = 0
                     for y in 0..<normal.pixelsHigh {
                         for x in 0..<normal.pixelsWide {
-                            let a = normal.colorAt(x: x, y: y)?.alphaComponent
+                            guard let first = normal.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                                  let last = final.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                                Issue.record("Missing waveform pixel")
+                                return
+                            }
+                            let a = first.alphaComponent
                             if a != blue.colorAt(x: x, y: y)?.alphaComponent ||
-                                a != purple.colorAt(x: x, y: y)?.alphaComponent { alphaChange += 1 }
+                                a != purple.colorAt(x: x, y: y)?.alphaComponent ||
+                                a != last.alphaComponent { alphaChange += 1 }
+                            let difference = max(abs(first.redComponent - last.redComponent),
+                                                 abs(first.greenComponent - last.greenComponent),
+                                                 abs(first.blueComponent - last.blueComponent))
+                            biggestStep = max(biggestStep, Int((255 * a * difference).rounded()))
                         }
                     }
                     #expect(alphaChange == 0)
+                    #expect(biggestStep <= 2)
                 }
             }
         }
