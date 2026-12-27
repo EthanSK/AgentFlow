@@ -345,9 +345,10 @@ struct RecorderCaptureOutlineTests {
                         topOfNotch.read(bitmap, hostSize: hostSize, x: 300...800, y: 0.2...1.4)
                     }
                     let label = "\(style) switch=\(switchOn) \(name)"
-                    // Every band sits on the opaque card, so a dark reading cannot
-                    // come from sampling empty space beside it.
-                    #expect(edge.sampled > 0 && edge.opaqueFraction > 0.9, "\(label)")
+                    // The floating card now uses clear glass with at least half-strength
+                    // shading. An empty sample must still fail for either layout.
+                    let coverage = style == "mini" ? edge.coveredFraction : edge.opaqueFraction
+                    #expect(edge.sampled > 0 && coverage > 0.9, "\(label)")
 
                     let lit = switchOn && (name == "recording" || name == "typing" || name == "resumed" || name == "wont-paste")
                     if lit {
@@ -914,9 +915,14 @@ struct RecorderCaptureOutlineTests {
 /// from the single-hue Pause surface. — Claude Opus 5.5
 private struct EdgeBandReading {
     var sampled = 0
+    var covered = 0
     var opaque = 0
     var saturated = 0
     var hueBuckets = Set<Int>()
+
+    var coveredFraction: Double {
+        sampled == 0 ? 0 : Double(covered) / Double(sampled)
+    }
 
     var opaqueFraction: Double {
         sampled == 0 ? 0 : Double(opaque) / Double(sampled)
@@ -943,6 +949,7 @@ private struct EdgeBandReading {
             for column in stride(from: firstColumn, through: lastColumn, by: 2) {
                 guard let color = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { continue }
                 sampled += 1
+                if color.alphaComponent >= 0.45 { covered += 1 }
                 if color.alphaComponent > 0.9 { opaque += 1 }
                 let red = Double(color.redComponent)
                 let green = Double(color.greenComponent)

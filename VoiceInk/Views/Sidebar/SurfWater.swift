@@ -344,7 +344,7 @@ extension SurfSwell {
                                   seed: 31, span: offshore)
     /// Across the bottom of the window. Its deepest trough stays just in view, so there
     /// is always an edge there to watch.
-    static let near = SurfSwell(baseline: 750, height: 18, stretch: 1, period: 32, crest: 2.6, glow: 22, step: 14,
+    static let near = SurfSwell(baseline: 744, height: 18, stretch: 1, period: 32, crest: 2.6, glow: 22, step: 14,
                                 seed: 40, banking: 0.26)
     /// Closest of all. Only its crests rise into the window.
     static let nearest = SurfSwell(baseline: 763, height: 10, stretch: 1.3, period: 37, crest: 2.2, step: 16,
