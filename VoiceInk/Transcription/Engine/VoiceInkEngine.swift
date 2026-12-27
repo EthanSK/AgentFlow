@@ -1138,6 +1138,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             active.completionDisposition = completionDisposition
             active.autoSendDisposition = autoSendDisposition
             active.acknowledgeCaptureFinish()
+            let primaryFinish = PrimaryFinishActivity(session: active, destination: stopPasteDestination)
             let stopDelay = RecordingStopDelay.duration(
                 milliseconds: UserDefaults.standard.integer(forKey: RecordingStopDelay.preferenceKey),
                 state: active.liveRecordingState,
@@ -1215,6 +1216,11 @@ class VoiceInkEngine: NSObject, ObservableObject {
             active.phase = .transcribing
             active.liveRecordingState = .transcribing
             active.endLiveSelectionCapture()
+            // Only now may a focus change collapse the selection. Do not wait
+            // for transcription, ask for a target or delay the paste pipeline.
+            if active.completionDisposition == .normalDelivery && !active.shouldCancel {
+                primaryFinish?.publish()
+            }
             // Realtime remains HUD-only while capture is live. At the irreversible
             // stop boundary, however, persist the last HUD text beside the original
             // WAV before starting asynchronous finalization. This is local recovery

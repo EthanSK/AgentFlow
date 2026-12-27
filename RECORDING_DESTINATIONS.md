@@ -1,5 +1,15 @@
 # Recording destination controls (VoiceInk++)
 
+## Stop and typing-box submit
+
+After ordinary Primary Stop or typing-box submit seals the live selection,
+Agent Flow publishes a one-way `com.ethansk.agentflow.primaryFinishing.v1`
+activity signal with the process ID, monotonic time and aggregate input counters.
+Model Bar alone may use it to check the focused Conversation. No input, app,
+selection text or mode travels with it. No reply is expected. The existing
+selection delay during recording, system paste and single send remain independent.
+Cancel, clipboard-only, paused, Next and queued Codex finishes do not signal.
+
 ## Current timing — the original send, with two short Codex follow-ups
 
 On 2026-12-07 Ethan superseded the repeated-Enter experiment and requested the

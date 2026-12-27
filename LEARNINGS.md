@@ -1,5 +1,9 @@
 # Learnings
 
+## 2026-12-27 — A finished selection and capture shutdown have different owners
+
+A capture-stopped event also occurs for cancellation. Preserve the real audio tail and let the final live selection freeze before announcing normal Primary finish. Keep target discovery out of the recorder and never use the notification to retry paste or Return.
+
 ## 2026-12-27 — Gesture colours travel with the spoken words
 
 Use the same measured slices for colour and loudness. The live spectrum can

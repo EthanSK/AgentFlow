@@ -13,6 +13,55 @@ import Combine
 /// shared Recorder, and a cooperative quit waits for a start that has no card yet.
 @Suite(.serialized)
 struct RecordingStopSafetyTests {
+    @Test @MainActor func normalStopAndTypingSubmitPublishOnlyAnActivityEdge() throws {
+        let session = RecordingSession(phase: .recording)
+        session.liveRecordingState = .recording
+        for choice in [RecordingAutoSendDisposition.configured, .commandEnterOnce] {
+            session.autoSendDisposition = choice
+            let finish = try #require(PrimaryFinishActivity(session: session, destination: .primaryCurrentInput))
+            let note = finish.notification(now: 3.0)
+            #expect(note.name.rawValue == "com.ethansk.agentflow.primaryFinishing.v1")
+            #expect(note.object == nil)
+            let info = try #require(note.userInfo)
+            #expect(Set(info.keys) == Set<AnyHashable>(["version", "providerPid", "uptime", "keys", "presses"]))
+            #expect(info["version"] as? Int == 1)
+            #expect(info["providerPid"] as? Int == Int(ProcessInfo.processInfo.processIdentifier))
+            #expect(info["uptime"] as? Double == 3)
+            #expect(info["keys"] is Int && info["presses"] is Int)
+        }
+        let engine = try source("VoiceInk/Transcription/Engine/VoiceInkEngine.swift")
+        let accepted = try #require(engine.range(of: "let primaryFinish = PrimaryFinishActivity("))
+        let sealed = try #require(engine.range(of: "active.endLiveSelectionCapture()", range: accepted.upperBound..<engine.endIndex))
+        let sent = try #require(engine.range(of: "primaryFinish?.publish()"))
+        #expect(sealed.upperBound < sent.lowerBound)
+        #expect(engine.components(separatedBy: "primaryFinish?.publish()").count == 2)
+    }
+
+    @Test @MainActor func unrelatedOrCancelledStopsDoNotSignalPrimaryFinish() {
+        let session = RecordingSession(phase: .recording)
+        session.liveRecordingState = .recording
+        func allowed(_ destination: RecordingPasteDestination = .primaryCurrentInput) -> Bool {
+            PrimaryFinishActivity(session: session, destination: destination) != nil
+        }
+        #expect(!allowed(.recordingStart))
+        #expect(!allowed(.focusedDuringTranscription))
+        session.completionDisposition = .clipboardOnly
+        #expect(!allowed())
+        session.completionDisposition = .normalDelivery
+        session.useCase = .assistantFollowUp
+        #expect(!allowed())
+        session.useCase = .newSession
+        session.liveRecordingState = .paused
+        #expect(!allowed())
+        session.liveRecordingState = .recording
+        session.skipPostProcessing = true
+        #expect(!allowed())
+        session.skipPostProcessing = false
+        #expect(allowed())
+        session.shouldCancel = true
+        #expect(!allowed())
+    }
+
     @Test @MainActor func oldCardCancellationNeverTargetsTheLiveRecording() async throws {
         let schema = Schema([Transcription.self])
         let container = try ModelContainer(for: schema, configurations:
