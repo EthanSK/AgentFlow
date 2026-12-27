@@ -355,6 +355,73 @@ struct PrimaryMouseInputTests {
         #expect(gate.isReady)
     }
 
+    @Test func freshDownDuringStopChainsOnceAndNeverStopsTheNewSession() {
+        for source in PrimaryMouseCommand.Source.allCases {
+            var presses = PrimaryMousePressCoordinator()
+            let old = UUID(), new = UUID()
+            let closing = PrimaryMousePressCoordinator.Context.finishing(old)
+            let handoff = RecordingStartHandoff(sessionID: old, beganAt: 10)
+            let barrier = ActiveRecordingDeliveryBarrier()
+            barrier.beginCapture(owner: old)
+            var starts = 0
+            // The reported press reached the socket 443 ms into a 600 ms tail.
+            #expect(presses.receive(command(.down, source: source), eventTime: 10.443, context: closing) == .startOnDown)
+            #expect(handoff.accept(at: 10.443) {
+                starts += 1
+                barrier.beginCapture(owner: new)
+            })
+            #expect(presses.receive(command(.down, source: source), eventTime: 10.45, context: closing) == .ignored)
+            #expect(!handoff.accept(at: 10.55) { starts += 1 })
+            #expect(starts == 0)
+            handoff.finish(at: 10.64)
+            #expect(barrier.activeCaptureOwners == Set([old, new]))
+            barrier.endCapture(owner: old)
+            #expect(barrier.isDeliveryBlocked)
+            #expect(presses.receive(command(.up, source: source), eventTime: 10.75, context: .capture(new)) == .consumedStartRelease)
+            handoff.finish(at: 10.8)
+            #expect(starts == 1)
+            #expect(presses.receive(command(.down, source: source), eventTime: 11, context: .capture(new)) == .armed)
+            #expect(presses.receive(command(.up, source: source), eventTime: 11.1, context: .capture(new)) == .primaryOnRelease)
+        }
+    }
+
+    @Test func stopHandoffConsumesEarlyUpAndRejectsOldHeldRelease() {
+        var presses = PrimaryMousePressCoordinator()
+        let old = UUID()
+        #expect(presses.receive(command(.down), eventTime: 1, context: .capture(old)) == .armed)
+        #expect(presses.receive(command(.up), eventTime: 1.2, context: .finishing(old)) == .ignored)
+        #expect(presses.receive(command(.down), eventTime: 1.4, context: .finishing(old)) == .startOnDown)
+        #expect(presses.receive(command(.up), eventTime: 1.5, context: .finishing(old)) == .consumedStartRelease)
+    }
+
+    @Test func staleOrCanceledStopNeverRunsAChainedStart() {
+        var starts = 0
+        for age in [-0.01, 2.01, .infinity, .nan] as [Double] {
+            let closing = RecordingStartHandoff(sessionID: UUID(), beganAt: 1)
+            #expect(!closing.accept(at: 0.98) { starts += 1 })
+            #expect(closing.accept(at: 1.2) { starts += 1 })
+            closing.finish(at: 1.2 + age)
+            closing.finish(at: 1.3)
+        }
+        let canceled = RecordingStartHandoff(sessionID: UUID(), beganAt: 1)
+        #expect(canceled.accept(at: 1.1) { starts += 1 })
+        canceled.cancel()
+        #expect(!canceled.accept(at: 1.2) { starts += 1 })
+        canceled.finish(at: 1.3)
+        #expect(starts == 0)
+    }
+
+    @Test func chainedPressKeepsTheKeyboardMouseDuplicateFilter() async {
+        let handler = RecordingShortcutModeHandler(
+            canHandleShortcutAction: { false }, isRecorderVisible: { true },
+            recordingState: { .recording }, toggleRecorderPanel: { _, _ in Issue.record("Unexpected toggle") },
+            cancelRecording: { Issue.record("Unexpected cancel") }
+        )
+        #expect(handler.acceptChainedPress(at: 20))
+        #expect(!handler.acceptChainedPress(at: 20.01))
+        #expect(handler.acceptChainedPress(at: 20.3))
+    }
+
     @Test func primaryMousePressesDuringAcceptedStopTailDoNotSelectClipboardOnly() async {
         var canAcceptStop = false // The first Stop has already committed, but capture is still open.
         var captureID = UUID()

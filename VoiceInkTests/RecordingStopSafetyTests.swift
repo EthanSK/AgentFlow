@@ -233,6 +233,27 @@ struct RecordingStopSafetyTests {
         #expect(RecordingStopDelay.clampedMilliseconds(Int.max) == RecordingStopDelay.maximumMilliseconds)
     }
 
+    @Test func chainedStartUsesTheCompletedStopsQueueBoundaryAndNeverAToggle() throws {
+        let engine = try source("VoiceInk/Transcription/Engine/VoiceInkEngine.swift")
+        let begin = try #require(engine.range(of: "primaryStartHandoff = handoff"))
+        let wait = try #require(engine.range(of: "try await delay.value"))
+        let close = try #require(engine.range(of: "await recorder.stopRecording(", range: begin.upperBound..<engine.endIndex))
+        let enqueue = try #require(engine.range(of: "enqueueTranscription(for: active, transcription: transcription)"))
+        let finish = try #require(engine.range(of: "handoff.finish(at:"))
+        #expect(begin.lowerBound < wait.lowerBound && wait.lowerBound < close.lowerBound)
+        #expect(close.lowerBound < enqueue.lowerBound && enqueue.lowerBound < finish.lowerBound)
+        let shortcuts = try source("VoiceInk/Shortcuts/RecordingShortcutManager.swift")
+        let request = try #require(shortcuts.range(of: "private func requestChainedStart("))
+        let end = try #require(shortcuts.range(of: "private func receivePrimaryMouseEvent("))
+        let start = shortcuts[request.lowerBound..<end.lowerBound]
+        #expect(start.contains("reserveRecordingStart(committedVoice: true)"))
+        #expect(start.contains("toggleRecorderPanel(reservedStartRequestID: id)"))
+        #expect(start.contains("primaryMouseReceiver.isCurrent"))
+        #expect(start.contains("PrimaryMouseSessionGate.shared.readiness.isReady"))
+        #expect(shortcuts.contains("requestChainedStart(eventTime: eventTime, mouse: nil)"))
+        #expect(shortcuts.contains("requestChainedStart(eventTime: event.receivedAt, mouse: event)"))
+    }
+
     @Test func recordingStopDelayPrecedesStreamAndAudioFinalizationAndCanBeCanceled() throws {
         let engine = try source("VoiceInk/Transcription/Engine/VoiceInkEngine.swift")
         let toggle = try #require(engine.range(of: "    func toggleRecord("))

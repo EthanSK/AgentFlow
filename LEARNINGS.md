@@ -1,5 +1,14 @@
 # Learnings
 
+## 2026-12-27 — A new press during the microphone tail belongs to the next recording
+
+An accepted Stop still shows a recording until the configured audio tail ends.
+Both physical edges can reach the receiver and the shortcut guard can still
+discard the press. Treat a fresh Primary down in that interval as one Start,
+consume its release even across a session change and reserve before releasing
+the old delivery barrier. Never replay a toggle. Preserve the Stop’s original
+destination and the later pending-transcript double-click gesture.
+
 ## 2026-12-27 — Check the motion of the water itself
 
 The surfer and spray can move while both edges of the sea look still. Compare

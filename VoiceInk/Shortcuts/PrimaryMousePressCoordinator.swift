@@ -55,6 +55,9 @@ struct PrimaryMouseCommand: Equatable, Sendable {
 struct PrimaryMousePressCoordinator {
     enum Context: Equatable {
         case idle
+        // Once Stop is accepted, a NEW down means the next dictation. Never
+        // turn an up from a press held over that boundary into another Start.
+        case finishing(UUID)
         // startID survives the synchronous reservation -> starting -> recording
         // handoff. A release must never act on a different recording's identity.
         case capture(UUID)
@@ -123,7 +126,11 @@ struct PrimaryMousePressCoordinator {
             return .canceled
         case .down:
             guard cycles[command.source] == nil else { return .ignored }
-            let starts = context == .idle
+            let starts: Bool
+            switch context {
+            case .idle, .finishing: starts = true
+            case .capture, .pending, .unavailable: starts = false
+            }
             // Two physical controls pressed together can remain held long after
             // Start's down. Anchor duplicate protection on that accepted down,
             // not their later ups, or the second up would unexpectedly Stop.
@@ -146,7 +153,7 @@ struct PrimaryMousePressCoordinator {
             guard context == cycle.context else { return .ignored }
             switch context {
             case .capture, .pending: return .primaryOnRelease
-            case .idle, .unavailable: return .ignored
+            case .idle, .finishing, .unavailable: return .ignored
             }
         }
     }

@@ -272,6 +272,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     }
     private var typingFocusStartID: UUID?
     private var voiceStop = RecordingStopControl()
+    private(set) var primaryStartHandoff: RecordingStartHandoff?
 
     var lastRecordingStopAt: TimeInterval? { voiceStop.lastStopAt }
     var hasRequestedRecordingStop: Bool {
@@ -1024,6 +1025,9 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return nil
         }
 
+        // Another accepted Start during hardware teardown wins permanently,
+        // even if that reservation is subsequently cancelled.
+        primaryStartHandoff = nil
         reservedCodexSendID = codexSend == nil ? nil : requestID
         // The four-key typing chord reserves delivery, not microphone capture.
         // Bind its intent before this boundary so starting typing neither kills
@@ -1125,6 +1129,15 @@ class VoiceInkEngine: NSObject, ObservableObject {
         if let active = activeRecordingSession {
             guard !active.shouldCancel, active.pendingStopDelay == nil else { return false }
             _ = voiceStop.request(active.startID, sentAt: Date().timeIntervalSince1970, ready: true)
+            // The accepted Stop owns the full tail and its original destination.
+            // A fresh physical press may request the next mic, never edit this job.
+            let handoff = active.liveRecordingState == .recording && !active.microphoneOff
+                ? RecordingStartHandoff(sessionID: active.id, beganAt: ProcessInfo.processInfo.systemUptime)
+                : nil
+            primaryStartHandoff = handoff
+            defer {
+                if primaryStartHandoff === handoff { primaryStartHandoff = nil }
+            }
             recorder.requestVoiceRestoration()
             // Release the exact browser video at the accepted Stop. AUHAL and
             // realtime still capture the full configured tail independently.
@@ -1300,6 +1313,13 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
                     active.pipelineTranscriptionID = transcription.id
                     enqueueTranscription(for: active, transcription: transcription)
+                    // The WAV is closed and the previous job owns its FIFO place.
+                    // Reserve synchronously BEFORE ending its delivery barrier, so
+                    // Return cannot slip between these two dictations. No wait for text.
+                    if let handoff, primaryStartHandoff === handoff {
+                        primaryStartHandoff = nil
+                        handoff.finish(at: ProcessInfo.processInfo.systemUptime)
+                    }
                     // Numeric stop-stage receipt (milliseconds plus session ID only).
                     // stopPrepMs: synchronous state flips, snapshot freeze and derived-
                     // state publish; micTransitionMs: the in-flight mic enable settling;
@@ -2651,6 +2671,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     //     remains a distinct ordinary canceled record. The card is removed when the pipeline
     //     unwinds; here we just flag + mark it cancelling.
     func cancelSession(_ session: RecordingSession) async {
+        if primaryStartHandoff?.sessionID == session.id { primaryStartHandoff = nil }
         if session.phase == .recording {
             // A re-press while Start is still opening the mic is an accepted
             // Cancel. Revoke its pending Voice changes before capture cleanup.
@@ -2729,6 +2750,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return
         }
         clearNoPasteOutlineFeedback(suppressBefore: Date())
+        primaryStartHandoff = nil
         isResettingRecordingSession = true
         defer { isResettingRecordingSession = false }
 

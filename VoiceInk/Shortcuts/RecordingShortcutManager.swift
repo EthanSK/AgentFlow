@@ -257,6 +257,7 @@ class RecordingShortcutManager: ObservableObject {
     }
 
     private var primaryMouseContext: PrimaryMousePressCoordinator.Context {
+        if let handoff = engine.primaryStartHandoff { return .finishing(handoff.sessionID) }
         if let id = engine.primaryMouseCaptureStartID { return .capture(id) }
         if let id = engine.pendingClipboardOnlySessionID ?? engine.sessions.last?.id {
             return .pending(id)
@@ -272,6 +273,7 @@ class RecordingShortcutManager: ObservableObject {
         gate.startObserving()
         gate.onChange = { [weak self] ready in
             guard let self else { return }
+            if !ready { self.engine.primaryStartHandoff?.cancel() }
             let enabled = self.primaryMouseReceiver.setEnabled(
                 ready && self.primaryRecordingShortcutMode == .toggle
             )
@@ -331,11 +333,41 @@ class RecordingShortcutManager: ObservableObject {
         }
     }
 
+    // Register before any Task hop: the mic can finish closing between down
+    // and up. A restart is directional; it is never a delayed toggle.
+    private func requestChainedStart(eventTime: TimeInterval, mouse: PrimaryMouseCommandReceiver.Event?) {
+        guard let handoff = engine.primaryStartHandoff,
+              eventTime >= handoff.beganAt,
+              PrimaryMouseSessionGate.shared.readiness.isReady,
+              shortcutModeHandler.acceptChainedPress(at: eventTime) else { return }
+        let generation = shortcutMonitor.callbackGeneration
+        let accepted = handoff.accept(at: eventTime) { [weak self] in
+            guard let self, self.primaryRecordingShortcutMode == .toggle,
+                  PrimaryMouseSessionGate.shared.readiness.isReady,
+                  self.engine.recordingState == .idle, !self.engine.hasPendingRecordingStart,
+                  self.shortcutMonitor.callbackGeneration == generation,
+                  mouse.map({ self.primaryMouseReceiver.isCurrent($0) }) ?? true,
+                  let id = self.engine.reserveRecordingStart(committedVoice: true) else { return }
+            if mouse != nil { self.primaryMouseOwnedStartID = id }
+            logger.notice("Primary restart reserved after microphone close")
+            Task { @MainActor [self] in
+                guard PrimaryMouseSessionGate.shared.readiness.isReady,
+                      self.shortcutMonitor.callbackGeneration == generation,
+                      mouse.map({ self.primaryMouseReceiver.isCurrent($0) }) ?? true else {
+                    self.engine.cancelRecordingStartReservation(id)
+                    return
+                }
+                await self.recorderUIManager.toggleRecorderPanel(reservedStartRequestID: id)
+            }
+        }
+        if accepted { logger.notice("Primary restart accepted during microphone close") }
+    }
+
     private func receivePrimaryMouseEvent(_ event: PrimaryMouseCommandReceiver.Event) {
         guard primaryMouseReceiver.isCurrent(event),
               primaryRecordingShortcutMode == .toggle else { return }
         let age = ProcessInfo.processInfo.systemUptime - event.receivedAt
-        guard age >= 0, age <= 2 else {
+        guard age >= 0, age <= RecordingStartHandoff.maximumInputAge else {
             primaryMousePresses.reset()
             return // Do not replay obsolete input after a stalled main run loop.
         }
@@ -344,6 +376,10 @@ class RecordingShortcutManager: ObservableObject {
             event.command, eventTime: event.receivedAt, context: context
         )
         shortcutModeHandler.logPrimaryMouseEvent(event, decision: decision)
+        if decision == .startOnDown, case .finishing = context {
+            requestChainedStart(eventTime: event.receivedAt, mouse: event)
+            return
+        }
         guard decision == .startOnDown || decision == .primaryOnRelease else { return }
         guard primaryMouseActionsInFlight < 32 else {
             primaryMousePresses.reset()
@@ -508,6 +544,13 @@ class RecordingShortcutManager: ObservableObject {
                     && shortcuts[$0]?.modifierFlags == [.shift, .option, .command]
             }),
             onKeyDown: { [weak self] action, eventTime in
+                let chaining = MainActor.assumeIsolated {
+                    guard let self, action == .primaryRecording, self.recordingMode(for: action) == .toggle,
+                          self.engine.primaryStartHandoff != nil else { return false }
+                    self.requestChainedStart(eventTime: eventTime, mouse: nil)
+                    return true
+                }
+                if chaining { return }
                 // Bind presentation intent to the reservation made by this exact
                 // keyboard press. Mouse starts and active-session stop presses
                 // cannot inherit a Command modifier from an unrelated gesture.
@@ -1464,6 +1507,14 @@ final class RecordingShortcutModeHandler {
         FocusLockService.shared.clearLock()
     }
 
+    func acceptChainedPress(at time: TimeInterval) -> Bool {
+        guard !isShortcutPressed, interruptedRecordingActions.isEmpty,
+              time > (suppressPrimaryIdlePressUntil ?? -.infinity) else { return false }
+        return !primaryDuplicateChordCoalescer.shouldCoalesce(
+            action: .primaryRecording, mode: .toggle, eventTime: time
+        )
+    }
+
     func logPrimaryMouseReadiness(_ ready: Bool) {
         vippLog.notice("primary mouse: readiness ready=\(ready, privacy: .public) protocolVersion=1")
     }
@@ -1495,8 +1546,8 @@ final class RecordingShortcutModeHandler {
             vippLog.notice("primary mouse: activation ignored reason=keyboardHeld")
             return
         }
-        // Stop owns the remaining mic tail. A rejected press cannot advance
-        // Primary's duplicate filter or start a burst for the next capture.
+        // New downs during the mic tail already took the Start-only path.
+        // A late release must never rewrite that Stop or begin another burst.
         if recordingState().isRecordingOrPaused && !canHandleShortcutAction() { return }
         guard !primaryDuplicateChordCoalescer.shouldCoalesce(
             action: .primaryRecording, mode: .toggle, eventTime: eventTime
