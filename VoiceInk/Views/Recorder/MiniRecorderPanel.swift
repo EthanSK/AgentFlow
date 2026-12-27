@@ -222,7 +222,7 @@ struct RecorderPanelHeightSync: NSViewRepresentable {
                 mini.applyPlacement(contentHeight: coordinator.desiredHeight)
                 // A manually positioned card reports its actual window envelope.
                 // The automatic layout still tracks the shorter visible content.
-                if mini.placement?.choice != nil { return }
+                if mini.placement?.hasAdjustedFrame == true { return }
             } else {
                 let frame = Self.resizedFrame(
                     panel.frame, desiredHeight: coordinator.desiredHeight, edge: edge,
@@ -269,7 +269,7 @@ class MiniRecorderPanel: NSPanel {
             || abs(frame.width - proposed.width) > tolerance || abs(frame.height - proposed.height) > tolerance {
             setFrame(proposed, display: true)
         }
-        if placement.choice != nil { notifyIfMoved() } else { previousEnvelope = nil }
+        if placement.hasAdjustedFrame { notifyIfMoved() } else { previousEnvelope = nil }
     }
 
     private var previousEnvelope: NSRect?

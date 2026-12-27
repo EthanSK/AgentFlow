@@ -658,7 +658,9 @@ struct SurfThemeTests {
             let tide = try #require(moving(scene, "sets").first?.clip.values as? [NSValue])
             // Crests reach 1.24 of a swell's height and troughs 0.76.
             let near = SurfSwell.near
-            let trough: CGFloat = near.baseline + 0.76 * near.height
+            // The near edge follows the bank. Check its lowest point, even at high tide.
+            let bank = try #require((0...950).map { near.restHeight(CGFloat($0)) }.max())
+            let trough = bank + 0.76 * near.height
             let lows = tide.map { value -> CGFloat in
                 let lift = value.caTransform3DValue
                 return lift.m42 + lift.m22 * trough
