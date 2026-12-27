@@ -1165,6 +1165,15 @@ struct MicrophoneWaveformTests {
         let outlineOff = try #require(UserDefaults(suiteName: suiteName))
         outlineOff.set(false, forKey: RecorderCaptureOutlinePreference.preferenceKey)
         defer { outlineOff.removePersistentDomain(forName: suiteName) }
+        // Both real cards also draw the focused app's icon on the far right. A
+        // different frontmost app between two frames of silence would look like
+        // sound outside the meter. Keep that input fixed in this test process
+        // without activating any app or excluding pixels. — GPT-6.3 Astra
+        let focus = ActiveWindowService.shared
+        let previousApp = focus.currentApplication
+        let fixtureApp = NSRunningApplication.current
+        defer { focus.currentApplication = previousApp }
+        focus.currentApplication = fixtureApp
         let recorder = WaveformFixtureRecorder()
         let assistant = AssistantSession()
         let state = WaveformCardState()
@@ -1215,6 +1224,11 @@ struct MicrophoneWaveformTests {
                     recorder.audioMeter = meter
                     host.layoutSubtreeIfNeeded()
                     try await Task.sleep(for: .milliseconds(250))
+                    // The workspace observer can publish a new icon during the
+                    // suspension above. Reset before synchronous layout and capture.
+                    if focus.currentApplication != fixtureApp {
+                        focus.currentApplication = fixtureApp
+                    }
                     host.layoutSubtreeIfNeeded()
                     let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                     host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -1314,7 +1328,8 @@ struct MicrophoneWaveformTests {
 
                 // After loud sound, silence redraws exactly the original quiet card: no
                 // leftover bars, and nothing else on the card moved between renders.
-                #expect(changedRegion(silent, silentAgain, hostSize: size).count == 0, "\(label)")
+                let residual = changedRegion(silent, silentAgain, hostSize: size)
+                #expect(residual.count == 0, "\(label) after silence: \(residual)")
 
                 // Measure in recorder points, before the HUD scale.
                 let everything = changedRegion(silent, loud, hostSize: size).scaled(by: 1 / scale)
@@ -1344,7 +1359,7 @@ struct MicrophoneWaveformTests {
                 let vowelFrame = try #require(sample.spectrum)
                 let together = try await render("joined-voice", joined(spoken, vowelFrame))
                 let row = changedRegion(silent, together, hostSize: size).scaled(by: 1 / scale)
-                #expect(row.minX >= everything.minX - 3 && row.maxX <= everything.maxX + 2, "\(label)")
+                #expect(row.minX >= everything.minX - 3 && row.maxX <= everything.maxX + 2, "\(label) joined \(row), loud \(everything)")
                 #expect(row.width >= everything.width * 0.85, "\(label) joined width \(row.width)")
                 #expect(row.height <= AudioVisualizerLayout.height + 2, "\(label) height \(row.height)")
                 // Once he stops, the spectrum rests and only the trail is still visible.
