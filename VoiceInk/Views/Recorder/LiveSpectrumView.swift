@@ -9,12 +9,13 @@ import SwiftUI
 /// back in that colour, which leaves the shape of a syllable visible as it ends.
 ///
 /// Edges stay sharp: Ethan removed blur and colour bleeding from the recorder outline.
-/// Nothing here has a clock. A frame is drawn only when Recorder publishes a changed
-/// measurement, and Reduce Motion drops the lingering layer. — Claude Opus 5.6
+/// The recorder's existing meter tick also lets a gesture tint fade in silence.
+/// Reduce Motion omits the trail and holds a still colour. — GPT-6.3 Astra
 struct LiveSpectrumView: View {
     let spectrum: SpectrumFrame
     let core: Color
     let showsAfterglow: Bool
+    var waveformTint = RecorderWaveformTint()
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -41,11 +42,14 @@ struct LiveSpectrumView: View {
         // the whole slot, so height alone decides how much colour a column reaches.
         var voice: [GraphicsContext.Shading] = []
         var glow: [GraphicsContext.Shading] = []
-        for tint in LiveSpectrumTint.colors {
+        let paint = waveformTint.paint(in: context.environment)
+        let centre = paint?.core(core, in: context.environment) ?? core
+        for (index, base) in LiveSpectrumTint.colors.enumerated() {
+            let tint = paint?.mix(LiveSpectrumTint.components[index]) ?? base
             let gradient = Gradient(stops: [
                 Gradient.Stop(color: tint, location: 0.20),
-                Gradient.Stop(color: core, location: 0.45),
-                Gradient.Stop(color: core, location: 0.55),
+                Gradient.Stop(color: centre, location: 0.45),
+                Gradient.Stop(color: centre, location: 0.55),
                 Gradient.Stop(color: tint, location: 0.80)
             ])
             voice.append(context.resolve(GraphicsContext.Shading.linearGradient(

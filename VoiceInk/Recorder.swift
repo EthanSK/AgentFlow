@@ -53,11 +53,25 @@ class Recorder: NSObject, ObservableObject {
     private let mediaController = MediaController.shared
     private let playbackController = PlaybackController.shared
     @Published var audioMeter = AudioMeter.silent
+    let wandLevelRelay = WandRecordingLevelRelay()
     /// The single authoritative recent-sound history that every mirrored Mini/Notch
     /// waveform draws from, via `audioMeter`. Fixed size whatever the recording length.
     /// — Claude Opus 5.5
     private var levelHistory = MicrophoneLevelHistory()
     private var spectrum: MicrophoneSpectrum?
+    // The waveform only needs a deadline, never the highlight or screenshot.
+    // All mirrors share the existing 33 ms meter tick. — GPT-6.3 Astra
+    private var waveformRefreshEnd: Date?
+
+    /// The colour and its final redraw share one time source. Native panel
+    /// tests can hold it still while the view finishes layout. — GPT-6.3 Astra
+    var waveformFrameDate: Date { .now }
+
+    func refreshWaveformThrough(_ deadline: Date) {
+        guard deadline > waveformFrameDate, deadline > (waveformRefreshEnd ?? .distantPast) else { return }
+        waveformRefreshEnd = deadline
+    }
+
     private var audioMeterUpdateTimer: DispatchSourceTimer?
     /// Idle preparation stays below UI work; Start/first enable/Resume explicitly
     /// request interactive scheduling on this same FIFO hardware queue.
@@ -782,6 +796,7 @@ class Recorder: NSObject, ObservableObject {
     private func stopAudioMeter() {
         audioMeterUpdateTimer?.cancel()
         audioMeterUpdateTimer = nil
+        waveformRefreshEnd = nil
     }
 
     private func resetAudioMeter() {
@@ -850,12 +865,23 @@ class Recorder: NSObject, ObservableObject {
     ///
     /// Use a single spectrum per tick or the measured history from the original meter.
     private func updateAudioMeter() {
+        // Equal frames and missing buffers normally publish nothing. During a
+        // short colour fade, refresh the status row through the first untinted
+        // tick too. Never manufacture a different sound level or run a second timer.
+        var published = false
+        defer {
+            if let until = waveformRefreshEnd {
+                if waveformFrameDate >= until { waveformRefreshEnd = nil }
+                if !published { objectWillChange.send() }
+            }
+        }
         guard let recorder = recorder else { return }
 
         // Sample on the display queue itself: a dispatch timer coalesces missed ticks, so
         // old waveform frames cannot pile up behind transcript layout. A coalesced tick is
         // not lost audio either: the drained window simply covers the longer span.
         let window = recorder.drainMeterWindow()
+        wandLevelRelay.observe(window)
         // No buffer arrived: keep the last frame rather than move without sound.
         let meter: AudioMeter
         if let spectrum {
@@ -868,6 +894,7 @@ class Recorder: NSObject, ObservableObject {
         // Silence after silence would redraw identical pixels on every mirrored panel.
         // — Claude Opus 5.5
         if meter != audioMeter {
+            published = true
             audioMeter = meter
         }
     }

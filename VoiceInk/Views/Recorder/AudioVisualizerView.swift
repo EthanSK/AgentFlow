@@ -10,6 +10,7 @@ struct AudioVisualizer: View {
     let color: Color
     let isActive: Bool
     let fillsAvailableWidth: Bool
+    let tint: RecorderWaveformTint
     /// Lets hosted renders exercise the Reduce Motion branch without changing the user's
     /// system setting, as RecorderCaptureOutline does. Real panels leave it nil.
     /// — Claude Opus 5.5
@@ -18,12 +19,14 @@ struct AudioVisualizer: View {
 
     init(
         audioMeter: AudioMeter, color: Color, isActive: Bool,
-        fillsAvailableWidth: Bool = false, reduceMotionForPreview: Bool? = nil
+        fillsAvailableWidth: Bool = false, reduceMotionForPreview: Bool? = nil,
+        tint: RecorderWaveformTint = RecorderWaveformTint()
     ) {
         self.audioMeter = audioMeter
         self.color = color
         self.isActive = isActive
         self.fillsAvailableWidth = fillsAvailableWidth
+        self.tint = tint
         self.reduceMotionForPreview = reduceMotionForPreview
     }
 
@@ -36,7 +39,8 @@ struct AudioVisualizer: View {
         let slidesWithCapturedAudio = !(reduceMotionForPreview ?? systemReduceMotion)
         Group {
             if isActive, let spectrum = audioMeter.spectrum {
-                LiveSpectrumView(spectrum: spectrum, core: color, showsAfterglow: slidesWithCapturedAudio)
+                LiveSpectrumView(spectrum: spectrum, core: color, showsAfterglow: slidesWithCapturedAudio,
+                                 waveformTint: tint)
             } else {
                 Canvas { context, size in
                     // Canvas already has the size assigned by the control row. Avoid
@@ -46,10 +50,13 @@ struct AudioVisualizer: View {
                         slidesWithCapturedAudio: slidesWithCapturedAudio
                     )
                     context.clip(to: Path(CGRect(origin: .zero, size: size)))
+                    let ink = isActive
+                        ? tint.paint(in: context.environment)?.core(color, in: context.environment) ?? color
+                        : color
                     for bar in bars {
                         context.fill(
                             Path(roundedRect: bar.frame, cornerRadius: bar.frame.width / 2),
-                            with: .color(color.opacity(bar.opacity))
+                            with: .color(ink.opacity(bar.opacity))
                         )
                     }
                 }

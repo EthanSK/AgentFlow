@@ -152,6 +152,53 @@ struct PrimaryMouseInputTests {
         receiver.stop()
     }
 
+    @Test func blockedWandPressOnlyHintsOnceAndNeverReplays() async throws {
+        let directory = "/private/tmp/vipp-hint-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let path = directory + "/p.sock"
+        let receiver = PrimaryMouseCommandReceiver(path: path)
+        var hints = 0
+        var events: [PrimaryMouseCommand] = []
+        try receiver.start(onBlockedWand: { hints += 1 }) { events.append($0.command) }
+        defer { receiver.stop() }
+        func send(_ source: String, _ phase: String) throws {
+            let payload = Data(#"{"version":1,"action":"primaryRecordingMouse","source":"\#(source)","phase":"\#(phase)"}"#.utf8)
+            try sendTestDatagram(to: path, payload: payload)
+        }
+        try send("wand", "up")
+        try send("wand", "cancel")
+        try send("corsair", "down")
+        try send("razer", "down")
+        try send("unknown", "down")
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(hints == 0 && events.isEmpty)
+        for _ in 0..<7 { try send("wand", "down") }
+        for _ in 0..<100 where hints == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(hints == 1 && events.isEmpty)
+        #expect(receiver.setEnabled(true))
+        try send("wand", "down")
+        for _ in 0..<100 where events.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(hints == 1 && events == [command(.down, source: .wand)])
+    }
+
+    @Test func wandHintOnlyWhileOrdinaryInputCanUnlockRecording() {
+        var gate = PrimaryMouseSessionReadiness()
+        let app = "test.frontmost"
+        #expect(!gate.waitingForInput(frontmostBundle: nil))
+        #expect(!gate.waitingForInput(frontmostBundle: "com.apple.loginwindow"))
+        #expect(!gate.waitingForInput(frontmostBundle: "com.apple.ScreenSaver.Engine"))
+        #expect(gate.waitingForInput(frontmostBundle: app))
+        gate.resign()
+        #expect(!gate.waitingForInput(frontmostBundle: app))
+        gate.becomeActive()
+        gate.sleep()
+        #expect(!gate.waitingForInput(frontmostBundle: app))
+        gate.wake()
+        #expect(gate.waitingForInput(frontmostBundle: app))
+        gate.ordinaryInput(frontmostBundle: app)
+        #expect(!gate.waitingForInput(frontmostBundle: app))
+    }
+
     @Test func primaryMouseStartingReleaseCannotCancelSlowStartup() {
         var presses = PrimaryMousePressCoordinator()
         #expect(presses.receive(command(.down), eventTime: 10, context: .idle) == .startOnDown)

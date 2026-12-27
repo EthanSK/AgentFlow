@@ -989,6 +989,8 @@ struct RecorderStatusDisplay: View {
     @ObservedObject var recorder: Recorder
     let menuBarHeight: CGFloat?
     let realtimeStreamSleeping: Bool
+    let waveformPulse: RecorderContextAcceptancePulse?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let fillsWaveformWidth: Bool
 
     init(
@@ -997,6 +999,7 @@ struct RecorderStatusDisplay: View {
         recorder: Recorder,
         menuBarHeight: CGFloat? = nil,
         realtimeStreamSleeping: Bool = false,
+        waveformPulse: RecorderContextAcceptancePulse? = nil,
         fillsWaveformWidth: Bool = false
     ) {
         self.currentState = currentState
@@ -1004,6 +1007,7 @@ struct RecorderStatusDisplay: View {
         self.recorder = recorder
         self.menuBarHeight = menuBarHeight
         self.realtimeStreamSleeping = realtimeStreamSleeping
+        self.waveformPulse = waveformPulse
         self.fillsWaveformWidth = fillsWaveformWidth
     }
 
@@ -1019,7 +1023,15 @@ struct RecorderStatusDisplay: View {
                 // The parent recorder cards include streaming text, icons, controls,
                 // and layout animations and must not all redraw for every meter tick.
                 AudioVisualizer(audioMeter: recorder.audioMeter, color: .white, isActive: true,
-                                fillsAvailableWidth: fillsWaveformWidth)
+                                fillsAvailableWidth: fillsWaveformWidth,
+                                tint: RecorderWaveformTint.at(recorder.waveformFrameDate,
+                                                             pulse: waveformPulse, reducedMotion: reduceMotion))
+                    .onChange(of: waveformPulse?.id, initial: true) {
+                        if let pulse = waveformPulse {
+                            let end = pulse.startedAt.addingTimeInterval(RecorderWaveformTint.duration)
+                            recorder.refreshWaveformThrough(end)
+                        }
+                    }
                     .scaleEffect(y: menuBarHeight != nil ? min(1.0, (menuBarHeight! - 8) / 25) : 1.0, anchor: .center)
                     // The waveform keeps moving while GPT Live sleeps because capture
                     // continues. An overlay (not extra width) marks the resting network

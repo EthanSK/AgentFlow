@@ -61,6 +61,14 @@ class NotificationManager {
         _ = positionWindow(window, on: screen)
     }
 
+    /// A rejected Wand start must not displace an existing error or play a cue.
+    @MainActor
+    func showWandStartupHint() {
+        guard notificationWindow == nil else { return }
+        showNotification(title: String(localized: "Move your mouse, then press the Wand again to record."),
+                         type: .info, playSound: false)
+    }
+
     @MainActor
     func showNotification(
         title: String,

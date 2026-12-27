@@ -18,6 +18,11 @@ struct PrimaryMouseSessionReadiness {
               !Self.blocksSession(frontmostBundle) else { return }
         isReady = true
     }
+    /// The Wand press itself cannot prove an unlocked desktop. Only explain
+    /// how to get ready when ordinary input really can open the gate.
+    func waitingForInput(frontmostBundle: String?) -> Bool {
+        !isReady && !explicitlyResigned && !sleeping && !Self.blocksSession(frontmostBundle)
+    }
     static func blocksSession(_ bundle: String?) -> Bool {
         switch bundle {
         case nil, "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver":

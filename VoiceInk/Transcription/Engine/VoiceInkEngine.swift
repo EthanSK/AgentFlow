@@ -758,6 +758,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     private func recomputeDerivedState() {
         let active = activeRecordingSession
         outlineSpeedRelay.follow(active)
+        recorder.wandLevelRelay.follow(active)
         if let active {
             recordingState = active.liveRecordingState
             partialTranscript = active.partialTranscript

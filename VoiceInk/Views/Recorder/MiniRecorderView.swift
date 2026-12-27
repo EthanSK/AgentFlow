@@ -144,6 +144,7 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     completionDisposition: stateProvider.completionDisposition,
                     recorder: recorder,
                     realtimeStreamSleeping: stateProvider.showsRealtimeStreamSleepingBadge,
+                    waveformPulse: stateProvider.contextAcceptancePulse,
                     fillsWaveformWidth: stateProvider.showsLiveWaveform
                 )
                 .background(RecorderPanelDragSurface())

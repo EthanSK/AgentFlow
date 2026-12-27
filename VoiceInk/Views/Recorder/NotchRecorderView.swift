@@ -264,6 +264,7 @@ struct NotchRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     recorder: recorder,
                     menuBarHeight: notchHeight,
                     realtimeStreamSleeping: stateProvider.showsRealtimeStreamSleepingBadge,
+                    waveformPulse: stateProvider.contextAcceptancePulse,
                     fillsWaveformWidth: stateProvider.showsLiveWaveform
                 )
                 .padding(.leading, stateProvider.showsLiveWaveform ? sideEdgePadding : 0)

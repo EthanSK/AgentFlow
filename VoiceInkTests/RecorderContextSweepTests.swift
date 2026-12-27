@@ -532,7 +532,9 @@ struct RecorderContextSweepTests {
             let gate = try #require(card.range(of: "captureOutlineEnabled && stateProvider.showsRecordingActivityOutline"))
             let lap = try #require(card.range(of: "acceptancePulse: stateProvider.contextAcceptancePulse"))
             #expect(gate.upperBound < lap.lowerBound, "\(name)")
-            #expect(card.components(separatedBy: "contextAcceptancePulse").count == 2, "\(name)")
+            // A second reader colours the waveform even when the border is off.
+            #expect(card.contains("waveformPulse: stateProvider.contextAcceptancePulse"))
+            #expect(card.components(separatedBy: "contextAcceptancePulse").count == 3, "\(name)")
         }
         // The leaf adds no clock: the acknowledgement reads the existing 30 Hz
         // timeline, and only Reduce Motion's bounded hold uses a task keyed to the pulse.

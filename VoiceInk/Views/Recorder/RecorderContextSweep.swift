@@ -58,6 +58,8 @@ struct RecorderContextAcceptancePulse: Equatable {
     /// there is no recursive history, animation queue or input wait.
     /// — Claude Opus 5.5; GPT-6.1 Sol
     private(set) var replaced: RecorderContextSweep.Underlay? = nil
+    // A single mix, even when several gestures arrive inside one fade.
+    fileprivate var priorWaveformTint = RecorderWaveformTint()
 
     /// Explicit UI outcomes share the accepted context animation. Constructing a
     /// pulse never changes capture or output policy. — GPT-6.1 Sol
@@ -86,7 +88,72 @@ struct RecorderContextAcceptancePulse: Equatable {
     func replacing(_ previous: RecorderContextAcceptancePulse?) -> RecorderContextAcceptancePulse {
         var pulse = self
         pulse.replaced = previous.flatMap { RecorderContextSweep.underlay(freezing: $0, at: startedAt) }
+        pulse.priorWaveformTint = RecorderWaveformTint.at(startedAt, pulse: previous, reducedMotion: false)
         return pulse
+    }
+}
+
+/// Ethan wants the voice to fade to the highlight blue or screenshot purple
+/// then back to its own colours. Keep weights instead of resolved colours so
+/// mirrored panels can draw the same gesture in their own appearance. No audio,
+/// event history or extra clock. — GPT-6.3 Astra
+struct RecorderWaveformTint: Equatable {
+    private var weights = SIMD3<Double>.zero
+    private static let rise: TimeInterval = 0.18
+    private static let release = RecorderContextSweep.holdDuration
+    static let duration = release + RecorderContextSweep.exitDuration
+
+    static func at(_ date: Date, pulse: RecorderContextAcceptancePulse?, reducedMotion: Bool) -> Self {
+        guard let pulse, date >= pulse.startedAt else { return Self() }
+        let life = reducedMotion ? RecorderContextSweep.stillDuration : duration
+        guard date < pulse.startedAt.addingTimeInterval(life) else { return Self() }
+        var tint = Self()
+        switch pulse.kind {
+        case .selection: tint.weights.x = 1
+        case .screenshot: tint.weights.y = 1
+        case .noPaste: tint.weights.z = 1
+        }
+        guard !reducedMotion else { return tint }
+        let elapsed = date.timeIntervalSince(pulse.startedAt)
+        if elapsed < rise {
+            let progress = RecorderContextSweep.smoothstep(elapsed / rise)
+            let prior = pulse.priorWaveformTint.weights
+            tint.weights = prior + (tint.weights - prior) * progress
+        } else if elapsed > release {
+            tint.weights *= 1 - RecorderContextSweep.smoothstep((elapsed - release) / (duration - release))
+        }
+        return tint
+    }
+
+    /// Resolve once per drawing, never per column. The bright centre keeps a
+    /// little of its white so that soft speech stays visible against black.
+    func paint(in environment: EnvironmentValues) -> Paint? {
+        let total = weights.sum()
+        guard total > 0 else { return nil }
+        var rgb = SIMD3<Double>.zero
+        func add(_ kind: RecorderContextAcceptancePulse.Kind, _ weight: Double) {
+            guard weight > 0 else { return }
+            let ink = RecorderContextSweep.components(of: kind.color, in: environment)
+            rgb += SIMD3(ink.red, ink.green, ink.blue) * (weight / total)
+        }
+        add(.selection, weights.x)
+        add(.screenshot, weights.y)
+        add(.noPaste, weights.z)
+        return Paint(ink: .init(red: rgb.x, green: rgb.y, blue: rgb.z), amount: min(total, 1))
+    }
+
+    struct Paint {
+        let ink: RecorderNeonSpectrum.Components
+        let amount: Double
+
+        func mix(_ base: RecorderNeonSpectrum.Components, strength: Double = 1) -> Color {
+            let c = RecorderContextSweepPaint.mix(base, ink, amount * strength)
+            return Color(.sRGB, red: c.red, green: c.green, blue: c.blue)
+        }
+
+        func core(_ color: Color, in environment: EnvironmentValues) -> Color {
+            mix(RecorderContextSweep.components(of: color, in: environment), strength: 0.74)
+        }
     }
 }
 

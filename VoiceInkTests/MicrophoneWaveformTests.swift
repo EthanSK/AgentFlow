@@ -718,6 +718,99 @@ struct MicrophoneWaveformTests {
         }
     }
 
+    @Test @MainActor func waveformTintFadesBetweenAcceptedEventsAndBack() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 200)
+        typealias Pulse = RecorderContextAcceptancePulse
+        let selection = Pulse(kind: .selection, at: start)
+        func tint(_ event: Pulse?, _ seconds: Double, still: Bool = false) -> RecorderWaveformTint {
+            .at(start.addingTimeInterval(seconds), pulse: event, reducedMotion: still)
+        }
+        let normal = RecorderWaveformTint()
+        #expect(tint(nil, 0.1) == normal)
+        #expect(tint(selection, -0.01, still: true) == normal)
+        #expect(tint(selection, 0) == normal)
+        let env = EnvironmentValues()
+        let half = try #require(tint(selection, 0.09).paint(in: env))
+        #expect(abs(half.amount - 0.5) < 0.00001)
+        let peak = try #require(tint(selection, 0.4).paint(in: env))
+        #expect(peak.amount == 1)
+        #expect(peak.ink == RecorderContextSweep.components(of: RecorderContextColor.selection, in: env))
+        let out = try #require(tint(selection, 0.95).paint(in: env))
+        #expect(abs(out.amount - 0.5) < 0.00001)
+        #expect(tint(selection, RecorderWaveformTint.duration) == normal)
+        #expect(tint(selection, 0, still: true) == tint(selection, 0.4))
+        #expect(tint(selection, RecorderContextSweep.stillDuration, still: true) == normal)
+        var current = selection
+        for i in 1...200 {
+            let elapsed = Double(i) * 0.04
+            let next = Pulse(kind: i.isMultiple(of: 2) ? .screenshot : .selection,
+                             at: start.addingTimeInterval(elapsed)).replacing(current)
+            #expect(tint(next, elapsed) == tint(current, elapsed))
+            current = next
+        }
+        let end = try #require(tint(current, 8.2).paint(in: env))
+        #expect(end.ink == RecorderContextSweep.components(of: RecorderContextColor.screenshot, in: env))
+        #expect(tint(current, 10) == normal)
+        let cancelled = Pulse(kind: .noPaste, at: start)
+        let red = try #require(tint(cancelled, 0.3).paint(in: env))
+        #expect(red.ink == RecorderContextSweep.components(of: RecorderContextColor.noPaste, in: env))
+    }
+
+    @Test @MainActor func waveformTintChangesOnlyInkOnBothMeters() throws {
+        let origin = Date(timeIntervalSinceReferenceDate: 22)
+        let selection = RecorderContextAcceptancePulse(kind: .selection, at: origin)
+        let screenshot = RecorderContextAcceptancePulse(kind: .screenshot, at: origin.addingTimeInterval(0.4))
+            .replacing(selection)
+        let analyser = try #require(MicrophoneSpectrum())
+        let samples = SpectrumSamples()
+        let pcm = mix(vowel + consonant)
+        samples.offer(pcm, count: pcm.count)
+        let frame = try #require(analyser.measure(samples, elapsed: 0.033))
+        let speech = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
+        let quiet = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: .resting)
+        let history = meter(loudAges: [0, 2, 4, 8])
+        for scale: CGFloat in [1, 2] {
+            for reduced in [false, true] {
+                for (label, meter) in [("voice", speech), ("history", history), ("dots", quiet)] {
+                    let size = CGSize(width: 240, height: AudioVisualizerLayout.height)
+                    func draw(_ seconds: Double, _ name: String) throws -> NSBitmapImageRep {
+                        let tint = RecorderWaveformTint.at(origin.addingTimeInterval(seconds),
+                            pulse: seconds < 0.4 ? selection : screenshot, reducedMotion: reduced)
+                        let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
+                            fillsAvailableWidth: true, reduceMotionForPreview: reduced, tint: tint)
+                            .frame(width: size.width, height: size.height)
+                        let renderer = ImageRenderer(content: root.environment(\.displayScale, scale))
+                        renderer.scale = scale
+                        let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+                        if scale == 2, !reduced, label == "voice",
+                           let directory = ProcessInfo.processInfo.environment["VIPP_WAVEFORM_SNAPSHOT_DIR"] {
+                            let data = try #require(image.representation(using: .png, properties: [:]))
+                            try data.write(to: URL(fileURLWithPath: directory)
+                                .appendingPathComponent("waveform-tint-\(name).png"))
+                        }
+                        return image
+                    }
+                    let normal = try draw(-1, "normal")
+                    let blue = try draw(0.3, "selection")
+                    let purple = try draw(0.8, "screenshot")
+                    let final = try draw(2, "final")
+                    let delta = changedRegion(blue, purple, hostSize: size, minimumDifference: 0.08)
+                    #expect(delta.count > 0, "\(label) \(scale) \(reduced)")
+                    #expect(changedRegion(normal, final, hostSize: size, minimumDifference: 0).count == 0)
+                    var alphaChange = 0
+                    for y in 0..<normal.pixelsHigh {
+                        for x in 0..<normal.pixelsWide {
+                            let a = normal.colorAt(x: x, y: y)?.alphaComponent
+                            if a != blue.colorAt(x: x, y: y)?.alphaComponent ||
+                                a != purple.colorAt(x: x, y: y)?.alphaComponent { alphaChange += 1 }
+                        }
+                    }
+                    #expect(alphaChange == 0)
+                }
+            }
+        }
+    }
+
     // MARK: Native renders
 
     @Test @MainActor func visualizerLeavesSilenceBlankAndDrawsFullBarsForLoudSound() async throws {
@@ -771,7 +864,7 @@ struct MicrophoneWaveformTests {
         let outlineOff = try #require(UserDefaults(suiteName: suiteName))
         outlineOff.set(false, forKey: RecorderCaptureOutlinePreference.preferenceKey)
         defer { outlineOff.removePersistentDomain(forName: suiteName) }
-        let recorder = Recorder()
+        let recorder = WaveformFixtureRecorder()
         let assistant = AssistantSession()
         let state = WaveformCardState()
         let input = try #require(RecordingInputDeviceSnapshot(name: "Scarlett 18i8 USB", uid: "fixture-input"))
@@ -851,7 +944,25 @@ struct MicrophoneWaveformTests {
                     return AudioMeter(levels: [], currentSliceProgress: 0, spectrum: try #require(frame))
                 }
                 let quietDots = try await render("spectrum-quiet", live([], ticks: 14))
-                let voiced = try await render("spectrum-vowel", live(vowel))
+                let sample = try live(vowel)
+                let voiced = try await render("spectrum-vowel", sample)
+                // Hold the same sound on the real Mini and Notch cards. This
+                // uses each host's actual motion preference with the outline off.
+                let t = Date(timeIntervalSinceReferenceDate: 50)
+                recorder.frameDate = t.addingTimeInterval(0.3)
+                let highlight = RecorderContextAcceptancePulse(kind: .selection, at: t)
+                state.contextAcceptancePulse = highlight
+                let blue = try await render("highlight", sample)
+                state.contextAcceptancePulse = RecorderContextAcceptancePulse(
+                    kind: .screenshot, at: t.addingTimeInterval(0.35)).replacing(highlight)
+                recorder.frameDate = t.addingTimeInterval(0.65)
+                let purple = try await render("screenshot", sample)
+                recorder.frameDate = t.addingTimeInterval(2)
+                let restored = try await render("restored", sample)
+                #expect(changedRegion(voiced, blue, hostSize: size, minimumDifference: 0.1).count > 0)
+                #expect(changedRegion(blue, purple, hostSize: size, minimumDifference: 0.1).count > 0)
+                #expect(changedRegion(voiced, restored, hostSize: size).count == 0)
+                state.contextAcceptancePulse = nil
                 let decay = try live([], ticks: 2)
                 let fading = try await render("spectrum-afterglow", decay)
                 let reduced = try #require(motionSetting)
@@ -1217,11 +1328,16 @@ private struct WaveformMotionSetting: View {
     }
 }
 
-/// A compact recording card with no transcript, typing editor or pulse, so nothing but
-/// the waveform can change between renders. — Claude Opus 5.5
+@MainActor private final class WaveformFixtureRecorder: Recorder {
+    var frameDate = Date(timeIntervalSinceReferenceDate: 50)
+    override var waveformFrameDate: Date { frameDate }
+}
+
+/// A compact recording card with no transcript or editor. — GPT-6.3 Astra
 @MainActor private final class WaveformCardState: ObservableObject, RecorderStateProvider {
     @Published var recordingState = RecordingState.recording
     @Published var showsRealtimeTranscriptHUD = false
+    @Published var contextAcceptancePulse: RecorderContextAcceptancePulse?
     let partialTranscript = ""
     var skipPostProcessing = false
     let pasteDestinationIndicatorTarget: FocusLockService.Target? = nil

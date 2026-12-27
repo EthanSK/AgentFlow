@@ -40,6 +40,7 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
     private var generation: UInt64 = 0
     private var enabled = false
     private var queuedEvents = 0
+    private var lastWandHint: TimeInterval?
     private static let maximumQueuedEvents = 32
 
     init(path: String = PrimaryMouseCommandReceiver.socketPath) {
@@ -49,7 +50,8 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
 
     deinit { stop() }
 
-    func start(handler: @escaping @MainActor @Sendable (Event) -> Void) throws {
+    func start(onBlockedWand: (@MainActor @Sendable () -> Void)? = nil,
+               handler: @escaping @MainActor @Sendable (Event) -> Void) throws {
         try queue.sync {
             guard descriptor < 0 else { return }
             let directory = URL(fileURLWithPath: path).deletingLastPathComponent().path
@@ -108,7 +110,7 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
                 generation &+= 1
                 let fd = descriptor
                 let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-                source.setEventHandler { [weak self] in self?.receive(fd: fd, handler: handler) }
+                source.setEventHandler { [weak self] in self?.receive(fd: fd, onBlockedWand: onBlockedWand, handler: handler) }
                 source.setCancelHandler { close(fd) }
                 readSource = source
                 source.resume()
@@ -176,7 +178,8 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
         }
     }
 
-    private func receive(fd: Int32, handler: @escaping @MainActor @Sendable (Event) -> Void) {
+    private func receive(fd: Int32, onBlockedWand: (@MainActor @Sendable () -> Void)?,
+                         handler: @escaping @MainActor @Sendable (Event) -> Void) {
         var bytes = [UInt8](repeating: 0, count: PrimaryMouseCommand.maximumPayloadBytes + 1)
         // Bound work per dispatch as well as pending MainActor messages. Malformed
         // or flooding local senders cannot build an unbounded recording-action queue.
@@ -185,9 +188,25 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
             if count < 0, errno == EINTR { continue }
             guard count >= 0 else { return }
             let time = ProcessInfo.processInfo.systemUptime
-            guard enabled, queuedEvents < Self.maximumQueuedEvents,
+            guard queuedEvents < Self.maximumQueuedEvents,
                   count <= PrimaryMouseCommand.maximumPayloadBytes,
                   let command = PrimaryMouseCommand.decode(Data(bytes.prefix(count))) else { continue }
+            guard enabled else {
+                // One hint per five seconds, never a deferred command. A gate
+                // change, replacement or busy main loop retires even this hint.
+                guard command.source == .wand, command.phase == .down, let onBlockedWand,
+                      time - (lastWandHint ?? -5) >= 5 else { continue }
+                lastWandHint = time
+                let epoch = generation
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, ProcessInfo.processInfo.systemUptime - time < 2,
+                          self.queue.sync(execute: {
+                              self.generation == epoch && !self.enabled && self.descriptor == fd
+                          }) else { return }
+                    onBlockedWand()
+                }
+                continue
+            }
             let event = Event(command: command, receivedAt: time, generation: generation)
             queuedEvents += 1
             DispatchQueue.main.async { [weak self] in

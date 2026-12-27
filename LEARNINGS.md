@@ -1,5 +1,18 @@
 # Learnings
 
+## 2026-12-27 — Recording feedback must work in silence and after relaunch
+
+The shared meter deliberately skips unchanged readings. A highlight or screenshot
+can arrive during silence, so let the existing meter tick finish a short tint and
+send the final untinted frame even if no new audio arrived. Keep the outline gate
+separate. On the same tick the Wand needs successive fresh levels even for a
+steady tone, before the meter suppresses duplicate visuals. Only the local Receiver
+needs this level. Never include audio, event details or session identity.
+
+A successful socket write is not a recording. Until ordinary input proves a
+desktop is active, a Wand down may give a hint but must never arm a future
+press or open the gate. Check the current generation again before presentation.
+
 ## 2026-12-26 — Keep the sky moving between clock readings
 
 The visible surf clock reads once a minute with two seconds of tolerance.

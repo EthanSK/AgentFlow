@@ -119,3 +119,56 @@ final class RecorderOutlineSpeedRelay {
         }
     }
 }
+
+/// Ethan’s Wand brightness follows speech volume. Only send the meter scale,
+/// locally, while the Receiver is running. A distributed notification is visible
+/// to other observers in this login session. Never include samples or IDs.
+/// — GPT-6.3 Astra
+@MainActor
+final class WandRecordingLevelRelay {
+    static let name = Notification.Name("com.ethansk.voiceink.recordingLevel.v1")
+    private weak var session: RecordingSession?
+    private var nextSend: TimeInterval?
+    private var receiver: NSRunningApplication?
+    private var nextLookup: TimeInterval = 0
+    private let receiverAvailable: (() -> Bool)?
+    private let send: (Notification) -> Void
+
+    init(receiverAvailable: (() -> Bool)? = nil,
+         send: @escaping (Notification) -> Void = { note in
+             DistributedNotificationCenter.default().postNotificationName(
+                 note.name, object: nil, userInfo: note.userInfo, deliverImmediately: true)
+         }) {
+        self.receiverAvailable = receiverAvailable
+        self.send = send
+    }
+
+    func follow(_ active: RecordingSession?) {
+        if session !== active { nextSend = nil }
+        session = active
+    }
+
+    private func receiverIsRunning(at now: TimeInterval) -> Bool {
+        if let receiverAvailable { return receiverAvailable() }
+        if let receiver, !receiver.isTerminated { return true }
+        guard now >= nextLookup else { return false }
+        nextLookup = now + 1
+        receiver = NSRunningApplication.runningApplications(withBundleIdentifier: "com.ethansk.wand-receiver")
+            .first { !$0.isTerminated }
+        return receiver != nil
+    }
+
+    /// Consume only a fresh measurement, before the display drops identical frames.
+    /// Keep the cadence across 33 ms ticks, skipping missed slots after a stall.
+    func observe(_ window: MicrophoneLevelWindow, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard let session, session.phase == .recording, session.liveRecordingState == .recording,
+              !session.microphoneOff, !session.microphoneTransitionPending,
+              !session.captureFinishRequested, !session.shouldCancel,
+              window.duration > 0, window.duration.isFinite, window.rmsDecibels.isFinite,
+              now.isFinite, now >= (nextSend ?? now) else { return }
+        nextSend = max((nextSend ?? now) + 0.1, now + 0.08)
+        guard receiverIsRunning(at: now) else { return }
+        let level = MicrophoneLevelScale.displayLevel(forDecibels: window.rmsDecibels)
+        send(Notification(name: Self.name, object: nil, userInfo: ["level": NSNumber(value: level)]))
+    }
+}

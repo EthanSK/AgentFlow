@@ -106,6 +106,66 @@ struct RecorderOutlineActivityTests {
         #expect(subscriptions == 0 && notes.count == 8)
     }
 
+    @Test @MainActor func wandLevelUsesFreshMeterOnlyWhileCapturing() throws {
+        let session = RecordingSession()
+        var notes: [Notification] = []
+        var available = false
+        let relay = WandRecordingLevelRelay(receiverAvailable: { available }, send: { notes.append($0) })
+        func tick(_ time: Double, _ db: Float = -33) {
+            relay.observe(.init(duration: 0.033, rmsDecibels: db), now: time)
+        }
+        tick(0)
+        relay.follow(session)
+        tick(1)
+        available = true
+        relay.observe(.empty, now: 2)
+        tick(3, .nan)
+        tick(4, .infinity)
+        #expect(notes.isEmpty)
+        for i in 0..<300 {
+            relay.follow(session)
+            tick(5 + Double(i) * 0.033)
+        }
+        #expect((98...100).contains(notes.count))
+        for note in notes {
+            #expect(note.name.rawValue == "com.ethansk.voiceink.recordingLevel.v1")
+            #expect(note.object == nil && note.userInfo?.count == 1)
+            let level = try #require(note.userInfo?["level"] as? NSNumber)
+            #expect(level.floatValue == 0.5)
+        }
+        notes.removeAll()
+        tick(20, -90)
+        tick(21, 2)
+        #expect(notes.compactMap { ($0.userInfo?["level"] as? NSNumber)?.floatValue } == [0, 1])
+        session.liveRecordingState = .paused
+        tick(22)
+        session.liveRecordingState = .starting
+        tick(23)
+        session.liveRecordingState = .recording
+        session.microphoneOff = true
+        tick(24)
+        session.microphoneOff = false
+        session.microphoneTransitionPending = true
+        tick(25)
+        session.microphoneTransitionPending = false
+        session.shouldCancel = true
+        tick(26)
+        session.shouldCancel = false
+        session.acknowledgeCaptureFinish()
+        tick(27)
+        session.phase = .transcribing
+        tick(28)
+        relay.follow(nil)
+        tick(29)
+        #expect(notes.count == 2)
+        let next = RecordingSession()
+        relay.follow(next)
+        tick(30)
+        available = false
+        tick(31)
+        #expect(notes.count == 3)
+    }
+
     @Test func cappedActivityFollowsOrdinarySpeedAndCoastsAfterSustainedInput() {
         let style = RecorderCaptureOutlineStyle.self
         var activity = RecorderOutlineActivity(at: start)
