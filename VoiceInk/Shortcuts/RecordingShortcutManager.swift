@@ -310,16 +310,11 @@ class RecordingShortcutManager: ObservableObject {
             try primaryMouseReceiver.start(onBlockedPress: { [weak self] source in
                 guard let self, self.primaryMouseContext == .idle else { return }
                 let readiness = PrimaryMouseSessionGate.shared.readiness
-                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                if source == .wand {
-                    guard self.primaryRecordingShortcutMode == .toggle,
-                          readiness.waitingForInput(frontmostBundle: front) else { return }
-                    NotificationManager.shared.showWandStartupHint()
-                } else if let hint = readiness.mouseStartHint(
-                    frontmostBundle: front, toggle: self.primaryRecordingShortcutMode == .toggle
-                ) {
-                    NotificationManager.shared.showBlockedStartHint(hint)
-                }
+                let front = PrimaryMouseForeground.classify(NSWorkspace.shared.frontmostApplication)
+                let toggle = self.primaryRecordingShortcutMode == .toggle
+                guard let hint = readiness.startHint(frontmost: front, toggle: toggle, source: source) else { return }
+                self.shortcutModeHandler.logBlockedPrimaryPress(source, toggle: toggle, ready: readiness.isReady)
+                NotificationManager.shared.showBlockedStartHint(hint, preserveCurrentNotice: source == .wand)
             }) { [weak self] event in
                 self?.receivePrimaryMouseEvent(event)
             }
@@ -1517,6 +1512,12 @@ final class RecordingShortcutModeHandler {
 
     func logPrimaryMouseReadiness(_ ready: Bool) {
         vippLog.notice("primary mouse: readiness ready=\(ready, privacy: .public) protocolVersion=1")
+    }
+
+    // Disabled downs never enter the gesture log. Record only the fresh, rate-limited
+    // refusal, without identifying the foreground app or recording any text.
+    func logBlockedPrimaryPress(_ source: PrimaryMouseCommand.Source, toggle: Bool, ready: Bool) {
+        vippLog.notice("primary mouse: refused source=\(source.rawValue, privacy: .public) toggle=\(toggle, privacy: .public) ready=\(ready, privacy: .public)")
     }
 
     func logPrimaryMouseEvent(

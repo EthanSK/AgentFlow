@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 import Foundation
 import Darwin
@@ -212,19 +213,21 @@ struct PrimaryMouseInputTests {
 
     @Test func blockedMouseHintsRespectSessionAndMicrophoneState() {
         var gate = PrimaryMouseSessionReadiness()
-        let front = "test.frontmost"
-        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: true) != nil && !gate.isReady)
-        for bundle in [nil, "com.apple.loginwindow", "com.apple.ScreenSaver.Engine"] {
-            #expect(gate.mouseStartHint(frontmostBundle: bundle, toggle: false) == nil)
+        for source in PrimaryMouseCommand.Source.allCases {
+            #expect(gate.startHint(frontmost: .desktop, toggle: true, source: source) != nil && !gate.isReady)
+            for bundle in [nil, "", "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver"] {
+                #expect(gate.startHint(frontmost: .init(bundle: bundle), toggle: false, source: source) == nil)
+            }
+            gate.sleep()
+            #expect(gate.startHint(frontmost: .desktop, toggle: true, source: source) == nil)
+            gate.wake()
+            gate.resign()
+            #expect(gate.startHint(frontmost: .desktop, toggle: false, source: source) == nil)
+            gate.becomeActive()
+            gate.ordinaryInput(frontmost: .desktop)
+            #expect(gate.startHint(frontmost: .desktop, toggle: false, source: source)?.contains("Toggle") == true)
+            gate.block()
         }
-        gate.sleep()
-        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: true) == nil)
-        gate.wake()
-        gate.resign()
-        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: false) == nil)
-        gate.becomeActive()
-        gate.ordinaryInput(frontmostBundle: front)
-        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: false)?.contains("Toggle") == true)
         #expect(VoiceInkEngine.blockedCaptureHint(permission: .denied, error: nil) != nil)
         #expect(VoiceInkEngine.blockedCaptureHint(permission: .restricted, error: nil) != nil)
         #expect(VoiceInkEngine.blockedCaptureHint(permission: .authorized, error: .deviceNotAvailable) != nil)
@@ -232,22 +235,66 @@ struct PrimaryMouseInputTests {
         #expect(VoiceInkEngine.blockedCaptureHint(permission: .notDetermined, error: nil) == nil)
     }
 
+    @Test func aStandaloneExecutableMayBeItsOwnBundleURL() {
+        let tool = URL(fileURLWithPath: "/tmp/example-helper", isDirectory: false)
+        let app = URL(fileURLWithPath: "/Applications/Example.app", isDirectory: true)
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: tool, policy: .regular))
+        let sameFile = URL(fileURLWithPath: "/tmp/./example-helper", isDirectory: false)
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile, policy: .regular))
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile, policy: .accessory))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile, policy: .prohibited))
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: nil, policy: .regular))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: app, policy: .regular))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: app, bundleURL: app, policy: .regular))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: nil, bundleURL: nil, policy: .regular))
+    }
+
+    @Test func foregroundToolPreservesProofButCannotGrantIt() {
+        let helper = PrimaryMouseForeground(bundle: nil, activeBareTool: true)
+        var gate = PrimaryMouseSessionReadiness()
+        #expect(helper == .bareTool)
+        #expect(PrimaryMouseForeground.classify(nil) == .protectedOrUnknown)
+        gate.activate(helper)
+        gate.ordinaryInput(frontmost: helper)
+        #expect(!gate.isReady)
+        for source in PrimaryMouseCommand.Source.allCases {
+            #expect(gate.startHint(frontmost: helper, toggle: true, source: source)?.contains("Switch") == true)
+            #expect(gate.startHint(frontmost: helper, toggle: false, source: source)?.contains("Toggle") == true)
+        }
+        #expect(!gate.isReady)
+        gate.ordinaryInput(frontmost: .desktop)
+        gate.activate(helper)
+        #expect(gate.isReady)
+        for bundle in [nil, "", "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver"] {
+            gate.activate(.init(bundle: bundle))
+            #expect(!gate.isReady)
+            gate.activate(helper)
+            #expect(!gate.isReady)
+            gate.ordinaryInput(frontmost: .desktop)
+            #expect(gate.isReady)
+        }
+        gate.sleep()
+        gate.activate(helper)
+        #expect(!gate.isReady && gate.startHint(frontmost: helper, toggle: true, source: .wand) == nil)
+        gate.wake()
+        gate.resign()
+        gate.activate(helper)
+        #expect(!gate.isReady && gate.startHint(frontmost: helper, toggle: true, source: .corsair) == nil)
+    }
+
     @Test func wandHintOnlyWhileOrdinaryInputCanUnlockRecording() {
         var gate = PrimaryMouseSessionReadiness()
-        let app = "test.frontmost"
-        #expect(!gate.waitingForInput(frontmostBundle: nil))
-        #expect(!gate.waitingForInput(frontmostBundle: "com.apple.loginwindow"))
-        #expect(!gate.waitingForInput(frontmostBundle: "com.apple.ScreenSaver.Engine"))
-        #expect(gate.waitingForInput(frontmostBundle: app))
+        func hint() -> String? { gate.startHint(frontmost: .desktop, toggle: true, source: .wand) }
+        #expect(hint()?.contains("Wand") == true)
         gate.resign()
-        #expect(!gate.waitingForInput(frontmostBundle: app))
+        #expect(hint() == nil)
         gate.becomeActive()
         gate.sleep()
-        #expect(!gate.waitingForInput(frontmostBundle: app))
+        #expect(hint() == nil)
         gate.wake()
-        #expect(gate.waitingForInput(frontmostBundle: app))
-        gate.ordinaryInput(frontmostBundle: app)
-        #expect(!gate.waitingForInput(frontmostBundle: app))
+        #expect(hint()?.contains("Move") == true)
+        gate.ordinaryInput(frontmost: .desktop)
+        #expect(hint()?.contains("Move") == false)
     }
 
     @Test func primaryMouseStartingReleaseCannotCancelSlowStartup() {
@@ -338,24 +385,24 @@ struct PrimaryMouseInputTests {
     @Test func primaryMouseSessionGateRequiresOrdinaryInputAfterLaunchWakeAndUnlock() {
         var gate = PrimaryMouseSessionReadiness()
         #expect(!gate.isReady)
-        gate.ordinaryInput(frontmostBundle: "com.apple.loginwindow")
+        gate.ordinaryInput(frontmost: .init(bundle: "com.apple.loginwindow"))
         #expect(!gate.isReady)
-        gate.ordinaryInput(frontmostBundle: "com.example.editor")
+        gate.ordinaryInput(frontmost: .init(bundle: "com.example.editor"))
         #expect(gate.isReady)
         gate.resign()
         gate.wake()
-        gate.ordinaryInput(frontmostBundle: "com.example.editor")
+        gate.ordinaryInput(frontmost: .init(bundle: "com.example.editor"))
         #expect(!gate.isReady) // Wake cannot undo an explicitly resigned session.
         gate.becomeActive()
         #expect(!gate.isReady)
-        gate.ordinaryInput(frontmostBundle: "com.example.editor")
+        gate.ordinaryInput(frontmost: .init(bundle: "com.example.editor"))
         #expect(gate.isReady)
         gate.sleep()
-        gate.ordinaryInput(frontmostBundle: "com.example.editor")
+        gate.ordinaryInput(frontmost: .init(bundle: "com.example.editor"))
         #expect(!gate.isReady)
         gate.wake()
         #expect(!gate.isReady)
-        gate.ordinaryInput(frontmostBundle: "com.example.editor")
+        gate.ordinaryInput(frontmost: .init(bundle: "com.example.editor"))
         #expect(gate.isReady)
     }
 

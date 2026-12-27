@@ -1,5 +1,41 @@
 import AppKit
 
+/// A bare AppKit tool can own the keyboard without an Info.plist. Only a
+/// positively identified foreground process may KEEP existing input proof.
+/// Missing workspace data must never get the same treatment as a real tool.
+enum PrimaryMouseForeground: Equatable {
+    case desktop, bareTool, protectedOrUnknown
+
+    init(bundle: String?, activeBareTool: Bool = false) {
+        switch bundle {
+        case "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver", "":
+            self = .protectedOrUnknown
+        case nil:
+            self = activeBareTool ? .bareTool : .protectedOrUnknown
+        default:
+            self = .desktop
+        }
+    }
+
+    // NSRunningApplication can report the executable itself as the bundle
+    // URL of a standalone tool. An enclosing app bundle remains distinct.
+    static func isStandalone(executable: URL?, bundleURL: URL?, policy: NSApplication.ActivationPolicy) -> Bool {
+        // An accessory tool can become active from its window without a Dock icon.
+        guard policy == .regular || policy == .accessory else { return false }
+        guard let executable, executable.isFileURL, !executable.hasDirectoryPath else { return false }
+        return bundleURL == nil || bundleURL?.standardizedFileURL == executable.standardizedFileURL
+    }
+
+    @MainActor static func classify(_ app: NSRunningApplication?) -> Self {
+        guard let app else { return .protectedOrUnknown }
+        if let bundle = app.bundleIdentifier { return Self(bundle: bundle) }
+        return Self(bundle: nil, activeBareTool:
+            app.processIdentifier > 1 && app.isActive && !app.isTerminated &&
+            app == NSWorkspace.shared.frontmostApplication &&
+            isStandalone(executable: app.executableURL, bundleURL: app.bundleURL, policy: app.activationPolicy))
+    }
+}
+
 /// Native input readiness is independent of Karabiner's unlocked-session lease.
 /// NSWorkspace has no public synchronous lock query; launch/wake therefore need
 /// ordinary session input, never receipt of a socket command, as positive proof.
@@ -13,35 +49,34 @@ struct PrimaryMouseSessionReadiness {
     mutating func sleep() { sleeping = true; isReady = false }
     mutating func wake() { sleeping = false; isReady = false }
     mutating func block() { isReady = false }
-    mutating func ordinaryInput(frontmostBundle: String?) {
-        guard !explicitlyResigned, !sleeping,
-              !Self.blocksSession(frontmostBundle) else { return }
+    mutating func activate(_ foreground: PrimaryMouseForeground) {
+        if foreground == .protectedOrUnknown { block() }
+    }
+    mutating func ordinaryInput(frontmost: PrimaryMouseForeground) {
+        guard !explicitlyResigned, !sleeping, frontmost == .desktop else { return }
         isReady = true
     }
-    /// The Wand press itself cannot prove an unlocked desktop. Only explain
-    /// how to get ready when ordinary input really can open the gate.
-    func waitingForInput(frontmostBundle: String?) -> Bool {
-        !isReady && !explicitlyResigned && !sleeping && !Self.blocksSession(frontmostBundle)
-    }
-    /// Both DPI buttons are Primary. A press may explain the closed gate,
-    /// but can never open it, dispatch audio or stand in for ordinary input.
-    func mouseStartHint(frontmostBundle: String?, toggle: Bool) -> String? {
-        guard !explicitlyResigned, !sleeping, !Self.blocksSession(frontmostBundle) else { return nil }
-        if !toggle {
-            return String(localized: "Set the primary recording shortcut to Toggle to use the mouse button.")
-        }
-        if waitingForInput(frontmostBundle: frontmostBundle) {
-            return String(localized: "Move your mouse, then press the recording button again.")
-        }
-        return String(localized: "Mouse recording is unavailable. Try the keyboard shortcut.")
-    }
 
-    static func blocksSession(_ bundle: String?) -> Bool {
-        switch bundle {
-        case nil, "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver":
-            return true
-        default: return false
+    /// One reason for this idle down, regardless of which Primary device sent
+    /// it. A hint can neither establish desktop proof nor replay the action.
+    func startHint(frontmost: PrimaryMouseForeground, toggle: Bool, source: PrimaryMouseCommand.Source) -> String? {
+        guard !explicitlyResigned, !sleeping, frontmost != .protectedOrUnknown else { return nil }
+        if !toggle {
+            return source == .wand
+                ? String(localized: "Set the primary recording shortcut to Toggle to use the Wand.")
+                : String(localized: "Set the primary recording shortcut to Toggle to use the mouse button.")
         }
+        if !isReady {
+            guard frontmost == .desktop else {
+                return String(localized: "Agent Flow is waiting for input. Switch to another app, move your mouse, then press again.")
+            }
+            return source == .wand
+                ? String(localized: "Move your mouse, then press the Wand again to record.")
+                : String(localized: "Move your mouse, then press the recording button again.")
+        }
+        return source == .wand
+            ? String(localized: "Wand recording is unavailable. Try the keyboard shortcut.")
+            : String(localized: "Mouse recording is unavailable. Try the keyboard shortcut.")
     }
 }
 
@@ -80,8 +115,8 @@ final class PrimaryMouseSessionGate {
         case NSWorkspace.didWakeNotification: readiness.wake()
         case NSWorkspace.didActivateApplicationNotification:
             let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if PrimaryMouseSessionReadiness.blocksSession(app?.bundleIdentifier) { readiness.block() }
-            else if readiness.isReady { return }
+            readiness.activate(.classify(app))
+            if readiness.isReady { return }
         default: return
         }
         // Even a repeated closed-state notification invalidates queued commands.
@@ -106,7 +141,7 @@ final class PrimaryMouseSessionGate {
     }
 
     private func observeOrdinaryInput() {
-        readiness.ordinaryInput(frontmostBundle: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        readiness.ordinaryInput(frontmost: .classify(NSWorkspace.shared.frontmostApplication))
         guard readiness.isReady else { return }
         removeInputMonitors()
         onChange?(true)

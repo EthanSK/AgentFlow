@@ -63,15 +63,9 @@ class NotificationManager {
         _ = positionWindow(window, on: screen)
     }
 
-    /// A rejected Wand start must not displace an existing error or play a cue.
     @MainActor
-    func showWandStartupHint() {
-        guard notificationWindow == nil else { return }
-        showBlockedStartHint(String(localized: "Move your mouse, then press the Wand again to record."))
-    }
-
-    @MainActor
-    func showBlockedStartHint(_ message: String) {
+    func showBlockedStartHint(_ message: String, preserveCurrentNotice: Bool = false) {
+        if preserveCurrentNotice, notificationWindow != nil { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard notificationWindow == nil || !showingError,
               lastStartHint?.message != message || now - (lastStartHint?.time ?? 0) >= 5 else { return }
