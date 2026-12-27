@@ -128,48 +128,131 @@ struct SurfEdge {
 }
 
 /// A line of swell seen from the beach. Several wave trains cross the same water,
-/// the long ones faster, as they do at sea. Their sum has crests of different
-/// heights and spacing, never a row of matching scallops.
+/// so its crests differ in height and spacing and are never a row of matching
+/// scallops.
+///
+/// Ethan’s “now there's like no animation. It's just still. I still want it as some
+/// of my waves, like at the very bottom of the screen or at the far end”. Each long
+/// wave used to take about fifteen seconds to pass and lifted the water by a few
+/// points, which reads as a still picture. A set now passes every six to eight
+/// seconds. Part of it runs back against the rest, as water does off a beach, so
+/// crests surge, stall and sink instead of sliding along like a paper cut-out.
+/// — Claude Opus 5.6
 struct SurfSwell {
+    /// `turns` counts the waves that pass in one loop. Whole numbers let the last
+    /// frame meet the first. They run left, towards the barrel, and a negative
+    /// count runs back the other way.
+    private struct Train {
+        let length: CGFloat
+        let turns: CGFloat
+        let share: CGFloat
+        let start: CGFloat
+
+        func swing(_ x: CGFloat, _ phase: CGFloat) -> CGFloat {
+            2 * CGFloat.pi * (x / length + turns * phase + start)
+        }
+    }
+
+    /// One moment of the water: all of it, the light passing through the top of a
+    /// crest, and the glint along it. Only the rows that ask for light have any. The
+    /// glow is a deep layer under a shallow one, so it fades instead of ending in a line.
+    struct Frame {
+        let face: CGPath
+        let glow: [CGPath]
+        let crest: CGPath?
+    }
+
     let baseline: CGFloat
     let height: CGFloat
-    /// Shrinks the wavelengths towards the horizon.
-    let stretch: CGFloat
     let period: Double
-    let crest: CGFloat
-    let step: CGFloat
     let seed: Int
+    private let crest: CGFloat
+    private let glow: CGFloat
+    private let trains: [Train]
+    /// The light on a crest is thicker in some places than others.
+    private let columns: [(x: CGFloat, torn: CGFloat)]
 
-    static let frames = 72
+    /// Close enough together that the shortest train still turns smoothly.
+    static let frames = 108
+    /// Every moment of one loop. The last is the first again.
+    static let phases: [CGFloat] = (0...frames).map { CGFloat($0 % frames) / CGFloat(frames) }
 
-    /// Whole turns per loop keep the speeds in proportion to √(1/length), and let
-    /// the last frame meet the first. The shortest runs back off the beach.
-    private static let trains: [(length: CGFloat, turns: CGFloat, share: CGFloat)] = [
-        (760, 2, 0.46), (410, 3, 0.30), (233, 4, 0.16), (131, -5, 0.08)
-    ]
+    /// `stretch` shrinks the waves towards the horizon. They keep nearly the same
+    /// rhythm there, so distant ones also cross more slowly. `span` is the water that
+    /// can be seen; nothing is worth drawing behind the breaking waves.
+    init(baseline: CGFloat, height: CGFloat, stretch: CGFloat, period: Double, crest: CGFloat = 0,
+         glow: CGFloat = 0, step: CGFloat, seed: Int, span: ClosedRange<CGFloat> = -70...1020) {
+        self.baseline = baseline
+        self.height = height
+        self.period = period
+        self.seed = seed
+        self.crest = crest
+        self.glow = glow
+        let sets: [(length: CGFloat, turns: CGFloat, share: CGFloat)] = [
+            (620, 5, 0.42), (365, 7, 0.22), (480, -6, 0.22), (205, 9, 0.14)
+        ]
+        trains = sets.enumerated().map { index, set in
+            Train(length: set.length * stretch, turns: set.turns, share: set.share,
+                  start: surfNoise(seed + index, 151))
+        }
+        let count = Int(((span.upperBound - span.lowerBound) / step).rounded(.up))
+        columns = (-1...(count + 1)).map { index in
+            let x: CGFloat = span.lowerBound + CGFloat(index) * step
+            return (x, 0.55 + 0.8 * surfDrift(x / (64 * stretch), 183))
+        }
+    }
 
-    /// Height of the water, up, roughly −0.8 to 1.2. Crests are narrower than troughs.
+    /// Height of the water, up, from −0.76 to 1.24. Crests are narrower than troughs.
     func level(_ x: CGFloat, _ phase: CGFloat) -> CGFloat {
         var lift: CGFloat = 0
-        for (i, train) in Self.trains.enumerated() {
-            let turns = x / (train.length * stretch) + train.turns * phase + surfNoise(seed + i, 151)
-            let swing = 2 * CGFloat.pi * turns
+        for train in trains {
+            let swing = train.swing(x, phase)
             lift += train.share * (cos(swing) + 0.24 * cos(2 * swing))
         }
         return lift
     }
 
-    /// The water below the line, and the light on the crests alone.
-    func paths(_ phase: CGFloat, base: CGFloat) -> (face: CGPath, crest: CGPath) {
-        let columns = Int((1090 / step).rounded(.up))
-        var top: [CGPoint] = [], under: [CGPoint] = []
-        for i in -1...(columns + 1) {
-            let x = -70 + CGFloat(i) * step
-            let lift = level(x, phase)
-            let y = baseline - height * lift
-            let light = crest * pow(surfEase(lift, 0.16, 1.05), 1.3)
-            top.append(CGPoint(x: x, y: y))
-            under.append(CGPoint(x: x, y: y + light))
+    /// How far the water here has been pulled to one side, from −1 to 1. It goes
+    /// round rather than along: forward with each crest and back with the trough.
+    func pull(_ x: CGFloat, _ phase: CGFloat) -> CGFloat {
+        var shift: CGFloat = 0
+        for train in trains { shift -= train.share * sin(train.swing(x, phase)) }
+        return shift
+    }
+
+    /// Real water moves as far sideways as it does up. A little more than that is
+    /// what makes the back and forth easy to see.
+    private static let surge: CGFloat = 1.8
+
+    /// Where something floating `depth` below the edge has been carried, leaning with
+    /// the slope beneath it.
+    func carry(_ x: CGFloat, depth: CGFloat, _ phase: CGFloat) -> CATransform3D {
+        let place: CGFloat = x + Self.surge * height * pull(x, phase)
+        let y: CGFloat = baseline + depth - height * level(place, phase)
+        let slope: CGFloat = height * (level(place - 9, phase) - level(place + 9, phase)) / 18
+        return CATransform3DRotate(CATransform3DMakeTranslation(place, y, 0), atan(slope), 0, 0, 1)
+    }
+
+    /// The same pull on light lying flat on the sea. It is only ever sideways, so no
+    /// glint is lifted over the horizon.
+    func sway(at x: CGFloat) -> CAKeyframeAnimation {
+        let clip = CAKeyframeAnimation(keyPath: "position.x")
+        clip.values = Self.phases.map { Self.surge * height * pull(x, $0) }
+        clip.duration = period
+        clip.repeatCount = .infinity
+        return clip
+    }
+
+    func paths(_ phase: CGFloat, base: CGFloat) -> Frame {
+        let lifts = columns.map { level($0.x, phase) }
+        let top = columns.indices.map { CGPoint(x: columns[$0].x, y: baseline - height * lifts[$0]) }
+        /// Light hanging from the edge: none in a trough, deepest under the highest water.
+        func lit(_ reach: CGFloat, from trough: CGFloat, to peak: CGFloat) -> CGPath {
+            let under = columns.indices.map { i -> CGPoint in
+                let depth: CGFloat = reach * columns[i].torn * pow(surfEase(lifts[i], trough, peak), 1.3)
+                return CGPoint(x: top[i].x, y: top[i].y + depth)
+            }
+            return Self.band(top, under)
         }
         let face = CGMutablePath()
         face.move(to: top[1])
@@ -177,15 +260,20 @@ struct SurfSwell {
         face.addLine(to: CGPoint(x: face.currentPoint.x, y: base))
         face.addLine(to: CGPoint(x: top[1].x, y: base))
         face.closeSubpath()
+        let tiers: [CGFloat] = glow > 0 ? [glow, 0.42 * glow] : []
+        return Frame(face: face, glow: tiers.map { lit($0, from: -0.45, to: 0.85) },
+                     crest: crest > 0 ? lit(crest, from: 0.1, to: 0.85) : nil)
+    }
 
-        let shine = CGMutablePath()
-        shine.move(to: top[1])
-        Self.sweep(shine, top)
+    private static func band(_ top: [CGPoint], _ under: [CGPoint]) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: top[1])
+        sweep(path, top)
         let back = Array(under.reversed())
-        shine.addLine(to: back[1])
-        Self.sweep(shine, back)
-        shine.closeSubpath()
-        return (face, shine)
+        path.addLine(to: back[1])
+        sweep(path, back)
+        path.closeSubpath()
+        return path
     }
 
     /// A smooth curve through every point but the first and last, which only aim it.
@@ -196,6 +284,33 @@ struct SurfSwell {
                           control2: CGPoint(x: c.x - (d.x - b.x) / 6, y: c.y - (d.y - b.y) / 6))
         }
     }
+}
+
+/// The two edges of the sea, furthest first. Waves are longer and cross faster the
+/// nearer they are. No two loops are the same length, so the rows never line up the
+/// same way twice in a sitting.
+extension SurfSwell {
+    /// Sets still far out. They only just break the line of the horizon.
+    static let horizon = SurfSwell(baseline: 580.5, height: 4, stretch: 0.2, period: 41, step: 6, seed: 11,
+                                   span: offshore)
+    /// Low enough that no crest climbs behind the hull of a boat further out.
+    static let outside = SurfSwell(baseline: 593, height: 5.6, stretch: 0.33, period: 38, crest: 1.7, step: 8,
+                                   seed: 21, span: offshore)
+    /// The last swell before the wave she is riding, and the one that carries the far edge.
+    static let inside = SurfSwell(baseline: 607, height: 11, stretch: 0.52, period: 35, crest: 2.8, step: 10,
+                                  seed: 31, span: offshore)
+    /// Across the bottom of the window. Its deepest trough stays just in view, so there
+    /// is always an edge there to watch.
+    static let near = SurfSwell(baseline: 750, height: 15, stretch: 1, period: 32, crest: 3, glow: 15, step: 14,
+                                seed: 40)
+    /// Closest of all. Only its crests rise into the window.
+    static let nearest = SurfSwell(baseline: 763, height: 10, stretch: 1.3, period: 37, crest: 2.2, step: 16,
+                                   seed: 50)
+
+    static let all = [horizon, outside, inside, near, nearest]
+
+    /// Open sea shows between the barrel and the far shoulder. The rest is behind them.
+    private static let offshore: ClosedRange<CGFloat> = 70...890
 }
 
 extension SurfPaint {
@@ -290,6 +405,20 @@ extension SurfPaint {
 }
 
 extension CGMutablePath {
+    /// A loose patch of foam around the origin: a few thin threads, no outline.
+    static func surfFoam(seed: Int, size: CGFloat) -> CGPath {
+        let patch = CGMutablePath()
+        for i in 0..<7 {
+            let thread = seed * 7 + i
+            let x: CGFloat = 62 * (surfNoise(thread, 184) - 0.5)
+            let y: CGFloat = 8 * (surfNoise(thread, 185) - 0.5)
+            let reach: CGFloat = 4 + 15 * pow(surfNoise(thread, 186), 2)
+            let thickness: CGFloat = 0.5 + 0.9 * surfNoise(thread, 187)
+            patch.addRipple(x * size, y * size, reach * size, thickness * size)
+        }
+        return patch
+    }
+
     /// A glint tapered at both ends, centred on `x`.
     func addRipple(_ x: CGFloat, _ y: CGFloat, _ reach: CGFloat, _ thickness: CGFloat, slope: CGFloat = 0) {
         let rise = reach * slope

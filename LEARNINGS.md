@@ -1,5 +1,11 @@
 # Learnings
 
+## 2026-12-27 — Check the motion of the water itself
+
+The surfer and spray can move while both edges of the sea look still. Compare
+short intervals with just the swells advancing, and test the visible strips
+at the bottom and on the open sea. Keep the foam on its own swell’s clock.
+
 ## 2026-12-27 — A finished selection and capture shutdown have different owners
 
 A capture-stopped event also occurs for cancellation. Preserve the real audio tail and let the final live selection freeze before announcing normal Primary finish. Keep target discovery out of the recorder and never use the notification to retry paste or Return.

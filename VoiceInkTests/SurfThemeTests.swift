@@ -555,6 +555,127 @@ struct SurfThemeTests {
         }
     }
 
+    private func moving(_ layer: CALayer, _ key: String) -> [(layer: CALayer, clip: CAKeyframeAnimation)] {
+        let here = (layer.animation(forKey: key) as? CAKeyframeAnimation).map { [(layer: layer, clip: $0)] } ?? []
+        return here + (layer.sublayers ?? []).flatMap { moving($0, key) }
+    }
+
+    // Ethan’s “at the very bottom of the screen or at the far end of the waves”. Judge the
+    // finished picture: clips that run behind something else, or in the colour of the water
+    // around them, would still look still. Only the swells are advanced, so the tide, surfer
+    // and spray can't pass this for them.
+    @Test func theBottomAndFarEdgesLookDifferentTwoSecondsLater() throws {
+        let noon = try sky("2026-06-21T12:00:00Z")
+        try withScene { window, view in
+            window.setExposed(false)
+            view.daylightSource = { noon }
+            view.configure(location: .workspace(.history), dark: true, reduceMotion: false,
+                           highContrast: false, unobstructed: true)
+            window.setExposed(true)
+            let scene = try #require(view.layer)
+            let waves = moving(scene, "rollingWave"), foam = moving(scene, "afloat")
+
+            func picture(after seconds: Double) throws -> NSBitmapImageRep {
+                func frame(_ clip: CAKeyframeAnimation) -> Int {
+                    Int(seconds / clip.duration * Double(SurfSwell.frames))
+                }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                defer { CATransaction.commit() }
+                for (layer, clip) in waves {
+                    let paths = try #require(clip.values as? [CGPath])
+                    (layer as? CAShapeLayer)?.path = paths[frame(clip)]
+                }
+                for (layer, clip) in foam {
+                    let places = try #require(clip.values as? [NSValue])
+                    layer.transform = places[frame(clip)].caTransform3DValue
+                }
+                let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 950, pixelsHigh: 768,
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+                let context = try #require(NSGraphicsContext(bitmapImageRep: image))
+                context.cgContext.translateBy(x: 0, y: 768)
+                context.cgContext.scaleBy(x: 1, y: -1)
+                scene.render(in: context.cgContext)
+                if let dir = ProcessInfo.processInfo.environment["AGENTFLOW_SURF_FRAMES"] {
+                    let data = try #require(image.representation(using: .png, properties: [:]))
+                    let name = "surf-edges-\(Int(seconds)).png"
+                    try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+                }
+                return image
+            }
+
+            let first = try picture(after: 0), later = try picture(after: 2)
+            /// The share of a strip whose colour has clearly changed.
+            func changed(_ rows: Range<Int>, _ columns: Range<Int>) throws -> Double {
+                let before = try #require(first.bitmapData), after = try #require(later.bitmapData)
+                var count = 0
+                for y in rows {
+                    for x in columns {
+                        let pixel = y * first.bytesPerRow + x * 4
+                        for channel in pixel..<(pixel + 3) where abs(Int(before[channel]) - Int(after[channel])) > 12 {
+                            count += 1
+                            break
+                        }
+                    }
+                }
+                return Double(count) / Double(rows.count * columns.count)
+            }
+            let far = try changed(578..<620, 330..<600), bottom = try changed(730..<768, 0..<950)
+            let above = try changed(0..<560, 0..<950)
+            #expect(far > 0.06)
+            #expect(bottom > 0.03)
+            // The title, the sky and the wave behind them are left alone.
+            #expect(above == 0)
+        }
+    }
+
+    @Test func theNearShoulderBreaksAndDrawsBackWithoutSlidingTheTrough() throws {
+        try withScene { window, view in
+            let scene = try #require(view.layer)
+            let wash = try #require(moving(scene, "wash").first?.clip)
+            let values = try #require(wash.values as? [NSValue])
+            let frames = values.map { CATransform3DGetAffineTransform($0.caTransform3DValue) }
+            #expect(wash.duration == SurfSwell.near.period)
+            #expect(frames.first == frames.last)
+            let trough = CGPoint(x: 290, y: 732)
+            let lip = CGPoint(x: 820, y: 545)
+            let crest = frames.map { lip.applying($0) }
+            #expect(crest.contains { $0.x < lip.x - 9 })
+            #expect(crest.contains { $0.x > lip.x + 9 })
+            #expect(crest.contains { $0.y < lip.y - 7 })
+            #expect(frames.allSatisfy { abs(trough.applying($0).x - trough.x) < 0.01 })
+            #expect(frames.allSatisfy { abs(trough.applying($0).y - trough.y) < 0.01 })
+            window.setExposed(false)
+            #expect(moving(scene, "wash").isEmpty)
+        }
+    }
+
+    @Test func theNearSwellKeepsItsEdgeInsideEveryWindow() throws {
+        try withScene { _, view in
+            let scene = try #require(view.layer)
+            let art = try #require(scene.sublayers?.first)
+            let tide = try #require(moving(scene, "sets").first?.clip.values as? [NSValue])
+            // Crests reach 1.24 of a swell's height and troughs 0.76.
+            let near = SurfSwell.near
+            let trough: CGFloat = near.baseline + 0.76 * near.height
+            let lows = tide.map { value -> CGFloat in
+                let lift = value.caTransform3DValue
+                return lift.m42 + lift.m22 * trough
+            }
+            let lowest = try #require(lows.max())
+            for size in [NSSize(width: 760, height: 584), NSSize(width: 950, height: 730),
+                         NSSize(width: 1800, height: 700), NSSize(width: 900, height: 1300)] {
+                view.setFrameSize(size)
+                view.needsLayout = true
+                view.layoutSubtreeIfNeeded()
+                let top = art.position.y, scale = art.affineTransform().d
+                #expect(top + scale * lowest < size.height)
+                #expect(top + scale * SurfSwell.horizon.baseline > size.height * 0.2)
+            }
+        }
+    }
+
     @Test func sprayDropsReturnToTheWaterAtDifferentTimes() throws {
         let impact = SurfImpact.ride.first(where: \.landing)
         let jets = try #require(impact).flights()
