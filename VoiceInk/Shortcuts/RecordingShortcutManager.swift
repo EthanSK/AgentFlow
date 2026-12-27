@@ -305,13 +305,19 @@ class RecordingShortcutManager: ObservableObject {
             self.shortcutModeHandler.logPrimaryMouseReadiness(enabled)
         }
         do {
-            try primaryMouseReceiver.start(onBlockedWand: { [weak self] in
-                guard let self, self.primaryRecordingShortcutMode == .toggle,
-                      self.primaryMouseContext == .idle,
-                      PrimaryMouseSessionGate.shared.readiness.waitingForInput(
-                        frontmostBundle: NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                      ) else { return }
-                NotificationManager.shared.showWandStartupHint()
+            try primaryMouseReceiver.start(onBlockedPress: { [weak self] source in
+                guard let self, self.primaryMouseContext == .idle else { return }
+                let readiness = PrimaryMouseSessionGate.shared.readiness
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                if source == .wand {
+                    guard self.primaryRecordingShortcutMode == .toggle,
+                          readiness.waitingForInput(frontmostBundle: front) else { return }
+                    NotificationManager.shared.showWandStartupHint()
+                } else if let hint = readiness.mouseStartHint(
+                    frontmostBundle: front, toggle: self.primaryRecordingShortcutMode == .toggle
+                ) {
+                    NotificationManager.shared.showBlockedStartHint(hint)
+                }
             }) { [weak self] event in
                 self?.receivePrimaryMouseEvent(event)
             }

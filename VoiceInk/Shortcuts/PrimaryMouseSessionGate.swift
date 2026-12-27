@@ -23,6 +23,19 @@ struct PrimaryMouseSessionReadiness {
     func waitingForInput(frontmostBundle: String?) -> Bool {
         !isReady && !explicitlyResigned && !sleeping && !Self.blocksSession(frontmostBundle)
     }
+    /// Both DPI buttons are Primary. A press may explain the closed gate,
+    /// but can never open it, dispatch audio or stand in for ordinary input.
+    func mouseStartHint(frontmostBundle: String?, toggle: Bool) -> String? {
+        guard !explicitlyResigned, !sleeping, !Self.blocksSession(frontmostBundle) else { return nil }
+        if !toggle {
+            return String(localized: "Set the primary recording shortcut to Toggle to use the mouse button.")
+        }
+        if waitingForInput(frontmostBundle: frontmostBundle) {
+            return String(localized: "Move your mouse, then press the recording button again.")
+        }
+        return String(localized: "Mouse recording is unavailable. Try the keyboard shortcut.")
+    }
+
     static func blocksSession(_ bundle: String?) -> Bool {
         switch bundle {
         case nil, "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver":

@@ -40,7 +40,7 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
     private var generation: UInt64 = 0
     private var enabled = false
     private var queuedEvents = 0
-    private var lastWandHint: TimeInterval?
+    private var lastBlockedHint: TimeInterval?
     private static let maximumQueuedEvents = 32
 
     init(path: String = PrimaryMouseCommandReceiver.socketPath) {
@@ -50,7 +50,7 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
 
     deinit { stop() }
 
-    func start(onBlockedWand: (@MainActor @Sendable () -> Void)? = nil,
+    func start(onBlockedPress: (@MainActor @Sendable (PrimaryMouseCommand.Source) -> Void)? = nil,
                handler: @escaping @MainActor @Sendable (Event) -> Void) throws {
         try queue.sync {
             guard descriptor < 0 else { return }
@@ -110,7 +110,7 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
                 generation &+= 1
                 let fd = descriptor
                 let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-                source.setEventHandler { [weak self] in self?.receive(fd: fd, onBlockedWand: onBlockedWand, handler: handler) }
+                source.setEventHandler { [weak self] in self?.receive(fd: fd, onBlockedPress: onBlockedPress, handler: handler) }
                 source.setCancelHandler { close(fd) }
                 readSource = source
                 source.resume()
@@ -178,7 +178,7 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
         }
     }
 
-    private func receive(fd: Int32, onBlockedWand: (@MainActor @Sendable () -> Void)?,
+    private func receive(fd: Int32, onBlockedPress: (@MainActor @Sendable (PrimaryMouseCommand.Source) -> Void)?,
                          handler: @escaping @MainActor @Sendable (Event) -> Void) {
         var bytes = [UInt8](repeating: 0, count: PrimaryMouseCommand.maximumPayloadBytes + 1)
         // Bound work per dispatch as well as pending MainActor messages. Malformed
@@ -194,16 +194,17 @@ final class PrimaryMouseCommandReceiver: @unchecked Sendable {
             guard enabled else {
                 // One hint per five seconds, never a deferred command. A gate
                 // change, replacement or busy main loop retires even this hint.
-                guard command.source == .wand, command.phase == .down, let onBlockedWand,
-                      time - (lastWandHint ?? -5) >= 5 else { continue }
-                lastWandHint = time
+                guard command.phase == .down, let onBlockedPress,
+                      time - (lastBlockedHint ?? -5) >= 5 else { continue }
+                lastBlockedHint = time
                 let epoch = generation
                 DispatchQueue.main.async { [weak self] in
                     guard let self, ProcessInfo.processInfo.systemUptime - time < 2,
                           self.queue.sync(execute: {
-                              self.generation == epoch && !self.enabled && self.descriptor == fd
+                              self.generation == epoch && !self.enabled && self.descriptor == fd &&
+                              self.identity == Self.socketIdentity(self.path)
                           }) else { return }
-                    onBlockedWand()
+                    onBlockedPress(command.source)
                 }
                 continue
             }

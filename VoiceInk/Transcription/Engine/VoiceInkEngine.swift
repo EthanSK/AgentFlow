@@ -1929,15 +1929,36 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // An accepted AUHAL start with no PCM is a local microphone failure, not an API
             // rejection. Tell Ethan that the next start rebuilds capture without changing his
             // shared audio device or asking him to restart the whole application.
-            let failureTitle: String
-            if let captureError = error as? CoreAudioRecorderError,
-               case .noAudioReceived = captureError {
-                failureTitle = captureError.localizedDescription
+            if let hint = Self.blockedCaptureHint(
+                permission: AVCaptureDevice.authorizationStatus(for: .audio),
+                error: error as? CoreAudioRecorderError
+            ) {
+                NotificationManager.shared.showBlockedStartHint(hint)
             } else {
-                failureTitle = String(localized: "Recording failed to start")
+                let failureTitle: String
+                if let captureError = error as? CoreAudioRecorderError,
+                   case .noAudioReceived = captureError {
+                    failureTitle = captureError.localizedDescription
+                } else {
+                    failureTitle = String(localized: "Recording failed to start")
+                }
+                NotificationManager.shared.showNotification(title: failureTitle, type: .error)
             }
-            NotificationManager.shared.showNotification(title: failureTitle, type: .error)
             await self.recorderUIManager?.dismissRecorderPanel()
+        }
+    }
+
+    // Report a known reason at the existing failure boundary. Never change
+    // the selected device or prompt for permission as a side effect of a hint.
+    static func blockedCaptureHint(permission: AVAuthorizationStatus, error: CoreAudioRecorderError?) -> String? {
+        switch permission {
+        case .denied:
+            return String(localized: "Allow Agent Flow to use the microphone in System Settings → Privacy & Security → Microphone.")
+        case .restricted:
+            return String(localized: "Microphone access is restricted on this Mac. Contact your administrator.")
+        default:
+            guard case .deviceNotAvailable? = error else { return nil }
+            return String(localized: "Microphone unavailable. Connect a microphone or select another input in Agent Flow.")
         }
     }
 

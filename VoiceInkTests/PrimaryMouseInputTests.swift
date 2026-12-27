@@ -159,7 +159,7 @@ struct PrimaryMouseInputTests {
         let receiver = PrimaryMouseCommandReceiver(path: path)
         var hints = 0
         var events: [PrimaryMouseCommand] = []
-        try receiver.start(onBlockedWand: { hints += 1 }) { events.append($0.command) }
+        try receiver.start(onBlockedPress: { if $0 == .wand { hints += 1 } }) { events.append($0.command) }
         defer { receiver.stop() }
         func send(_ source: String, _ phase: String) throws {
             let payload = Data(#"{"version":1,"action":"primaryRecordingMouse","source":"\#(source)","phase":"\#(phase)"}"#.utf8)
@@ -167,8 +167,8 @@ struct PrimaryMouseInputTests {
         }
         try send("wand", "up")
         try send("wand", "cancel")
-        try send("corsair", "down")
-        try send("razer", "down")
+        try send("corsair", "up")
+        try send("razer", "up")
         try send("unknown", "down")
         try await Task.sleep(for: .milliseconds(60))
         #expect(hints == 0 && events.isEmpty)
@@ -179,6 +179,53 @@ struct PrimaryMouseInputTests {
         try send("wand", "down")
         for _ in 0..<100 where events.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         #expect(hints == 1 && events == [command(.down, source: .wand)])
+    }
+
+    @Test func blockedMouseDownExplainsOnceAndRequiresFreshPress() async throws {
+        for source in [PrimaryMouseCommand.Source.corsair, .razer] {
+            let directory = "/private/tmp/vipp-block-\(UUID().uuidString.prefix(8))"
+            defer { try? FileManager.default.removeItem(atPath: directory) }
+            let path = directory + "/p.sock"
+            let receiver = PrimaryMouseCommandReceiver(path: path)
+            var hints: [PrimaryMouseCommand.Source] = []
+            var events: [PrimaryMouseCommand] = []
+            try receiver.start(onBlockedPress: { hints.append($0) }) { events.append($0.command) }
+            defer { receiver.stop() }
+            func send(_ phase: String) throws {
+                let payload = Data(#"{"version":1,"action":"primaryRecordingMouse","source":"\#(source.rawValue)","phase":"\#(phase)"}"#.utf8)
+                try sendTestDatagram(to: path, payload: payload)
+            }
+            try send("up")
+            for _ in 0..<7 { try send("down") }
+            for _ in 0..<100 where hints.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(hints == [source] && events.isEmpty)
+            #expect(receiver.setEnabled(true))
+            try send("down")
+            for _ in 0..<100 where events.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(hints == [source] && events == [command(.down, source: source)])
+        }
+    }
+
+    @Test func blockedMouseHintsRespectSessionAndMicrophoneState() {
+        var gate = PrimaryMouseSessionReadiness()
+        let front = "test.frontmost"
+        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: true) != nil && !gate.isReady)
+        for bundle in [nil, "com.apple.loginwindow", "com.apple.ScreenSaver.Engine"] {
+            #expect(gate.mouseStartHint(frontmostBundle: bundle, toggle: false) == nil)
+        }
+        gate.sleep()
+        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: true) == nil)
+        gate.wake()
+        gate.resign()
+        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: false) == nil)
+        gate.becomeActive()
+        gate.ordinaryInput(frontmostBundle: front)
+        #expect(gate.mouseStartHint(frontmostBundle: front, toggle: false)?.contains("Toggle") == true)
+        #expect(VoiceInkEngine.blockedCaptureHint(permission: .denied, error: nil) != nil)
+        #expect(VoiceInkEngine.blockedCaptureHint(permission: .restricted, error: nil) != nil)
+        #expect(VoiceInkEngine.blockedCaptureHint(permission: .authorized, error: .deviceNotAvailable) != nil)
+        #expect(VoiceInkEngine.blockedCaptureHint(permission: .authorized, error: .noAudioReceived) == nil)
+        #expect(VoiceInkEngine.blockedCaptureHint(permission: .notDetermined, error: nil) == nil)
     }
 
     @Test func wandHintOnlyWhileOrdinaryInputCanUnlockRecording() {

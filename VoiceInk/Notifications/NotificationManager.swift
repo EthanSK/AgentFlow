@@ -33,6 +33,8 @@ class NotificationManager {
     static let shared = NotificationManager()
 
     private var notificationWindow: NSPanel?
+    private var showingError = false
+    private var lastStartHint: (message: String, time: TimeInterval)?
     private var countdown: NotificationCountdown?
     private var presentationIdentity = NotificationPresentationIdentity()
     private weak var recorderPlacementProvider: NotificationRecorderPlacementProviding?
@@ -65,8 +67,16 @@ class NotificationManager {
     @MainActor
     func showWandStartupHint() {
         guard notificationWindow == nil else { return }
-        showNotification(title: String(localized: "Move your mouse, then press the Wand again to record."),
-                         type: .info, playSound: false)
+        showBlockedStartHint(String(localized: "Move your mouse, then press the Wand again to record."))
+    }
+
+    @MainActor
+    func showBlockedStartHint(_ message: String) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard notificationWindow == nil || !showingError,
+              lastStartHint?.message != message || now - (lastStartHint?.time ?? 0) >= 5 else { return }
+        lastStartHint = (message, now)
+        showNotification(title: message, type: .info, playSound: false)
     }
 
     @MainActor
@@ -171,6 +181,7 @@ class NotificationManager {
         // without changing Ethan's keyboard focus.
         panel.orderFrontRegardless()
         
+        showingError = type == .error
         self.notificationWindow = panel
         self.countdown = countdown
         

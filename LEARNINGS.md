@@ -9578,3 +9578,6 @@ probe retained 216 columns at both 540 and 541 pt, and at 648 and 649 pt on
 1x and 2x displays. Compare rendered vowels, consonants and silence as well
 as counts. Offscreen ImageRenderer timing does not measure the microphone
 or the complete recorder window.
+
+### 2026-12-27 — Primary recording feedback
+Karabiner sends the Corsair and Razer Primary edges directly to the recording socket. A live socket can still reject a press. Only report a decoded down edge from the current socket generation on an eligible desktop, separate from the gesture reducer. Keep the input proof, capture ownership and recovery press independent. See PrimaryMouseInputTests for the closed-gate and fresh-press checks.
