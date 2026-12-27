@@ -1318,7 +1318,14 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     // Return cannot slip between these two dictations. No wait for text.
                     if let handoff, primaryStartHandoff === handoff {
                         primaryStartHandoff = nil
-                        handoff.finish(at: ProcessInfo.processInfo.systemUptime)
+                        handoff.finish(at: ProcessInfo.processInfo.systemUptime) {
+                            vippLog.notice("Primary restart expired during microphone shutdown")
+                            if PrimaryMouseSessionGate.shared.readiness.isReady {
+                                NotificationManager.shared.showBlockedStartHint(String(
+                                    localized: "The previous recording took too long to finish. Press again to start recording."
+                                ))
+                            }
+                        }
                     }
                     // Numeric stop-stage receipt (milliseconds plus session ID only).
                     // stopPrepMs: synchronous state flips, snapshot freeze and derived-

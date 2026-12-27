@@ -63,10 +63,14 @@ struct PrimaryMouseInputTests {
     @Test func wandCancelAllowsImmediateFreshPressWithoutAReleaseAction() {
         for context in [
             PrimaryMousePressCoordinator.Context.idle,
-            .capture(UUID()), .pending(UUID()), .unavailable
+            .capture(UUID()), .finishing(UUID()), .pending(UUID()), .unavailable
         ] {
             var presses = PrimaryMousePressCoordinator()
-            let expected: PrimaryMousePressCoordinator.Decision = context == .idle ? .startOnDown : .armed
+            let expected: PrimaryMousePressCoordinator.Decision
+            switch context {
+            case .idle, .finishing: expected = .startOnDown
+            case .capture, .pending, .unavailable: expected = .armed
+            }
             #expect(presses.receive(command(.down, source: .wand), eventTime: 1, context: context) == expected)
             #expect(presses.receive(command(.cancel, source: .wand), eventTime: 1.1, context: context) == .canceled)
             #expect(presses.receive(command(.up, source: .wand), eventTime: 1.2, context: context) == .ignored)
@@ -74,7 +78,7 @@ struct PrimaryMouseInputTests {
             #expect(presses.receive(command(.down, source: .wand), eventTime: 1.4, context: context) == expected)
             let release: PrimaryMousePressCoordinator.Decision
             switch context {
-            case .idle: release = .consumedStartRelease
+            case .idle, .finishing: release = .consumedStartRelease
             case .capture, .pending: release = .primaryOnRelease
             case .unavailable: release = .ignored
             }
@@ -373,12 +377,12 @@ struct PrimaryMouseInputTests {
             #expect(presses.receive(command(.down, source: source), eventTime: 10.45, context: closing) == .ignored)
             #expect(!handoff.accept(at: 10.55) { starts += 1 })
             #expect(starts == 0)
-            handoff.finish(at: 10.64)
+            handoff.finish(at: 10.64) { Issue.record("Fresh press expired") }
             #expect(barrier.activeCaptureOwners == Set([old, new]))
             barrier.endCapture(owner: old)
             #expect(barrier.isDeliveryBlocked)
             #expect(presses.receive(command(.up, source: source), eventTime: 10.75, context: .capture(new)) == .consumedStartRelease)
-            handoff.finish(at: 10.8)
+            handoff.finish(at: 10.8) { Issue.record("Repeated handoff") }
             #expect(starts == 1)
             #expect(presses.receive(command(.down, source: source), eventTime: 11, context: .capture(new)) == .armed)
             #expect(presses.receive(command(.up, source: source), eventTime: 11.1, context: .capture(new)) == .primaryOnRelease)
@@ -400,14 +404,16 @@ struct PrimaryMouseInputTests {
             let closing = RecordingStartHandoff(sessionID: UUID(), beganAt: 1)
             #expect(!closing.accept(at: 0.98) { starts += 1 })
             #expect(closing.accept(at: 1.2) { starts += 1 })
-            closing.finish(at: 1.2 + age)
-            closing.finish(at: 1.3)
+            var expiries = 0
+            closing.finish(at: 1.2 + age) { expiries += 1 }
+            closing.finish(at: 1.3) { expiries += 1 }
+            #expect(expiries == 1)
         }
         let canceled = RecordingStartHandoff(sessionID: UUID(), beganAt: 1)
         #expect(canceled.accept(at: 1.1) { starts += 1 })
         canceled.cancel()
         #expect(!canceled.accept(at: 1.2) { starts += 1 })
-        canceled.finish(at: 1.3)
+        canceled.finish(at: 1.3) { Issue.record("Canceled press should stay quiet") }
         #expect(starts == 0)
     }
 

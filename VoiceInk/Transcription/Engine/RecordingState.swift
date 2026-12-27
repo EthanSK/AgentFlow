@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 enum RecordingState: Equatable {
     case idle
@@ -88,13 +87,12 @@ final class RecordingStartHandoff {
         pending = nil
     }
 
-    func finish(at time: TimeInterval) {
+    func finish(at time: TimeInterval, onExpiry: () -> Void) {
         let request = pending
         cancel()
         guard let request else { return }
         guard (0...Self.maximumInputAge).contains(time - request.at) else {
-            Logger(subsystem: "com.ethansk.VoiceInkPlusPlus", category: "VIPPDebug")
-                .notice("Primary restart expired while closing the previous microphone")
+            onExpiry()
             return
         }
         request.start()
