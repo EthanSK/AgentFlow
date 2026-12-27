@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Ethan’s live spectrum changes in place as he speaks, then turns into a trail of the
 /// same sound's loudness that moves left. With the spectrum off, the original scrolling
-/// waveform draws alone. Both use the same measured 100 ms slices, and neither uses a
+/// waveform draws alone. The trail uses 50 ms slices and the original bars use 100 ms. Neither uses a
 /// separate clock, decorative ripple or random motion. — GPT-6.3 Astra; Claude Opus 5.6
 struct AudioVisualizer: View {
     let audioMeter: AudioMeter
@@ -64,7 +64,8 @@ struct AudioVisualizer: View {
                 }
             }
         }
-        .frame(width: fillsAvailableWidth ? nil : AudioVisualizerLayout.width, height: AudioVisualizerLayout.height)
+        .frame(width: fillsAvailableWidth ? nil : AudioVisualizerLayout.width,
+               height: isActive && audioMeter.spectrum != nil ? AudioVisualizerLayout.spectrumHeight : AudioVisualizerLayout.height)
         .frame(maxWidth: fillsAvailableWidth ? .infinity : nil)
         .accessibilityHidden(true)
     }
@@ -127,6 +128,11 @@ enum AudioVisualizerLayout {
     /// The shortest visible bar is for faint measured sound above the display floor. — GPT-6.2 Sol
     static let minimumBarHeight: CGFloat = 4
     static let height: CGFloat = 28
+    // Ethan wants the spectrum and its trail to use more of the existing 40 pt row.
+    // Leave 3 pt above and below at full volume. Give both the extra room before
+    // pixel alignment, keeping the measured dynamics, quiet dots and timing intact.
+    // The Notch still scales this to its menu bar. — GPT-6.3 Astra
+    static let spectrumHeight: CGFloat = 34
     static var barPitch: CGFloat { barWidth + barSpacing }
     static var width: CGFloat { CGFloat(barCount) * barPitch - barSpacing }
 
@@ -205,7 +211,7 @@ struct ProcessingStatusDisplay: View {
                 }
             }
         }
-        .frame(height: 28) // matches AudioVisualizer maxHeight to prevent layout shift
+        .frame(height: AudioVisualizerLayout.height)
     }
 }
 

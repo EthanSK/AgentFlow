@@ -1,5 +1,13 @@
 # Learnings
 
+## 2026-12-27 — Measure waveform height inside the control row
+
+Render the spectrum and its trail in the recorder's actual control row. A test
+frame sized to the old volume bars clips taller peaks and hides the spare space.
+With identical captured time, check the painted height as well as horizontal
+travel on 1× and 2× displays and with Reduce Motion. Give the spectrum room
+before pixel alignment. Leave the original bars and meter readings alone.
+
 ## 2026-12-27 — Check the chosen speech provider
 
 Use the same transcription provider definitions and key store in setup and

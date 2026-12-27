@@ -68,7 +68,7 @@ struct MicrophoneWaveformTests {
 
     private func spectrumPixels(_ width: CGFloat, hudScale: CGFloat = 1, displayScale: CGFloat = 1,
                                 origin: CGPoint = .zero) -> LiveSpectrumPixels {
-        let size = CGSize(width: width, height: AudioVisualizerLayout.height)
+        let size = CGSize(width: width, height: AudioVisualizerLayout.spectrumHeight)
         return LiveSpectrumPixels(
             localSize: size,
             frame: CGRect(origin: origin, size: CGSize(width: size.width * hudScale, height: size.height * hudScale)),
@@ -565,7 +565,7 @@ struct MicrophoneWaveformTests {
                     #expect(columns.isEmpty == (width == 0), "\(label)")
                     #expect(columns.allSatisfy { $0.live.minX >= 0 && $0.live.maxX <= width + 0.001 }, "\(label)")
                     #expect(columns.allSatisfy {
-                        $0.live.minY >= -0.001 && $0.live.maxY <= AudioVisualizerLayout.height + 0.001
+                        $0.live.minY >= -0.001 && $0.live.maxY <= AudioVisualizerLayout.spectrumHeight + 0.001
                     }, "\(label)")
                     #expect(columns.allSatisfy { (0...1).contains($0.liveOpacity) }, "\(label)")
                     // A slot too narrow for both keeps the sound now.
@@ -1051,7 +1051,7 @@ struct MicrophoneWaveformTests {
                 for (label, meter) in [("voice", speech), ("history", history), ("dots", quiet),
                                        ("joined voice", joinedVoice), ("joined trail", joinedTrail),
                                        ("joined rest", joinedRest)] {
-                    let size = CGSize(width: 240, height: AudioVisualizerLayout.height)
+                    let size = CGSize(width: 240, height: MiniRecorderLayoutMetrics.controlBarHeight)
                     func draw(_ seconds: Double, _ name: String) throws -> NSBitmapImageRep {
                         let tint = RecorderWaveformTint.at(origin.addingTimeInterval(seconds),
                             pulse: seconds < 0.4 ? selection : screenshot, reducedMotion: reduced)
@@ -1289,7 +1289,7 @@ struct MicrophoneWaveformTests {
                 let slot = changedRegion(silent, quietDots, hostSize: size).scaled(by: 1 / scale)
                 let response = changedRegion(quietDots, voiced, hostSize: size).scaled(by: 1 / scale)
                 #expect(response.count > 0 && response.height > 10)
-                #expect(response.height <= AudioVisualizerLayout.height + 2)
+                #expect(response.height <= AudioVisualizerLayout.spectrumHeight + 2)
                 // Loud columns open into colour, which sinks back towards the same dots.
                 let sinking = changedRegion(quietDots, fading, hostSize: size).scaled(by: 1 / scale)
                 #expect(tintedPixels(quietDots, voiced) > 0)
@@ -1361,7 +1361,7 @@ struct MicrophoneWaveformTests {
                 let row = changedRegion(silent, together, hostSize: size).scaled(by: 1 / scale)
                 #expect(row.minX >= everything.minX - 3 && row.maxX <= everything.maxX + 2, "\(label) joined \(row), loud \(everything)")
                 #expect(row.width >= everything.width * 0.85, "\(label) joined width \(row.width)")
-                #expect(row.height <= AudioVisualizerLayout.height + 2, "\(label) height \(row.height)")
+                #expect(row.height <= AudioVisualizerLayout.spectrumHeight + 2, "\(label) height \(row.height)")
                 // Once he stops, the spectrum rests and only the trail is still visible.
                 let atRest = try await render("joined-rest", joined(MicrophoneLevelHistory(style: .spectrumTrail)))
                 feed(&spoken, -70, seconds: 0.3)
@@ -1379,7 +1379,9 @@ struct MicrophoneWaveformTests {
     @Test @MainActor func renderedWordMovesLeftBehindTheSoundNow() throws {
         for width: CGFloat in [73, 240] {
             for scale: CGFloat in [1, 2] {
-                let size = CGSize(width: width, height: AudioVisualizerLayout.height)
+                // Give the view the real 40 pt control row. A tight frame here would
+                // clip taller bars and hide whether the surrounding gap was used.
+                let size = CGSize(width: width, height: MiniRecorderLayoutMetrics.controlBarHeight)
                 let resting = joined(MicrophoneLevelHistory(style: .spectrumTrail))
                 let columns = try instrument(resting, spectrumPixels(width, displayScale: scale))
                 let join = try #require(columns.first { !$0.isPast }?.live.minX)
@@ -1401,7 +1403,7 @@ struct MicrophoneWaveformTests {
                     // 0.15 s of captured quiet is 9 pt of travel. The fading edge trims a little.
                     let travel = early.midX - later.midX
                     #expect(travel > 5 && travel < 11, "\(label): \(travel) pt")
-                    #expect(early.height > 24, "\(label): \(early.height) pt tall")
+                    #expect(early.height > 29 && early.height <= size.height - 5, "\(label): \(early.height) pt tall")
                 }
             }
         }
@@ -1430,7 +1432,7 @@ struct MicrophoneWaveformTests {
         _ = try measure([])
         let fading = try measure([])
         let liveOnly = try removingAfterglow(from: fading)
-        let size = CGSize(width: 73, height: 28)
+        let size = CGSize(width: 73, height: AudioVisualizerLayout.spectrumHeight)
         for scale: CGFloat in [1, 2] {
             for reduced in [false, true] {
                 func draw(_ meter: AudioMeter) throws -> NSBitmapImageRep {
@@ -1464,7 +1466,7 @@ struct MicrophoneWaveformTests {
         let spectrum = SpectrumFrame(levels: full, afterglow: full)
         let meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: spectrum)
         for scale: CGFloat in [0.5, 0.85, 1] {
-            let sourceSize = CGSize(width: 240, height: 40)
+            let sourceSize = CGSize(width: 240, height: MiniRecorderLayoutMetrics.controlBarHeight)
             let size = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
             let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
                                        fillsAvailableWidth: true, reduceMotionForPreview: true)
@@ -1482,7 +1484,7 @@ struct MicrophoneWaveformTests {
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
 
-            let slotTop = (sourceSize.height - AudioVisualizerLayout.height) / 2 * scale
+            let slotTop = (sourceSize.height - AudioVisualizerLayout.spectrumHeight) / 2 * scale
             let pixels = spectrumPixels(sourceSize.width, hudScale: scale,
                                         displayScale: CGFloat(bitmap.pixelsWide) / size.width,
                                         origin: CGPoint(x: 0, y: slotTop))
