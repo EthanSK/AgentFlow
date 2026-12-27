@@ -265,7 +265,7 @@ enum LiveSpectrumLayout {
                 let distance: CGFloat = (CGFloat(pastCount - position) - 0.5) * step
                 let age: CGFloat = distance / length
                 let amplitude = past.level(at: distance / sliceWidth)
-                let level = trailHeight(amplitude) * (1 - age * 0.28)
+                let level = trailHeight(amplitude) * (1 - age * age * 0.28)
                 // The live input's dots dissolve over the join. Beyond it silence draws
                 // nothing: Ethan asked for quiet history to be blank, and the black
                 // between words is also what makes their movement plain.
