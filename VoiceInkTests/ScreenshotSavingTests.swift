@@ -65,18 +65,29 @@ struct ScreenshotSavingTests {
         #expect(ViewType.openingDestination() == .history)
         let host = NSHostingView(rootView: HistorySearchAndCards(
             searchText: .constant(""), busy: true, screenshotPreferences: settings
-        ) { Text("No recordings") }.frame(width: 640))
+        ) { HistoryCardScrollView { Text("First recording") } }
+            .frame(width: 640, height: 560))
+        host.frame = NSRect(x: 0, y: 0, width: 640, height: 560)
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = scrollView(in: child) { return scroll }
+            }
+            return nil
+        }
+        // The outer History surface always fills the window. Measure the
+        // space available for recordings inside it, including after dismissal.
         host.layoutSubtreeIfNeeded()
-        let warningHeight = host.fittingSize.height
-        #expect(warningHeight > 140)
+        let cards = try #require(scrollView(in: host))
+        let withReminder = cards.bounds.height
+        #expect(withReminder > 100)
         #expect(settings.setThumbnail(false))
         let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-        while host.fittingSize.height > 100 && ContinuousClock.now < deadline {
+        while cards.bounds.height <= withReminder + 90 && ContinuousClock.now < deadline {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
         }
-        #expect(host.fittingSize.height < 100)
-        #expect(warningHeight - host.fittingSize.height > 90)
+        #expect(cards.bounds.height > withReminder + 90)
     }
 
     @MainActor @Test func screenshotSetupFitsBothDashboardAndSettings() throws {
