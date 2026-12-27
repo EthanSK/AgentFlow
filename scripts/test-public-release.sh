@@ -9,6 +9,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 output=${1:?Pass a fresh, task-scoped output directory}
 mkdir -p "$output"
+# Exercise waveform export on a clean local preflight as well as on the hosted Mac.
+# The first render must work without a directory left behind by another test.
+export VIPP_WAVEFORM_SNAPSHOT_DIR="${VIPP_WAVEFORM_SNAPSHOT_DIR:-$output/WaveformFrames.noindex}"
+export TEST_RUNNER_VIPP_WAVEFORM_SNAPSHOT_DIR="$VIPP_WAVEFORM_SNAPSHOT_DIR"
 export LLVM_PROFILE_FILE="$output/profile-%p.profraw"
 test -z "$(git -C "$root" status --porcelain)"
 python3 "$root/scripts/verify-release-toolchain.py"

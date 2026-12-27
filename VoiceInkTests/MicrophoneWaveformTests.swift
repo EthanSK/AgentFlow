@@ -1068,8 +1068,10 @@ struct MicrophoneWaveformTests {
                         if scale == 2, !reduced, label == "joined voice",
                            let directory = ProcessInfo.processInfo.environment["VIPP_WAVEFORM_SNAPSHOT_DIR"] {
                             let data = try #require(image.representation(using: .png, properties: [:]))
-                            try data.write(to: URL(fileURLWithPath: directory)
-                                .appendingPathComponent("waveform-tint-\(name).png"))
+                            // This can be the first render in a clean release job.
+                            let folder = URL(fileURLWithPath: directory, isDirectory: true)
+                            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                            try data.write(to: folder.appendingPathComponent("waveform-tint-\(name).png"))
                         }
                         return image
                     }
