@@ -3,7 +3,6 @@ import AppKit
 
 struct AIProviderVerificationCard: View {
     @ObservedObject var aiService: AIService
-    @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
 
     let providerOptions: [AIProvider]
     @Binding var selectedProvider: AIProvider
@@ -11,8 +10,8 @@ struct AIProviderVerificationCard: View {
 
     @State private var apiKey = ""
     @State private var isVerifying = false
+    @State private var verificationAttempt: UUID?
     @State private var verificationMessage: String?
-    @State private var verificationDetailMessage: String?
     @State private var verificationSucceeded = false
     @State private var isSwitchingProvider = false
 
@@ -42,6 +41,7 @@ struct AIProviderVerificationCard: View {
         .padding(16)
         .background(AppMaterialCardBackground(cornerRadius: 10))
         .onAppear { refreshVerificationState() }
+        .onDisappear { verificationAttempt = nil; apiKey = ""; isVerifying = false }
         .onReceive(NotificationCenter.default.publisher(for: .aiProviderKeyChanged)) { _ in
             refreshVerificationState()
         }
@@ -52,7 +52,6 @@ struct AIProviderVerificationCard: View {
             guard !apiKey.isEmpty else { return }
             verificationSucceeded = false
             verificationMessage = nil
-            verificationDetailMessage = nil
         }
     }
 
@@ -128,6 +127,7 @@ struct AIProviderVerificationCard: View {
             }
 
             SecureField(apiKeyPlaceholder, text: $apiKey)
+                .disabled(isVerifying)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .padding(.horizontal, 12)
@@ -181,7 +181,8 @@ struct AIProviderVerificationCard: View {
                     .foregroundColor(AppTheme.Status.positive)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Connection verified.")
+                    // A saved key, possibly added for live transcription a step ago.
+                    Text("Key connected.")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(AppTheme.Text.primary)
                 }
@@ -207,12 +208,7 @@ struct AIProviderVerificationCard: View {
                         .foregroundColor(verificationSucceeded ? AppTheme.Text.secondary : AppTheme.Status.error)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if let verificationDetailMessage, !verificationSucceeded {
-                        Text(verificationDetailMessage)
-                            .font(.system(size: 11))
-                            .foregroundColor(AppTheme.Status.error.opacity(0.82))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+
                 }
             }
         } else {
@@ -239,7 +235,6 @@ struct AIProviderVerificationCard: View {
         verificationMessage = verificationSucceeded
             ? String(format: String(localized: "%@ connection verified."), selectedProvider.rawValue)
             : nil
-        verificationDetailMessage = nil
 
         if verificationSucceeded {
             apiKey = ""
@@ -249,6 +244,7 @@ struct AIProviderVerificationCard: View {
     private func handleProviderChange() {
         apiKey = ""
         isVerifying = false
+        verificationAttempt = nil
         isSwitchingProvider = false
         refreshVerificationState()
         onVerificationChanged()
@@ -256,26 +252,25 @@ struct AIProviderVerificationCard: View {
 
     private func verifyAPIKey() {
         let key = trimmedAPIKey
-        guard !key.isEmpty else { return }
+        guard !key.isEmpty, !isVerifying else { return }
 
         isVerifying = true
         verificationMessage = nil
-        verificationDetailMessage = nil
         verificationSucceeded = false
+        // Freeze the provider with the key before the request starts. Reading it inside the
+        // task could pair this key with a provider picked a moment later.
+        let provider = selectedProvider
+        let attempt = UUID()
+        verificationAttempt = attempt
 
         Task {
-            let provider = selectedProvider
             let modelName = provider.defaultModel
             let result = await aiService.verifyAPIKey(key, for: provider, model: modelName)
 
             await MainActor.run {
+                guard verificationAttempt == attempt, selectedProvider == provider else { return }
+                verificationAttempt = nil
                 isVerifying = false
-
-                guard selectedProvider == provider else {
-                    refreshVerificationState()
-                    onVerificationChanged()
-                    return
-                }
 
                 verificationSucceeded = result.isValid
 
@@ -283,7 +278,6 @@ struct AIProviderVerificationCard: View {
                     guard APIKeyManager.shared.saveAPIKey(key, forProvider: provider.rawValue) else {
                         verificationSucceeded = false
                         verificationMessage = String(localized: "The key worked, but Agent Flow could not save it securely.")
-                        verificationDetailMessage = nil
                         onVerificationChanged()
                         return
                     }
@@ -292,23 +286,13 @@ struct AIProviderVerificationCard: View {
                     aiService.selectModel(modelName, for: provider)
                     aiService.apiKey = key
                     aiService.isAPIKeyValid = true
-                    // An OpenAI key powers both the guided AI actions and GPT Live transcription.
-                    // Only choose the recommended voice model on a fresh setup; existing users'
-                    // explicit transcription-model choices must survive this provider step.
-                    if provider == .openAI,
-                       transcriptionModelManager.currentTranscriptionModel == nil,
-                       let liveModel = transcriptionModelManager.allAvailableModels.first(where: {
-                           $0.name == OpenAITranscriptionConfiguration.liveModelName
-                       }) {
-                        transcriptionModelManager.setDefaultTranscriptionModel(liveModel)
-                    }
+                    // This key is for AI actions. The voice model was already picked on its own
+                    // step, so adding a key here must never change it. — Claude Opus 5.6
                     apiKey = ""
                     verificationMessage = String(format: String(localized: "%@ connection verified."), provider.rawValue)
-                    verificationDetailMessage = nil
                     NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
                 } else {
                     verificationMessage = String(localized: "Could not verify this API key. Check the key and try again.")
-                    verificationDetailMessage = result.errorMessage
                 }
 
                 onVerificationChanged()
@@ -427,7 +411,7 @@ fileprivate extension AIProvider {
         case .openAI:
             return URL(string: "https://platform.openai.com/api-keys")
         case .gemini:
-            return URL(string: "https://aistudio.google.com/app/apikey")
+            return URL(string: "https://aistudio.google.com/apikey")
         case .anthropic:
             return URL(string: "https://console.anthropic.com/settings/keys")
         case .mistral:

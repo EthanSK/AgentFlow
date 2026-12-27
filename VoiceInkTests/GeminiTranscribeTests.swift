@@ -5,26 +5,24 @@ import Testing
 @testable import VoiceInkPlusPlus
 
 struct GeminiTranscribeTests {
-    @Test func catalogOffersOnlyLiveStylesAndGemini25() throws {
+    @Test func catalogOffersOnlyLiveStylesAndRetainsExistingGemini25Recordings() throws {
         let models = GeminiProvider().models
         let speech = models.filter { GeminiTranscribeConfiguration.style(for: $0.name) != nil }
         #expect(models.map(\.name) == [
-            "gemini-transcribe-live-1-smart", "gemini-transcribe-live-1-verbatim",
-            "gemini-2.5-pro", "gemini-2.5-flash"
+            "gemini-transcribe-live-1-smart", "gemini-transcribe-live-1-verbatim"
         ])
         #expect(models.map(\.selectionLabel) == [
-            "Gemini Transcribe Live 1 (Smart)", "Gemini Transcribe Live 1 (Verbatim)",
-            "Gemini 2.5 Pro", "Gemini 2.5 Flash"
+            "Gemini Transcribe Live 1 (Smart)", "Gemini Transcribe Live 1 (Verbatim)"
         ])
         #expect(speech.count == 2 && speech.allSatisfy(\.supportsStreaming))
-        #expect(models.contains { $0.name == "gemini-2.5-flash" && !$0.supportsStreaming })
+        #expect(GeminiProvider.supportedModels.contains { $0.name == "gemini-2.5-flash" && !$0.supportsStreaming })
         for model in speech {
             #expect(model.supportedLanguages["en-GB"] == "English (UK)")
             #expect(model.supportedLanguages["auto"] != nil)
             #expect(TranscriptionLanguageSupport.supportsHints(for: model))
             #expect(TranscriptionLanguageSupport.validLanguageOrFallback("en", for: model) == "en-GB")
         }
-        let legacy = try #require(models.first { $0.name == "gemini-2.5-flash" })
+        let legacy = try #require(GeminiProvider.supportedModels.first { $0.name == "gemini-2.5-flash" })
         #expect(!TranscriptionLanguageSupport.supportsHints(for: legacy))
         #expect(GeminiTranscribeConfiguration.style(for: "gemini-2.5-flash") == nil)
         #expect(GeminiTranscribeConfiguration.style(for: "gemini-transcribe-live-1-imaginary") == nil)

@@ -131,7 +131,7 @@ Ethan uses GPT Live Transcribe with his own OpenAI API account, live words in th
 
 ## Bring your own voice model
 
-Create an [OpenAI API key](https://platform.openai.com/api-keys), enable API billing, and enter that key during Agent Flow setup. A fresh setup with a verified OpenAI key recommends GPT Live Transcribe for live words; a local Parakeet model remains available without a cloud key. Agent Flow stores your key in macOS Keychain and connects directly to OpenAI. There is no Agent Flow account, hosted transcription proxy, subscription, or bundled key. Existing Modes and their model choices are not silently changed by the fresh-install recommendation. Never paste an API key into a chat.
+In setup, choose **GPT Live Transcribe** with an [OpenAI API key](https://platform.openai.com/api-keys), **Gemini Live (Smart)** with a [Google AI Studio key](https://aistudio.google.com/apikey), or **Offline** to download Parakeet without a key. Cloud transcription sends audio to the provider you choose. Its API billing and limits apply. Agent Flow stores the key in macOS Keychain. Never paste it into a chat. **Model Catalog → Recommended** has both live options. Your choice applies to all apps, independently of optional AI actions.
 
 The extra voice-model hints are bounded. Dictionary terms can help recognition; recent Codex chat hints are optional and currently off in Ethan's setup. Selected text and screenshot references are assembled into the final message after recognition, not sent to the speech model. [Full setup](SETUP.md) distinguishes the app, key, macOS grants, optional browser bridge, context skill and mouse mapping.
 

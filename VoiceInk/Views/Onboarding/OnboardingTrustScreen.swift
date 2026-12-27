@@ -74,12 +74,12 @@ private struct TrustBody: View {
                 .padding(.bottom, 28)
 
             VStack(spacing: 10) {
-                Text("Local models stay on your Mac. GPT Live sends audio and bounded voice hints to OpenAI; highlights and screenshot paths join the message after recognition.")
+                Text("Local models stay on your Mac. Cloud models send audio and bounded voice hints to the provider you picked; highlights and screenshot paths join the message after recognition.")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(AppTheme.Text.primary)
                     .multilineTextAlignment(.center)
 
-                Text("Agent Flow is open source. Your API key stays in macOS Keychain, and you choose the model each Mode uses.")
+                Text("Agent Flow is open source. Your API keys stay in macOS Keychain, and you choose the voice model for every app.")
                     .font(.system(size: 13))
                     .foregroundColor(AppTheme.Text.secondary)
                     .multilineTextAlignment(.center)

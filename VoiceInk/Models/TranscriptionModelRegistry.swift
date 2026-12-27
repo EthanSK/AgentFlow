@@ -1,5 +1,82 @@
 import Foundation
 
+/// The short list a new user sees first, in setup and in Model Catalog. Ethan asked for
+/// just GPT Live and Gemini's Smart live choice here, on by default. Everything else stays
+/// in the other catalog tabs. The model, key slot and key check still come from the
+/// existing CloudProvider, so each has one definition. — Claude Opus 5.6
+struct RecommendedVoiceModel: Identifiable {
+    enum State: Equatable {
+        case needsKey
+        case ready
+        case inUse
+    }
+
+    let model: CloudModel
+    let provider: any CloudProvider
+    let pitch: String
+    let note: String?
+    let keyHelp: String
+
+    var id: String { model.name }
+
+    var descriptor: ProviderDescriptor {
+        ProviderDescriptor(
+            displayName: provider.providerKey,
+            providerKey: provider.providerKey,
+            aiProvider: nil,
+            cloudProvider: provider
+        )
+    }
+
+    static let primaryName = OpenAITranscriptionConfiguration.liveModelName
+    static let offlineModelName = "parakeet-tdt-0.6b-v3"
+
+    static let all: [RecommendedVoiceModel] = [
+        make(
+            primaryName,
+            pitch: String(localized: "OpenAI transcribes your audio as you speak."),
+            note: nil,
+            keyHelp: String(localized: "Paste your OpenAI API key here. API usage is billed separately from ChatGPT.")
+        ),
+        make(
+            GeminiTranscribeConfiguration.smartLiveChoice,
+            pitch: String(localized: "Google transcribes your audio live, removes fillers and follows spoken edits."),
+            // Ethan mostly talks to agents. Smart can't tell those instructions from edits.
+            note: String(localized: "It can also act on instructions you meant for an agent."),
+            keyHelp: String(localized: "Paste your API key from Google AI Studio. Google’s pricing and limits apply.")
+        )
+    ].compactMap { $0 }
+
+    private static func make(_ name: String, pitch: String, note: String?, keyHelp: String) -> RecommendedVoiceModel? {
+        for provider in CloudProviderRegistry.allProviders {
+            if let model = provider.models.first(where: { $0.name == name }) {
+                return RecommendedVoiceModel(
+                    model: model, provider: provider, pitch: pitch, note: note, keyHelp: keyHelp
+                )
+            }
+        }
+        return nil
+    }
+
+    /// Readiness belongs to this model's own provider. A Groq or Anthropic key saved for AI
+    /// actions says nothing about whether GPT Live can hear you.
+    func state(currentName: String?, hasKey: (String) -> Bool) -> State {
+        guard hasKey(provider.providerKey) else { return .needsKey }
+        return currentName == model.name ? .inUse : .ready
+    }
+
+    /// Ask loudly only when a key is really what's missing: nothing has been picked yet, or
+    /// the picked model lost its key. Someone happy with Parakeet or a custom model gets a
+    /// quiet "Add key" button instead.
+    static func needingAttention(currentName: String?, hasKey: (String) -> Bool) -> RecommendedVoiceModel? {
+        if let currentName {
+            return all.first { $0.id == currentName && !hasKey($0.provider.providerKey) }
+        }
+        let alreadyHasOne = all.contains { hasKey($0.provider.providerKey) }
+        return alreadyHasOne ? nil : all.first
+    }
+}
+
 enum TranscriptionModelRegistry {
 
     // The two pickers share GPT first and one contiguous Gemini group.
@@ -48,7 +125,7 @@ enum TranscriptionModelRegistry {
                 supportedLanguages: LanguageDictionary.forProvider(isMultilingual: false, provider: .fluidAudio)
             ),
             FluidAudioModel(
-                name: "parakeet-tdt-0.6b-v3",
+                name: RecommendedVoiceModel.offlineModelName,
                 displayName: "Parakeet V3",
                 description: "Parakeet V3 with English and 25 European language support",
                 size: "494 MB",

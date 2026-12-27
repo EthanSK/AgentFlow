@@ -268,14 +268,14 @@ struct CloudModelCardView: View {
                         verificationError = String(localized: "Couldn’t save the key in Keychain.")
                         return
                     }
-                    transcriptionModelManager.refreshAllAvailableModels()
+                    transcriptionModelManager.transcriptionKeyDidChange()
                     withAnimation(disclosure) {
                         isExpanded = false
                     }
                 } else {
                     verificationStatus = .failure
                     verificationError = String(localized: "Could not verify this API key. Check the key and try again.")
-                    verificationErrorDetail = result.errorMessage
+                    verificationErrorDetail = nil
                 }
             }
         }
@@ -292,7 +292,7 @@ struct CloudModelCardView: View {
         verificationError = nil
         verificationErrorDetail = nil
 
-        transcriptionModelManager.refreshAllAvailableModels()
+        transcriptionModelManager.transcriptionKeyDidChange()
 
         withAnimation(disclosure) {
             isExpanded = false

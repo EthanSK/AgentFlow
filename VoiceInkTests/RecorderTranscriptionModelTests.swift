@@ -226,6 +226,72 @@ import Testing
         }
     }
 
+    // Speech must not go to a provider just because its key exists. The fixture models use
+    // the custom provider, which counts as leaving this Mac. — Claude Opus 5.6
+    @MainActor @Test func missingChoiceFallsBackOnlyToAModelOnThisMac() async throws {
+        try await fixture { modes, models in
+            let apple = try #require(TranscriptionModelRegistry.models.first { $0.provider == .nativeApple })
+            #expect(models.modelForNextRecording(in: [first, next, apple])?.name == first.name)
+            models.currentTranscriptionModel = nil
+            #expect(!models.isCurrentModelUsable)
+            #expect(models.modelForNextRecording(in: [first, next]) == nil)
+            #expect(models.modelForNextRecording(in: [first, apple, next])?.name == apple.name)
+            let mode = ModeConfig(name: "Any", isAIEnhancementEnabled: false)
+            #expect(ModeRuntimeResolver.transcriptionConfiguration(
+                mode: mode, transcriptionModelManager: models) == nil)
+            // An unavailable choice stays saved. The stand-in never replaces it.
+            models.currentTranscriptionModel = next
+            UserDefaults.standard.set(next.name, forKey: "CurrentTranscriptionModel")
+            #expect(models.modelForNextRecording(in: [first, apple])?.name == apple.name)
+            #expect(TranscriptionModelManager.savedModelName == next.name)
+        }
+    }
+
+    @MainActor @Test func catalogRecommendedSectionRendersForNewAndReturningUsers() async throws {
+        try await fixture { _, models in
+            let options = RecommendedVoiceModel.all
+            let live = try #require(options.first?.model)
+            for scenario in ["new", "returning", "missing", "ready"] {
+                switch scenario {
+                case "returning": models.currentTranscriptionModel = first
+                case "new": models.currentTranscriptionModel = nil
+                default: models.currentTranscriptionModel = live
+                }
+                // 552 points is what the smallest catalog window leaves for its cards.
+                for width in [552, 700] {
+                    let view = RecommendedModelsSection(onManageKey: { _ in }, onShowLocal: {},
+                                                        hasKey: { _ in scenario == "ready" })
+                        .environmentObject(models)
+                        .frame(width: CGFloat(width))
+                    try render(AnyView(view), name: "recommended-\(scenario)-\(width)")
+                }
+            }
+        }
+    }
+
+    // The fixture has none of the real cloud models, so this never looks in Keychain.
+    @MainActor @Test func voiceModelStepFitsTheSmallestSetupWindow() async throws {
+        try await fixture { _, models in
+            let suite = "voice-step-" + UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let coordinator = OnboardingCoordinator(defaults: defaults)
+            for current in [nil, first.name] as [String?] {
+                let options = coordinator.voiceModelOptions(currentModelName: current)
+                for selected in options {
+                    let screen = OnboardingModelScreen(
+                        contentMaxWidth: 560, options: options, selectedName: selected,
+                        offlineModel: coordinator.offlineModel, isDownloading: false, downloadStatus: nil,
+                        onSelect: { _ in }, onDownload: { _ in }, onBack: {}, onContinue: {})
+                        .environmentObject(models)
+                        .frame(width: 820)
+                    #expect(NSHostingView(rootView: screen).fittingSize.height <= 680)
+                    try render(AnyView(screen), name: "setup-model-\(options.count)-\(selected)")
+                }
+            }
+        }
+    }
+
     @MainActor @Test func onlyLegacyDefaultCanSeedAMissingGlobalOnce() throws {
         let suite = "model-migration-" + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -289,16 +355,16 @@ import Testing
         let original = registry.map(\.name)
         let ordered = TranscriptionModelRegistry.modelsForSelection(registry)
         let preferred = ["gpt-live-transcribe", "gemini-transcribe-live-1-smart",
-            "gemini-transcribe-live-1-verbatim", "gemini-2.5-pro", "gemini-2.5-flash"]
-        #expect(Array(ordered.prefix(5).map(\.name)) == preferred)
-        #expect(ordered.dropFirst(5).map(\.name) == registry.filter {
+            "gemini-transcribe-live-1-verbatim"]
+        #expect(Array(ordered.prefix(preferred.count).map(\.name)) == preferred)
+        #expect(ordered.dropFirst(preferred.count).map(\.name) == registry.filter {
             $0.provider != .gemini && !preferred.contains($0.name)
         }.map(\.name))
         let live = try #require(ordered.first)
         #expect(live.selectionLabel == "GPT Live Transcribe (no version listed)")
         #expect(live.displayName == "GPT Live Transcribe")
         #expect(ordered.first { $0.provider == .nativeApple }?.selectionLabel == "Apple Speech")
-        let retired = ["gemini-transcribe-1-smart", "gemini-transcribe-1-verbatim",
+        let retired = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-transcribe-1-smart", "gemini-transcribe-1-verbatim",
                        "gemini-3.1-pro-preview", "gemini-3-flash-preview"]
         for name in retired {
             let saved = try #require(registry.first { $0.name == name })
@@ -318,7 +384,7 @@ import Testing
                 mode: mode, transcriptionModelManager: models, recordingModel: gemini)
             #expect(dedicated?.language == "en-GB")
             #expect(dedicated?.isRealtimeEnabled == true)
-            let old = try #require(GeminiProvider().models.first { $0.name == "gemini-2.5-flash" })
+            let old = try #require(GeminiProvider.supportedModels.first { $0.name == "gemini-2.5-flash" })
             let generic = ModeRuntimeResolver.transcriptionConfiguration(
                 mode: mode, transcriptionModelManager: models, recordingModel: old)
             #expect(generic?.language == "auto")
@@ -447,7 +513,9 @@ import Testing
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".png")
+        let directory = ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"]
+            .map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
+        let path = directory.appendingPathComponent(name + ".png")
         try png.write(to: path, options: .atomic)
         print("MODEL_ICON_FIXTURE=\(path.path)")
     }

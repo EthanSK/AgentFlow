@@ -32,15 +32,25 @@ final class OnboardingCoordinator: ObservableObject {
         }
     }
 
-    @Published var hasSkippedAPISetup: Bool {
+    /// AI actions are a separate, optional extra. A key added for live transcription must
+    /// not switch them on, even though OpenAI and Gemini share one key for both.
+    /// — Claude Opus 5.6
+    @Published var usesAIActions: Bool {
         didSet {
-            defaults.set(hasSkippedAPISetup, forKey: OnboardingStorageKeys.skippedAPISetup)
+            defaults.set(usesAIActions, forKey: OnboardingStorageKeys.usesAIActions)
+        }
+    }
+
+    /// The voice-model card highlighted in setup. It survives leaving to fetch a key and a
+    /// relaunch, but it isn't the global model until Continue. — Claude Opus 5.6
+    @Published var storedVoiceModel: String? {
+        didSet {
+            defaults.set(storedVoiceModel, forKey: OnboardingStorageKeys.voiceModel)
         }
     }
 
     @Published var permissionStatuses: [OnboardingPermissionKind: OnboardingPermissionStatus] = [:]
     @Published var isSelectedAPIProviderVerified = false
-    @Published var isShowingSkipAPISetupWarning = false
     @Published var hasExperienceModeShortcut = false
     @Published var isExperienceModeInstalled = false
     @Published var experienceTextByKind: [OnboardingExperienceKind: String] = [:]
@@ -59,11 +69,25 @@ final class OnboardingCoordinator: ObservableObject {
         self.hasRequestedScreenRecording = defaults.bool(forKey: OnboardingStorageKeys.requestedScreenRecording)
         self.experienceStepIndex = defaults.integer(forKey: OnboardingStorageKeys.experienceIndex)
         self.storedOnboardingAIProvider = defaults.string(forKey: OnboardingStorageKeys.aiProvider) ?? AIProvider.openAI.rawValue
-        self.hasSkippedAPISetup = defaults.bool(forKey: OnboardingStorageKeys.skippedAPISetup)
+        self.usesAIActions = Self.restoredAIActionsChoice(defaults)
+        self.storedVoiceModel = defaults.string(forKey: OnboardingStorageKeys.voiceModel)
     }
 
     deinit {
         refreshTask?.cancel()
+    }
+
+    // Older builds saved only "skipped". Someone already past that step without skipping
+    // had set up AI actions, so an update mid-setup keeps their remaining practice steps.
+    private static func restoredAIActionsChoice(_ defaults: UserDefaults) -> Bool {
+        if defaults.object(forKey: OnboardingStorageKeys.usesAIActions) != nil {
+            return defaults.bool(forKey: OnboardingStorageKeys.usesAIActions)
+        }
+
+        let laterStages: [OnboardingStage] = [.experience, .contextAwareness, .trust]
+        let savedStage = defaults.string(forKey: OnboardingStorageKeys.stage)
+        return laterStages.contains { $0.rawValue == savedStage } &&
+            !defaults.bool(forKey: OnboardingStorageKeys.skippedAPISetup)
     }
 
     var stage: OnboardingStage {
@@ -228,7 +252,7 @@ final class OnboardingCoordinator: ObservableObject {
     }
 
     var activeExperienceSteps: [OnboardingExperienceStep] {
-        if hasSkippedAPISetup && !isSelectedAPIProviderVerified {
+        guard usesAIActions else {
             return OnboardingExperienceCatalog.steps.filter { !$0.requiresVerifiedAPIProvider }
         }
 
@@ -277,10 +301,27 @@ final class OnboardingCoordinator: ObservableObject {
         return onboardingProviderOptions.first ?? .openAI
     }
 
-    var requiredTranscriptionModel: FluidAudioModel? {
+    /// The offline choice. It needs a download but no key, and nobody else has to wait for it.
+    var offlineModel: FluidAudioModel? {
         TranscriptionModelRegistry.models
             .compactMap { $0 as? FluidAudioModel }
-            .first { $0.name == "parakeet-tdt-0.6b-v3" }
+            .first { $0.name == RecommendedVoiceModel.offlineModelName }
+    }
+
+    /// The two recommended models, then offline. Someone running setup again sees the model
+    /// they already use first, so going through setup can't take it away.
+    func voiceModelOptions(currentModelName: String?) -> [String] {
+        let standard = RecommendedVoiceModel.all.map(\.id) + [RecommendedVoiceModel.offlineModelName]
+        guard let currentModelName, !standard.contains(currentModelName) else { return standard }
+        return [currentModelName] + standard
+    }
+
+    func highlightedVoiceModel(currentModelName: String?) -> String {
+        if let storedVoiceModel,
+           voiceModelOptions(currentModelName: currentModelName).contains(storedVoiceModel) {
+            return storedVoiceModel
+        }
+        return currentModelName ?? RecommendedVoiceModel.primaryName
     }
 
     func selectedOnboardingProviderBinding(aiService: AIService) -> Binding<AIProvider> {
@@ -294,20 +335,17 @@ final class OnboardingCoordinator: ObservableObject {
         )
     }
 
-    func isTranscriptionModelDownloaded(using modelManager: FluidAudioModelManager) -> Bool {
-        guard let requiredTranscriptionModel else { return false }
-        return modelManager.isFluidAudioModelDownloaded(requiredTranscriptionModel)
-    }
-
-    func isReadyForExperience(isTranscriptionModelDownloaded: Bool) -> Bool {
+    /// `isVoiceModelReady` is about the saved global model, whichever kind it is. A cloud
+    /// model needs its own provider's key and an offline one needs its files, never both.
+    func isReadyForExperience(isVoiceModelReady: Bool) -> Bool {
         requiredPermissionsGranted &&
             hasSelectedOnboardingMicrophone &&
-            isTranscriptionModelDownloaded &&
-            (isSelectedAPIProviderVerified || hasSkippedAPISetup)
+            isVoiceModelReady &&
+            (!usesAIActions || isSelectedAPIProviderVerified)
     }
 
-    func isCurrentExperienceReady(isTranscriptionModelDownloaded: Bool) -> Bool {
-        isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) &&
+    func isCurrentExperienceReady(isVoiceModelReady: Bool) -> Bool {
+        isReadyForExperience(isVoiceModelReady: isVoiceModelReady) &&
             isExperienceModeInstalled &&
             hasExperienceModeShortcut
     }
@@ -320,6 +358,9 @@ enum OnboardingStorageKeys {
     static let requestedScreenRecording = "onboardingRequestedScreenRecording"
     static let experienceIndex = "onboardingExperienceIndex"
     static let aiProvider = "onboardingAIProvider"
+    static let usesAIActions = "onboardingUsesAIActions"
+    static let voiceModel = "onboardingVoiceModel"
+    // Written by older builds. Still read once and cleaned up.
     static let skippedAPISetup = "onboardingSkippedAPISetup"
 
     static let onboardingKeys = [
@@ -327,6 +368,8 @@ enum OnboardingStorageKeys {
         activePermission,
         requestedScreenRecording,
         aiProvider,
+        usesAIActions,
+        voiceModel,
         skippedAPISetup,
         experienceIndex,
         "onboardingStarterModeIndex"

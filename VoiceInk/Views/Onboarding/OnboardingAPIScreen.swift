@@ -1,74 +1,66 @@
 import SwiftUI
 
+/// AI actions are an optional extra after the voice model already works. They stay off until
+/// someone asks for them, whichever keys are saved. — Claude Opus 5.6
 struct OnboardingAPIScreen: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var aiService: AIService
 
     let contentMaxWidth: CGFloat
     let providerOptions: [AIProvider]
     @Binding var selectedProvider: AIProvider
-    let isSelectedProviderVerified: Bool
+    @Binding var usesAIActions: Bool
     let canContinue: Bool
-    @Binding var isShowingSkipWarning: Bool
     let onVerificationChanged: () -> Void
     let onBack: () -> Void
     let onContinue: () -> Void
-    let onRequestSkip: () -> Void
-    let onConfirmSkip: () -> Void
 
     var body: some View {
         OnboardingStepScreen(
             stage: .api,
             contentMaxWidth: contentMaxWidth
         ) {
-            if selectedProvider == .openAI {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Start with GPT Live")
-                        .font(.headline)
-                    Text("Add your own OpenAI API key for live transcription and optional AI actions. Your key stays in macOS Keychain; OpenAI bills your API account directly.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Link("Get an OpenAI API key", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                        .font(.subheadline)
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: $usesAIActions) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Use AI actions")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(AppTheme.Text.primary)
+                        Text("Tidy up what you say, write emails, rewrite selected text and answer quick questions.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(AppTheme.Text.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .padding(16)
+                .background(AppMaterialCardBackground(isSelected: usesAIActions, cornerRadius: 10))
+
+                if usesAIActions {
+                    AIProviderVerificationCard(
+                        aiService: aiService,
+                        providerOptions: providerOptions,
+                        selectedProvider: $selectedProvider,
+                        onVerificationChanged: onVerificationChanged
+                    )
+                    .transition(.opacity)
+                } else {
+                    Text("Just want to dictate? Leave this off. You can turn it on later in Modes.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.Text.secondary)
+                        .surfCaption(compact: true)
                 }
             }
-            AIProviderVerificationCard(
-                aiService: aiService,
-                providerOptions: providerOptions,
-                selectedProvider: $selectedProvider,
-                onVerificationChanged: onVerificationChanged
-            )
+            .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: usesAIActions)
         } bottomBar: {
             OnboardingBottomBar(
                 leadingTitle: "Back",
-                primaryTitle: primaryButtonTitle,
-                isPrimaryEnabled: isPrimaryEnabled,
+                primaryTitle: "Continue",
+                isPrimaryEnabled: canContinue,
                 onLeading: onBack,
-                onPrimary: primaryAction
+                onPrimary: onContinue
             )
-        }
-        .alert("Skip API setup?", isPresented: $isShowingSkipWarning) {
-            Button("Cancel", role: .cancel) { }
-            Button("Skip API setup", role: .destructive) {
-                onConfirmSkip()
-            }
-        } message: {
-            Text("Enhancement modes and AI actions will stay off. You can always set it up later in the app.")
-        }
-    }
-
-    private var primaryButtonTitle: String {
-        isSelectedProviderVerified ? "Continue" : "Skip API Setup"
-    }
-
-    private var isPrimaryEnabled: Bool {
-        canContinue || !isSelectedProviderVerified
-    }
-
-    private func primaryAction() {
-        if isSelectedProviderVerified {
-            onContinue()
-        } else {
-            onRequestSkip()
         }
     }
 }

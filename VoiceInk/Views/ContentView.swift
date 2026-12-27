@@ -73,7 +73,14 @@ final class PageNavigation: ObservableObject {
 
 struct ContentView: View {
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "ContentView")
-    @StateObject private var navigation = PageNavigation()
+    @StateObject private var navigation: PageNavigation
+
+    // When setup is skipped, open the catalog on the first frame. A delayed
+    // navigation could override a user's next click or an opened file. — GPT-6.3 Astra
+    init(requested: ViewType? = nil) {
+        _navigation = StateObject(wrappedValue: PageNavigation(initial: .openingDestination(requested: requested)))
+    }
+
     private var selectedView: ViewType { navigation.current }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

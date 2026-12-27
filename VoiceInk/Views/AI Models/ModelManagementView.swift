@@ -2,15 +2,22 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+/// Ethan wants the short Recommended list open by default. The other tabs keep every local,
+/// cloud and custom option for people who go looking. — Claude Opus 5.6
 enum ModelFilter: String, CaseIterable, Identifiable {
+    case recommended = "Recommended"
     case local = "Local"
     case cloud = "Cloud"
     case custom = "Custom"
+
+    static let opening: Self = .recommended
 
     var id: String { self.rawValue }
 
     var title: LocalizedStringKey {
         switch self {
+        case .recommended:
+            return "Recommended"
         case .local:
             return "Local"
         case .cloud:
@@ -29,9 +36,10 @@ struct ModelManagementView: View {
     @StateObject private var customModelManager = CustomCloudModelManager.shared
     @StateObject private var customAIProviderManager = CustomAIProviderManager.shared
     @ObservedObject private var warmupCoordinator = WhisperModelWarmupCoordinator.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var modelSelectionFailed = false
 
-    @State private var selectedFilter: ModelFilter = .local
+    @State private var selectedFilter: ModelFilter = .opening
     @State private var activePanel: ModelManagementPanel?
 
     @State private var isShowingDeleteAlert = false
@@ -66,6 +74,13 @@ struct ModelManagementView: View {
         activePanel = nil
     }
 
+    private func show(_ filter: ModelFilter) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8)) {
+            selectedFilter = filter
+        }
+        activePanel = nil
+    }
+
     private func toggleSettingsPanel() {
         activePanel = isSettingsPanelOpen ? nil : .settings
     }
@@ -88,7 +103,7 @@ struct ModelManagementView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if SystemArchitecture.isIntelMac {
+                    if SystemArchitecture.isIntelMac && selectedFilter != .recommended {
                         intelMacWarningBanner
                     }
 
@@ -169,14 +184,19 @@ struct ModelManagementView: View {
     private var globalTranscriptionPicker: some View {
         let available = transcriptionModelManager.usableModels
         if !available.isEmpty {
+            let nextName = transcriptionModelManager.modelForNextRecording(in: available)?.name
             VStack(alignment: .leading, spacing: 6) {
                 Picker("Transcription model for all apps", selection: Binding(
-                    get: { transcriptionModelManager.modelForNextRecording(in: available)?.name },
+                    get: { nextName },
                     set: { name in
                         guard let name else { return }
                         modelSelectionFailed = !transcriptionModelManager.selectTranscriptionModel(named: name)
                     }
                 )) {
+                    // A saved key alone never picks a cloud model, so say what's missing.
+                    if nextName == nil {
+                        Text("Choose a model").tag(nil as String?)
+                    }
                     ForEach(TranscriptionModelRegistry.modelsForSelection(
                         available, currentName: transcriptionModelManager.currentTranscriptionModel?.name
                     ), id: \.name) { model in
@@ -197,6 +217,12 @@ struct ModelManagementView: View {
             modelFilterPicker
 
             switch selectedFilter {
+            case .recommended:
+                RecommendedModelsSection(
+                    onManageKey: openCloudModelProviderPanel,
+                    onShowLocal: { show(.local) }
+                )
+                .environmentObject(transcriptionModelManager)
             case .local:
                 localModelsSection
             case .cloud:
@@ -240,12 +266,7 @@ struct ModelManagementView: View {
     private var modelFilterPicker: some View {
         HStack(spacing: 12) {
             ForEach(ModelFilter.allCases, id: \.self) { filter in
-                Button(action: {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        selectedFilter = filter
-                    }
-                    activePanel = nil
-                }) {
+                Button(action: { show(filter) }) {
                     Text(filter.title)
                         .font(.system(size: 14, weight: selectedFilter == filter ? .semibold : .medium))
                         .foregroundColor(selectedFilter == filter ? .primary : .primary.opacity(0.7))
@@ -256,6 +277,8 @@ struct ModelManagementView: View {
                         )
                 }
                 .buttonStyle(SurfActionStyle())
+                .accessibilityAddTraits(selectedFilter == filter ? .isSelected : [])
+                .accessibilityIdentifier("models.filter." + filter.rawValue)
             }
         }
         .padding(.bottom, 8)
@@ -337,11 +360,7 @@ struct ModelManagementView: View {
 
             Spacer()
 
-            Button(action: {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                    selectedFilter = .cloud
-                }
-            }) {
+            Button(action: { show(.recommended) }) {
                 HStack(spacing: 4) {
                     Text("Use Cloud")
                         .font(.system(size: 12, weight: .semibold))
@@ -459,5 +478,278 @@ struct ModelManagementView: View {
                 await whisperModelManager.importWhisperModel(from: url)
             }
         }
+    }
+}
+
+/// GPT Live and Gemini Smart, each with whatever it still needs right on its card.
+/// — Claude Opus 5.6
+struct RecommendedModelsSection: View {
+    @EnvironmentObject private var models: TranscriptionModelManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Held, not observed, so typing a key only redraws the key field.
+    @State private var keySetup = TranscriptionKeySetup()
+    @State private var openKeyEntry: String?
+    @State private var failedSelection: String?
+
+    let onManageKey: (CloudModel) -> Void
+    let onShowLocal: () -> Void
+    // Replaceable so previews and tests never read a real key.
+    var hasKey: (String) -> Bool = { APIKeyManager.shared.hasAPIKey(forProvider: $0) }
+
+    var body: some View {
+        let currentName = models.currentTranscriptionModel?.name
+        let urgent = RecommendedVoiceModel.needingAttention(currentName: currentName, hasKey: hasKey)
+        let openID = openKeyEntry ?? urgent?.id
+
+        VStack(alignment: .leading, spacing: 12) {
+            if let urgent {
+                KeyAttentionBanner(
+                    choice: urgent,
+                    isChosen: urgent.id == currentName,
+                    standInName: models.modelForNextRecording(in: models.usableModels)?.displayName
+                )
+            } else {
+                ProviderSectionHeader(
+                    title: "Live transcription",
+                    subtitle: "Choose one model for all apps. You can switch any time."
+                )
+                .surfCaption(compact: true)
+            }
+
+            ForEach(RecommendedVoiceModel.all) { choice in
+                let state = choice.state(currentName: currentName, hasKey: hasKey)
+                card(
+                    choice,
+                    state: state,
+                    asksForKey: state == .needsKey && openID == choice.id,
+                    isUrgent: urgent?.id == choice.id,
+                    usesOnSave: currentName == nil
+                )
+            }
+
+            Button(action: onShowLocal) {
+                HStack(spacing: 5) {
+                    Text("Want to stay offline? Local models need no key.")
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(AppTheme.Accent.primary)
+                .surfCaption(compact: true)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(SurfActionStyle())
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: openID)
+        // A key typed or being checked for one card must not follow the user elsewhere.
+        .onChange(of: openID) { _, _ in keySetup.reset() }
+        .onDisappear { keySetup.reset() }
+    }
+
+    private func card(
+        _ choice: RecommendedVoiceModel,
+        state: RecommendedVoiceModel.State,
+        asksForKey: Bool,
+        isUrgent: Bool,
+        usesOnSave: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                ProviderBrandIcon(
+                    descriptor: choice.descriptor,
+                    fallbackSystemImage: "captions.bubble.fill",
+                    isSelected: false,
+                    size: 36,
+                    iconSize: 17
+                )
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(choice.model.displayName)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(AppTheme.Text.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if choice.id == RecommendedVoiceModel.primaryName {
+                            RecommendedModelPill(title: "Start here")
+                        }
+                    }
+
+                    Text(choice.pitch)
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.Text.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let note = choice.note {
+                        Text(note)
+                            .font(.system(size: 12))
+                            .foregroundStyle(AppTheme.Text.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if failedSelection == choice.id {
+                        Text("Couldn't switch to this one. Check its key and try again.")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(AppTheme.Status.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                actions(choice, state: state, asksForKey: asksForKey, isUrgent: isUrgent)
+            }
+
+            if asksForKey {
+                Divider().opacity(0.6)
+
+                TranscriptionKeyEntry(
+                    setup: keySetup,
+                    choice: choice,
+                    saveTitle: usesOnSave ? "Save and use" : "Save key"
+                ) {
+                    keySaved(for: choice)
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(16)
+        .background(AppMaterialCardBackground(isSelected: state == .inUse))
+        .overlay {
+            if isUrgent { KeyAttentionEdge() }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("models.recommended." + choice.id)
+    }
+
+    @ViewBuilder
+    private func actions(
+        _ choice: RecommendedVoiceModel,
+        state: RecommendedVoiceModel.State,
+        asksForKey: Bool,
+        isUrgent: Bool
+    ) -> some View {
+        HStack(spacing: 8) {
+            switch state {
+            case .inUse:
+                modelStatusPill("In use", systemImage: "checkmark.circle.fill")
+                manageKeyButton(choice)
+            case .ready:
+                Button { use(choice) } label: {
+                    Text("Use this").modifier(VoiceModelActionLabel(isProminent: true))
+                }
+                .buttonStyle(SurfActionStyle())
+                .accessibilityLabel(Text("Use \(choice.model.displayName)"))
+                manageKeyButton(choice)
+            case .needsKey where !asksForKey:
+                Button { keySetup.reset(); openKeyEntry = choice.id } label: {
+                    Text("Add key").modifier(VoiceModelActionLabel(isProminent: false))
+                }
+                .buttonStyle(SurfActionStyle())
+                .accessibilityLabel(Text("Add key for \(choice.model.displayName)"))
+            case .needsKey:
+                if isUrgent {
+                    Label("Needs a key", systemImage: "key.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.Status.warningStrong)
+                        .fixedSize()
+                } else {
+                    Button { keySetup.reset(); openKeyEntry = nil } label: {
+                        Text("Cancel").modifier(VoiceModelActionLabel(isProminent: false))
+                    }
+                    .buttonStyle(SurfActionStyle())
+                }
+            }
+        }
+    }
+
+    private func manageKeyButton(_ choice: RecommendedVoiceModel) -> some View {
+        Button { onManageKey(choice.model) } label: {
+            Image(systemName: "key")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.Text.secondary)
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SurfActionStyle())
+        .help(String(format: String(localized: "Manage %@"), choice.provider.providerKey))
+        .accessibilityLabel(Text("Manage \(choice.provider.providerKey) key"))
+    }
+
+    private func use(_ choice: RecommendedVoiceModel) {
+        failedSelection = models.selectTranscriptionModel(named: choice.id) ? nil : choice.id
+    }
+
+    /// Adding a key only picks the model when nothing was picked before, which is what
+    /// "Save and use" says. Anyone with a model keeps it until they press Use this.
+    private func keySaved(for choice: RecommendedVoiceModel) {
+        let hadNoModel = models.currentTranscriptionModel == nil
+        models.transcriptionKeyDidChange()
+        openKeyEntry = nil
+        if hadNoModel { use(choice) }
+    }
+}
+
+/// One warm card with a single small bounce when it appears. No popups, nothing looping.
+private struct KeyAttentionBanner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasAppeared = false
+
+    let choice: RecommendedVoiceModel
+    let isChosen: Bool
+    /// What records in the meantime. It only ever runs on this Mac.
+    let standInName: String?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: "key.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(AppTheme.Status.warningStrong)
+                .symbolEffect(.bounce, value: hasAppeared)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(AppTheme.Status.warningStrong.opacity(0.15)))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppTheme.Text.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppTheme.Text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background(AppMaterialCardBackground())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("models.keyNeeded")
+        .onAppear {
+            if !reduceMotion { hasAppeared = true }
+        }
+    }
+
+    private var title: String {
+        String(
+            format: isChosen
+                ? String(localized: "Your %@ API key is missing")
+                : String(localized: "Add your %@ API key"),
+            choice.provider.providerKey
+        )
+    }
+
+    private var detail: String {
+        let first = String(
+            format: isChosen
+                ? String(localized: "%@ is still your pick. Add a key and it works again.")
+                : String(localized: "To use %@, add an API key below. You can also pick another model."),
+            choice.model.displayName
+        )
+        guard let standInName else { return first }
+        return first + " " + String(
+            format: String(localized: "Until then Agent Flow uses %@ on this Mac."), standInName
+        )
     }
 }

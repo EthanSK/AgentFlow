@@ -25,6 +25,7 @@ struct VoiceInkApp: App {
     @StateObject private var aiService = AIService()
     @StateObject private var enhancementService: AIEnhancementService
     @StateObject private var activeWindowService = ActiveWindowService.shared
+    @State private var afterSetup: ViewType?
     @AppStorage("hasCompletedOnboardingV2") private var hasCompletedOnboardingV2 = false
     @State private var showMenuBarIcon = true
     @State private var didShowAccessibilityReminder = false
@@ -344,7 +345,7 @@ struct VoiceInkApp: App {
         WindowGroup {
             Group {
                 if hasCompletedOnboardingV2 {
-                    ContentView()
+                    ContentView(requested: afterSetup)
                         .environmentObject(engine)
                         .environmentObject(whisperModelManager)
                         .environmentObject(fluidAudioModelManager)
@@ -357,6 +358,7 @@ struct VoiceInkApp: App {
                         .environmentObject(enhancementService)
                         .modelContainer(container)
                         .onAppear {
+                            afterSetup = nil
                             showAccessibilityReminderIfNeeded()
 
                             // Start the automatic audio cleanup process only if transcript cleanup is not enabled
@@ -383,7 +385,8 @@ struct VoiceInkApp: App {
                             audioCleanupManager.stopAutomaticCleanup()
                         }
                 } else {
-                    OnboardingView(hasCompletedOnboardingV2: $hasCompletedOnboardingV2)
+                    OnboardingView(hasCompletedOnboardingV2: $hasCompletedOnboardingV2,
+                                   onNeedsModel: { afterSetup = .models })
                         .environmentObject(transcriptionModelManager)
                         .environmentObject(fluidAudioModelManager)
                         .environmentObject(aiService)

@@ -31,6 +31,17 @@ enum ModelProvider: String, Codable, Hashable, CaseIterable {
         }
         self = value
     }
+
+    /// Speech leaves this Mac with these providers. A custom endpoint counts too, because
+    /// the app can't tell where it runs. — Claude Opus 5.6
+    var sendsAudioOffDevice: Bool {
+        switch self {
+        case .whisper, .fluidAudio, .nativeApple:
+            return false
+        default:
+            return true
+        }
+    }
 }
 
 // A unified protocol for any transcription model

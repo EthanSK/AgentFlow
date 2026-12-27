@@ -12,10 +12,9 @@ struct ProviderDetailPanel: View {
     @State private var isVerifying = false
     @State private var isRefreshingOpenRouterModels = false
     @State private var verificationMessage: String?
-    @State private var verificationDetailMessage: String?
     @State private var verificationSucceeded = false
     @State private var isShowingRemoveAPIKeyConfirmation = false
-    @State private var activeDescriptorID = ""
+    @State private var verificationAttempt: UUID?
 
     private var isConfigured: Bool {
         APIKeyManager.shared.hasAPIKey(forProvider: descriptor.providerKey)
@@ -47,6 +46,7 @@ struct ProviderDetailPanel: View {
             }
         }
         .onAppear(perform: loadSavedAPIKey)
+        .onDisappear { verificationAttempt = nil; apiKey = "" }
         .onChange(of: descriptor.id) { _, _ in
             resetProviderState()
         }
@@ -101,20 +101,11 @@ struct ProviderDetailPanel: View {
     @ViewBuilder
     private var verificationStatusMessage: some View {
         if let verificationMessage {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verificationMessage)
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundStyle(verificationSucceeded ? AppTheme.Status.positive : AppTheme.Status.error)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let verificationDetailMessage, !verificationSucceeded {
-                    Text(verificationDetailMessage)
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.Status.error.opacity(0.82))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            Text(verificationMessage)
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundStyle(verificationSucceeded ? AppTheme.Status.positive : AppTheme.Status.error)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -181,7 +172,6 @@ struct ProviderDetailPanel: View {
                     .onChange(of: apiKey) { _, newValue in
                         guard !newValue.isEmpty else { return }
                         verificationMessage = nil
-                        verificationDetailMessage = nil
                     }
 
                 Button {
@@ -418,13 +408,12 @@ struct ProviderDetailPanel: View {
     }
 
     private func resetProviderState() {
-        activeDescriptorID = descriptor.id
+        verificationAttempt = nil
         verificationSucceeded = isConfigured
         apiKey = ""
         isVerifying = false
         isRefreshingOpenRouterModels = false
         verificationMessage = nil
-        verificationDetailMessage = nil
         isShowingRemoveAPIKeyConfirmation = false
     }
 
@@ -441,12 +430,12 @@ struct ProviderDetailPanel: View {
 
     private func verifyAndSaveAPIKey() {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else { return }
+        guard !trimmedKey.isEmpty, !isVerifying else { return }
 
         isVerifying = true
         verificationMessage = nil
-        verificationDetailMessage = nil
-        let providerID = descriptor.id
+        let ticket = UUID()
+        verificationAttempt = ticket
 
         Task {
             let result: (isValid: Bool, errorMessage: String?)
@@ -463,7 +452,8 @@ struct ProviderDetailPanel: View {
             }
 
             await MainActor.run {
-                guard activeDescriptorID == providerID else { return }
+                guard verificationAttempt == ticket else { return }
+                verificationAttempt = nil
 
                 isVerifying = false
                 verificationSucceeded = result.isValid
@@ -472,7 +462,6 @@ struct ProviderDetailPanel: View {
                     guard APIKeyManager.shared.saveAPIKey(trimmedKey, forProvider: descriptor.providerKey) else {
                         verificationSucceeded = false
                         verificationMessage = String(localized: "Couldn’t save the key in Keychain.")
-                        verificationDetailMessage = nil
                         return
                     }
                     if let provider = descriptor.aiProvider, aiService.selectedProvider == provider {
@@ -481,18 +470,17 @@ struct ProviderDetailPanel: View {
                     }
                     apiKey = ""
                     verificationMessage = nil
-                    verificationDetailMessage = nil
-                    transcriptionModelManager.refreshAllAvailableModels()
-                    NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
+                    transcriptionModelManager.transcriptionKeyDidChange()
                 } else {
                     verificationMessage = String(localized: "Could not verify this API key. Check the key and try again.")
-                    verificationDetailMessage = result.errorMessage
                 }
             }
         }
     }
 
     private func removeAPIKey() {
+        verificationAttempt = nil
+        isVerifying = false
         guard APIKeyManager.shared.deleteAPIKey(forProvider: descriptor.providerKey) else {
             verificationMessage = String(localized: "Couldn’t remove the key from Keychain.")
             return
@@ -500,9 +488,7 @@ struct ProviderDetailPanel: View {
         apiKey = ""
         verificationSucceeded = false
         verificationMessage = nil
-        verificationDetailMessage = nil
-        transcriptionModelManager.refreshAllAvailableModels()
-        NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
+        transcriptionModelManager.transcriptionKeyDidChange()
     }
 
     private func refreshOpenRouterModels() {

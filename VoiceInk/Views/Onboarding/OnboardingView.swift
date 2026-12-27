@@ -4,6 +4,7 @@ import AppKit
 struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var hasCompletedOnboardingV2: Bool
+    var onNeedsModel: () -> Void = {}
     @EnvironmentObject var transcriptionModelManager: TranscriptionModelManager
     @EnvironmentObject var fluidAudioModelManager: FluidAudioModelManager
     @EnvironmentObject var aiService: AIService
@@ -14,9 +15,7 @@ struct OnboardingView: View {
     let contentMaxWidth: CGFloat = 560
 
     var body: some View {
-        let isTranscriptionModelDownloaded = coordinator.isTranscriptionModelDownloaded(
-            using: fluidAudioModelManager
-        )
+        let isVoiceModelReady = transcriptionModelManager.isCurrentModelUsable
 
         ZStack(alignment: .bottomLeading) {
             OnboardingBackground(stage: coordinator.stage)
@@ -52,14 +51,20 @@ struct OnboardingView: View {
                 case .model:
                     OnboardingModelScreen(
                         contentMaxWidth: contentMaxWidth,
-                        model: coordinator.requiredTranscriptionModel,
-                        isDownloaded: isTranscriptionModelDownloaded,
-                        isDownloading: coordinator.requiredTranscriptionModel.map {
+                        options: coordinator.voiceModelOptions(
+                            currentModelName: transcriptionModelManager.currentTranscriptionModel?.name
+                        ),
+                        selectedName: coordinator.highlightedVoiceModel(
+                            currentModelName: transcriptionModelManager.currentTranscriptionModel?.name
+                        ),
+                        offlineModel: coordinator.offlineModel,
+                        isDownloading: coordinator.offlineModel.map {
                             fluidAudioModelManager.isFluidAudioModelDownloading($0)
                         } ?? false,
-                        downloadStatus: coordinator.requiredTranscriptionModel.flatMap {
+                        downloadStatus: coordinator.offlineModel.flatMap {
                             fluidAudioModelManager.downloadStatus(for: $0)
                         },
+                        onSelect: { coordinator.storedVoiceModel = $0 },
                         onDownload: {
                             coordinator.flow.downloadTranscriptionModel(
                                 $0,
@@ -68,10 +73,7 @@ struct OnboardingView: View {
                         },
                         onBack: coordinator.flow.goToMicrophoneStep,
                         onContinue: {
-                            coordinator.flow.goToAPIStep(
-                                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
-                                aiService: aiService
-                            )
+                            coordinator.flow.confirmVoiceModel(using: transcriptionModelManager)
                         }
                     )
                         .transition(.opacity)
@@ -81,23 +83,16 @@ struct OnboardingView: View {
                         contentMaxWidth: contentMaxWidth,
                         providerOptions: coordinator.onboardingProviderOptions,
                         selectedProvider: coordinator.selectedOnboardingProviderBinding(aiService: aiService),
-                        isSelectedProviderVerified: coordinator.isSelectedAPIProviderVerified,
-                        canContinue: coordinator.isReadyForExperience(
-                            isTranscriptionModelDownloaded: isTranscriptionModelDownloaded
+                        usesAIActions: Binding(
+                            get: { coordinator.usesAIActions },
+                            set: { coordinator.flow.setUsesAIActions($0, aiService: aiService) }
                         ),
-                        isShowingSkipWarning: $coordinator.isShowingSkipAPISetupWarning,
+                        canContinue: coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady),
                         onVerificationChanged: coordinator.flow.refreshAPIVerification,
                         onBack: coordinator.flow.goBackToModelStep,
                         onContinue: {
                             coordinator.flow.goToExperienceStep(
-                                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
-                                enhancementService: enhancementService
-                            )
-                        },
-                        onRequestSkip: coordinator.flow.requestSkipAPISetup,
-                        onConfirmSkip: {
-                            coordinator.flow.skipAPISetupAndContinue(
-                                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
+                                isVoiceModelReady: isVoiceModelReady,
                                 enhancementService: enhancementService
                             )
                         }
@@ -112,7 +107,7 @@ struct OnboardingView: View {
                         text: coordinator.currentExperienceText,
                         isLastStep: coordinator.isLastExperienceStep,
                         isReady: coordinator.isCurrentExperienceReady(
-                            isTranscriptionModelDownloaded: isTranscriptionModelDownloaded
+                            isVoiceModelReady: isVoiceModelReady
                         ),
                         isComplete: coordinator.isCurrentExperienceComplete,
                         onBackFromIntro: {
@@ -124,17 +119,14 @@ struct OnboardingView: View {
                         },
                         onAdvance: {
                             coordinator.flow.advanceExperienceStep(
-                                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
+                                isVoiceModelReady: isVoiceModelReady,
                                 enhancementService: enhancementService
                             )
                         },
                         onShortcutChanged: {
                             coordinator.flow.refreshExperienceModeState(enhancementService: enhancementService)
                         },
-                        onAppear: {
-                            transcriptionModelManager.chooseInitialModelIfNeeded()
-                            coordinator.flow.activateExperienceModeForDemo()
-                        }
+                        onAppear: coordinator.flow.activateExperienceModeForDemo
                     )
                         .transition(.opacity)
                 case .contextAwareness:
@@ -157,13 +149,13 @@ struct OnboardingView: View {
                         contentMaxWidth: contentMaxWidth,
                         onBack: {
                             coordinator.flow.goToPreviousTrustStep(
-                                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
+                                isVoiceModelReady: isVoiceModelReady,
                                 enhancementService: enhancementService
                             )
                         },
                         onContinue: {
                             coordinator.flow.completeOnboarding(
-                                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded
+                                isVoiceModelReady: isVoiceModelReady
                             ) {
                                 hasCompletedOnboardingV2 = true
                             }
@@ -194,15 +186,13 @@ struct OnboardingView: View {
         .surfWindowStyle()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: coordinator.stage)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: shouldShowSkipOnboardingButton)
-        .alert("Skip onboarding?", isPresented: $isShowingSkipOnboardingConfirmation) {
-            Button("Continue", role: .cancel) { }
-            Button("Skip Onboarding", role: .destructive) {
-                coordinator.flow.skipOnboarding {
-                    hasCompletedOnboardingV2 = true
-                }
-            }
+        .alert("Skip setup?", isPresented: $isShowingSkipOnboardingConfirmation) {
+            Button("Keep going", role: .cancel) { }
+            Button("Skip setup", role: .destructive, action: skipSetup)
         } message: {
-            Text("It is recommended that you complete the onboarding.")
+            Text(isVoiceModelReady
+                ? LocalizedStringKey("Your voice model is ready. You can change everything else later.")
+                : LocalizedStringKey("You still need a voice model. Model Catalog will open so you can add a key or go offline."))
         }
         .onAppear {
             coordinator.flow.ensureDefaultOnboardingProvider()
@@ -210,7 +200,7 @@ struct OnboardingView: View {
             coordinator.flow.refreshAPIVerification()
             coordinator.flow.refreshExperienceModeState(enhancementService: enhancementService)
             coordinator.flow.reconcileStage(
-                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
+                isVoiceModelReady: isVoiceModelReady,
                 enhancementService: enhancementService
             )
         }
@@ -220,7 +210,7 @@ struct OnboardingView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             coordinator.permissions.refreshPermissionStatuses()
             coordinator.flow.reconcileStage(
-                isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
+                isVoiceModelReady: isVoiceModelReady,
                 enhancementService: enhancementService
             )
         }
@@ -242,6 +232,13 @@ struct OnboardingView: View {
             coordinator.flow.activateExperienceModeForDemo()
             coordinator.flow.refreshExperienceModeState(enhancementService: enhancementService)
         }
+    }
+
+    // Skipping leaves the model choice alone, so nothing is picked on someone's behalf. If
+    // they have none yet, land on the page that fixes it instead of an empty History.
+    private func skipSetup() {
+        if !transcriptionModelManager.isCurrentModelUsable { onNeedsModel() }
+        coordinator.flow.skipOnboarding { hasCompletedOnboardingV2 = true }
     }
 
     private var shouldShowSkipOnboardingButton: Bool {

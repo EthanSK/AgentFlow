@@ -2,10 +2,6 @@ import AppKit
 import Foundation
 
 enum StarterModeFactory {
-    static func recommendedTranscriptionModelName(hasOpenAIKey: Bool) -> String {
-        hasOpenAIKey ? OpenAITranscriptionConfiguration.liveModelName : "parakeet-tdt-0.6b-v3"
-    }
-
     static func install(
         kinds: [StarterModeKind],
         provider: AIProvider,
@@ -28,8 +24,12 @@ enum StarterModeFactory {
                 )
             }
 
-        let nonStarterConfigs = manager.configurations
-            .filter { !StarterModeCatalog.ids.contains($0.id) }
+        // Replace only the starters this step asked for. Someone who runs setup again and
+        // leaves AI actions off keeps the Enhance, Email and other starters they already
+        // had. — Claude Opus 5.6
+        let replacedIDs = Set(starterConfigs.map(\.id))
+        let keptConfigs = manager.configurations
+            .filter { !replacedIDs.contains($0.id) }
             .map { config -> ModeConfig in
                 var config = config
                 if starterConfigs.contains(where: \.isDefault) {
@@ -38,7 +38,7 @@ enum StarterModeFactory {
                 return config
             }
 
-        manager.replaceConfigurations(starterConfigs + nonStarterConfigs)
+        manager.replaceConfigurations(starterConfigs + keptConfigs)
 
         for config in starterConfigs where config.isDefault {
             ShortcutStore.removeShortcutStorage(for: .mode(config.id))

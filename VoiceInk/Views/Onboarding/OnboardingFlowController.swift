@@ -23,16 +23,41 @@ final class OnboardingFlowController {
         coordinator.storedStage = OnboardingStage.model.rawValue
     }
 
-    func goToAPIStep(
-        isTranscriptionModelDownloaded: Bool,
-        aiService: AIService
-    ) {
+    /// Continue on the voice-model step is the one place setup changes the global model. It
+    /// only accepts a model that works now, and leaves an unchanged choice alone.
+    /// — Claude Opus 5.6
+    func confirmVoiceModel(using modelManager: TranscriptionModelManager) {
+        let currentName = modelManager.currentTranscriptionModel?.name
+        let name = coordinator.highlightedVoiceModel(currentModelName: currentName)
+        if name != currentName {
+            guard modelManager.selectTranscriptionModel(named: name) else { return }
+        }
+        goToAPIStep(isVoiceModelReady: modelManager.isCurrentModelUsable)
+    }
+
+    func goToAPIStep(isVoiceModelReady: Bool) {
         guard coordinator.requiredPermissionsGranted,
               coordinator.hasSelectedOnboardingMicrophone,
-              isTranscriptionModelDownloaded else { return }
+              isVoiceModelReady else { return }
         ensureDefaultOnboardingProvider()
-        selectOnboardingProvider(coordinator.selectedOnboardingProvider, aiService: aiService)
+        refreshAPIVerification()
         coordinator.storedStage = OnboardingStage.api.rawValue
+    }
+
+    /// Turning AI actions on reuses a key that is already saved before asking for another.
+    /// Turning them off leaves every key and the voice model alone. — Claude Opus 5.6
+    func setUsesAIActions(_ isOn: Bool, aiService: AIService) {
+        coordinator.usesAIActions = isOn
+        guard isOn else { return }
+
+        let hasKey: (AIProvider) -> Bool = {
+            APIKeyManager.shared.hasAPIKey(forProvider: $0.rawValue)
+        }
+        let selected = coordinator.selectedOnboardingProvider
+        let provider = hasKey(selected)
+            ? selected
+            : coordinator.onboardingProviderOptions.first(where: hasKey) ?? selected
+        selectOnboardingProvider(provider, aiService: aiService)
     }
 
     func goBackToModelStep() {
@@ -45,16 +70,16 @@ final class OnboardingFlowController {
     }
 
     func goToExperienceStep(
-        isTranscriptionModelDownloaded: Bool,
+        isVoiceModelReady: Bool,
         enhancementService: AIEnhancementService
     ) {
-        guard coordinator.isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) else { return }
+        guard coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady) else { return }
         coordinator.storedStage = OnboardingStage.experience.rawValue
         moveToExperienceStep(0, enhancementService: enhancementService)
     }
 
-    func goToContextAwarenessStep(isTranscriptionModelDownloaded: Bool) {
-        guard coordinator.isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded),
+    func goToContextAwarenessStep(isVoiceModelReady: Bool) {
+        guard coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady),
               coordinator.shouldShowContextAwarenessAfterCurrentExperience else {
             return
         }
@@ -63,25 +88,9 @@ final class OnboardingFlowController {
         coordinator.storedStage = OnboardingStage.contextAwareness.rawValue
     }
 
-    func goToTrustStep(isTranscriptionModelDownloaded: Bool) {
-        guard coordinator.isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) else { return }
+    func goToTrustStep(isVoiceModelReady: Bool) {
+        guard coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady) else { return }
         coordinator.storedStage = OnboardingStage.trust.rawValue
-    }
-
-    func requestSkipAPISetup() {
-        coordinator.isShowingSkipAPISetupWarning = true
-    }
-
-    func skipAPISetupAndContinue(
-        isTranscriptionModelDownloaded: Bool,
-        enhancementService: AIEnhancementService
-    ) {
-        coordinator.hasSkippedAPISetup = true
-        coordinator.isSelectedAPIProviderVerified = false
-        goToExperienceStep(
-            isTranscriptionModelDownloaded: isTranscriptionModelDownloaded,
-            enhancementService: enhancementService
-        )
     }
 
     func goToExperiencePracticePhase() {
@@ -143,11 +152,11 @@ final class OnboardingFlowController {
     }
 
     func goToPreviousTrustStep(
-        isTranscriptionModelDownloaded: Bool,
+        isVoiceModelReady: Bool,
         enhancementService: AIEnhancementService
     ) {
-        guard coordinator.isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) else {
-            coordinator.storedStage = OnboardingStage.api.rawValue
+        guard coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady) else {
+            goToFirstIncompleteSetupStep(isVoiceModelReady: isVoiceModelReady)
             return
         }
 
@@ -161,17 +170,17 @@ final class OnboardingFlowController {
     }
 
     func advanceExperienceStep(
-        isTranscriptionModelDownloaded: Bool,
+        isVoiceModelReady: Bool,
         enhancementService: AIEnhancementService
     ) {
-        guard coordinator.isCurrentExperienceReady(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) else {
+        guard coordinator.isCurrentExperienceReady(isVoiceModelReady: isVoiceModelReady) else {
             return
         }
 
         if coordinator.shouldShowContextAwarenessAfterCurrentExperience {
-            goToContextAwarenessStep(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded)
+            goToContextAwarenessStep(isVoiceModelReady: isVoiceModelReady)
         } else if coordinator.isLastExperienceStep {
-            goToTrustStep(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded)
+            goToTrustStep(isVoiceModelReady: isVoiceModelReady)
         } else {
             moveToExperienceStep(
                 coordinator.normalizedExperienceStepIndex + 1,
@@ -181,7 +190,7 @@ final class OnboardingFlowController {
     }
 
     func reconcileStage(
-        isTranscriptionModelDownloaded: Bool,
+        isVoiceModelReady: Bool,
         enhancementService: AIEnhancementService
     ) {
         if coordinator.stage == .microphone && !coordinator.requiredPermissionsGranted {
@@ -190,41 +199,41 @@ final class OnboardingFlowController {
 
         if coordinator.stage == .model &&
             (!coordinator.requiredPermissionsGranted || !coordinator.hasSelectedOnboardingMicrophone) {
-            goToFirstIncompleteSetupStep(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded)
+            goToFirstIncompleteSetupStep(isVoiceModelReady: isVoiceModelReady)
         }
 
         if coordinator.stage == .api &&
             (!coordinator.requiredPermissionsGranted ||
              !coordinator.hasSelectedOnboardingMicrophone ||
-             !isTranscriptionModelDownloaded) {
-            goToFirstIncompleteSetupStep(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded)
+             !isVoiceModelReady) {
+            goToFirstIncompleteSetupStep(isVoiceModelReady: isVoiceModelReady)
         }
 
         if (coordinator.stage == .experience ||
             coordinator.stage == .contextAwareness ||
             coordinator.stage == .trust) &&
-            !coordinator.isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) {
-            goToFirstIncompleteSetupStep(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded)
+            !coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady) {
+            goToFirstIncompleteSetupStep(isVoiceModelReady: isVoiceModelReady)
         }
 
         if coordinator.stage == .experience &&
-            coordinator.isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) &&
+            coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady) &&
             !coordinator.isExperienceModeInstalled {
             installCurrentExperienceMode(enhancementService: enhancementService)
         }
 
         if coordinator.stage == .contextAwareness &&
-            coordinator.isReadyForExperience(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) {
+            coordinator.isReadyForExperience(isVoiceModelReady: isVoiceModelReady) {
             activateCleanTranscriptionMode()
         }
     }
 
-    func goToFirstIncompleteSetupStep(isTranscriptionModelDownloaded: Bool) {
+    func goToFirstIncompleteSetupStep(isVoiceModelReady: Bool) {
         if !coordinator.requiredPermissionsGranted {
             coordinator.storedStage = OnboardingStage.permissions.rawValue
         } else if !coordinator.hasSelectedOnboardingMicrophone {
             coordinator.storedStage = OnboardingStage.microphone.rawValue
-        } else if !isTranscriptionModelDownloaded {
+        } else if !isVoiceModelReady {
             coordinator.storedStage = OnboardingStage.model.rawValue
         } else {
             coordinator.storedStage = OnboardingStage.api.rawValue
@@ -267,11 +276,11 @@ final class OnboardingFlowController {
     }
 
     func completeOnboarding(
-        isTranscriptionModelDownloaded: Bool,
+        isVoiceModelReady: Bool,
         onComplete: () -> Void
     ) {
         guard coordinator.stage == .trust,
-              coordinator.isCurrentExperienceReady(isTranscriptionModelDownloaded: isTranscriptionModelDownloaded) else {
+              coordinator.isCurrentExperienceReady(isVoiceModelReady: isVoiceModelReady) else {
             return
         }
 
@@ -293,10 +302,7 @@ final class OnboardingFlowController {
         coordinator.isSelectedAPIProviderVerified = APIKeyManager.shared.hasAPIKey(
             forProvider: coordinator.selectedOnboardingProvider.rawValue
         )
-
-        if coordinator.isSelectedAPIProviderVerified {
-            coordinator.hasSkippedAPISetup = false
-        }
+        // Never opt someone in here. The key may only be there for live transcription.
     }
 
     func ensureDefaultOnboardingProvider() {

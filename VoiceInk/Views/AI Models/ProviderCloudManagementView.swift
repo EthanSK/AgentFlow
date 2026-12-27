@@ -41,8 +41,9 @@ struct CloudProviderManagementView: View {
             )
         }
 
+        // Lead with the two providers behind the recommended voice models.
         let preferredOrder = [
-            "Groq", "Cerebras", "Gemini", "OpenAI", "OpenRouter", "Anthropic", "Mistral",
+            "OpenAI", "Gemini", "Groq", "Cerebras", "OpenRouter", "Anthropic", "Mistral",
             "Deepgram", "ElevenLabs", "Soniox", "Speechmatics", "AssemblyAI", "xAI", "Cartesia"
         ]
 
@@ -58,7 +59,7 @@ struct CloudProviderManagementView: View {
         VStack(alignment: .leading, spacing: 12) {
             ProviderSectionHeader(
                 title: "Cloud Providers",
-                subtitle: "Connect providers here, then choose models inside Modes."
+                subtitle: "Connect a provider here, then pick its transcription model at the top of this page. AI enhancement models are chosen in Modes."
             )
 
             ForEach(providerDescriptors) { descriptor in
@@ -142,7 +143,7 @@ struct ProviderDescriptor: Identifiable {
         case "cerebras":
             return URL(string: "https://cloud.cerebras.ai/platform")
         case "gemini":
-            return URL(string: "https://aistudio.google.com/app/apikey")
+            return URL(string: "https://aistudio.google.com/apikey")
         case "openai":
             return URL(string: "https://platform.openai.com/api-keys")
         case "openrouter":

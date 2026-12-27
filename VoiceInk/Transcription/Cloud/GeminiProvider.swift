@@ -8,14 +8,12 @@ struct GeminiProvider: CloudProvider {
     let languageCodes: [String]? = nil
     let includesAutoDetect: Bool = true
 
-    // Ethan wants only Live dictation and the two 2.5 choices offered.
-    // Keep old selections resolvable without changing their provider or
-    // sending previously file-only dictation over a live stream. — GPT-6.3 Astra
+    // Ethan retired the old Gemini options. Keep every saved model resolvable
+    // for history, retries and existing selections without advertising them
+    // to a new user or turning file dictation into a live stream. — GPT-6.3 Astra
     var models: [CloudModel] { Self.choices }
 
-    private static let choices = supportedModels.filter {
-        $0.supportsStreaming || $0.name.hasPrefix("gemini-2.5-")
-    }
+    private static let choices = supportedModels.filter(\.supportsStreaming)
 
     static let supportedModels: [CloudModel] = {
         let speechModels = [true, false].flatMap { live in

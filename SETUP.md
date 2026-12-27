@@ -7,7 +7,7 @@ No private API keys, mouse profiles or personal settings are bundled.
 | Piece | Needed for | How to get it |
 | --- | --- | --- |
 | Agent Flow app | Recording, live recorder, transcription and final paste | [Notarized Mac download](https://github.com/EthanSK/AgentFlow/releases/latest); macOS 14.4+. Xcode is only needed to build from source. |
-| Your OpenAI API key and macOS grants | Recommended GPT Live transcription and input delivery | Create an [OpenAI API key](https://platform.openai.com/api-keys), enable API billing, then grant Microphone and Accessibility in macOS. A local Parakeet model remains available. |
+| A voice model and macOS permissions | Dictation and pasting into other apps | Grant Microphone and Accessibility. Pick GPT Live Transcribe or Gemini Live (Smart) with your own API key, or download Parakeet for offline dictation. |
 | [Context interpretation skill](.agents/skills/interpret-agent-flow-context/SKILL.md) | Helping local Codex and Claude Code read selection and screenshot references | Run the standalone skill installer below, before or after installing the app |
 | [Agent Flow Bridge](companions/youtube-bridge/README.md) | Pausing the playing YouTube or supported website video when dictation starts, plus optional Agentic Mouse Chrome controls | [Signed Mac app](companions/youtube-bridge/README.md#install), then Chrome extension setup and website access |
 | [Paired Voice mute](PAIRED_VOICE_MUTE.md) | Muting a paired Mac’s Codex Voice microphone and speaker while this Mac records | Agent Flow 589+ on both Macs, an Agent Bridge pairing, and the Voice Mac’s two mute shortcuts and Accessibility access |
@@ -133,12 +133,14 @@ when no recording or transcription is active. The companion has its own
    microphone. Screen Recording is needed only for capture features that request it.
    Review the device before recording; changing system output to a speaker is not a request to
    change your input. Do not grant access to a different app merely because its name looks similar.
-2. Create an [OpenAI API key](https://platform.openai.com/api-keys), enable API billing, and enter
-   **your own** key during Agent Flow setup. The app saves it in macOS Keychain and recommends
-   GPT Live Transcribe for a fresh setup. Agent Flow calls OpenAI directly: there is no Agent Flow
-   account, hosted transcription proxy or subscription. Modes can override the global model.
-   Setup also downloads a local Parakeet model, which can transcribe without a cloud key.
-   [API usage is billed separately from ChatGPT](https://help.openai.com/en/articles/9039756).
+2. Choose one voice model for all apps. For **GPT Live Transcribe**, get an
+   [OpenAI API key](https://platform.openai.com/api-keys).
+   [OpenAI bills API usage separately from ChatGPT](https://help.openai.com/en/articles/9039756).
+   For **Gemini Live (Smart)**, get a [Gemini key in Google AI Studio](https://aistudio.google.com/apikey).
+   Smart can interpret words meant for an agent as edits. Paste the matching key into setup
+   and save it. Agent Flow stores it in macOS Keychain and sends audio to the provider you choose.
+   Choose **Offline** to download Parakeet and transcribe on your Mac without an API key.
+   AI actions like rewriting are optional. You can switch models later in **Model Catalog → Recommended**.
    Never paste an API key into a chat. Auto-send starts off; turn it on per app in Modes if you want
    Return pressed after paste. Check the sound settings too: fresh defaults mute system output
    while recording and pause media on built-in speakers.

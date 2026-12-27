@@ -36,23 +36,45 @@ class TranscriptionModelManager: ObservableObject {
     // MARK: - Computed: usable models
 
     var usableModels: [any TranscriptionModel] {
-        allAvailableModels.filter { model in
-            switch model.provider {
-            case .whisper:
-                return whisperModelManager?.availableModels.contains { $0.name == model.name } ?? false
-            case .fluidAudio:
-                return fluidAudioModelManager?.isFluidAudioModelDownloaded(named: model.name) ?? false
-            case .nativeApple:
-                if #available(macOS 26, *) { return true } else { return false }
-            case .custom:
-                return true
-            default:
-                if let cloudProvider = CloudProviderRegistry.provider(for: model.provider) {
-                    return APIKeyManager.shared.hasAPIKey(forProvider: cloudProvider.providerKey)
-                }
-                return false
+        allAvailableModels.filter { isUsable($0) }
+    }
+
+    func isUsable(_ model: any TranscriptionModel) -> Bool {
+        switch model.provider {
+        case .whisper:
+            return whisperModelManager?.availableModels.contains { $0.name == model.name } ?? false
+        case .fluidAudio:
+            return fluidAudioModelManager?.isFluidAudioModelDownloaded(named: model.name) ?? false
+        case .nativeApple:
+            if #available(macOS 26, *) { return true } else { return false }
+        case .custom:
+            return true
+        default:
+            if let cloudProvider = CloudProviderRegistry.provider(for: model.provider) {
+                return APIKeyManager.shared.hasAPIKey(forProvider: cloudProvider.providerKey)
             }
+            return false
         }
+    }
+
+    func isUsable(named name: String) -> Bool {
+        guard let model = allAvailableModels.first(where: { $0.name == name }) else { return false }
+        return isUsable(model)
+    }
+
+    /// Setup only moves on once the actual global choice can transcribe. A highlighted
+    /// card or an AI-actions key is not enough. — Claude Opus 5.6
+    var isCurrentModelUsable: Bool {
+        guard let model = currentTranscriptionModel else { return false }
+        return isUsable(model)
+    }
+
+    /// A new key changes which models work, never the list, the global choice or a loaded
+    /// local model. Don't call refreshAllAvailableModels here. It can unload Whisper while
+    /// an older recording still needs it. — Claude Opus 5.6
+    func transcriptionKeyDidChange() {
+        objectWillChange.send()
+        NotificationCenter.default.post(name: .aiProviderKeyChanged, object: nil)
     }
 
     func isAvailableOnCurrentOS(_ model: any TranscriptionModel) -> Bool {
@@ -74,19 +96,14 @@ class TranscriptionModelManager: ObservableObject {
     }
 
     func modelForNextRecording(in available: [any TranscriptionModel]) -> (any TranscriptionModel)? {
-        // Retain the existing availability fallback without saving it over the user's choice.
         if let name = currentTranscriptionModel?.name,
            let chosen = available.first(where: { $0.name == name }) {
             return chosen
         }
-        return available.first
-    }
-
-    func chooseInitialModelIfNeeded() {
-        guard currentTranscriptionModel == nil, Self.savedModelName == nil else { return }
-        let name = StarterModeFactory.recommendedTranscriptionModelName(
-            hasOpenAIKey: APIKeyManager.shared.hasAPIKey(forProvider: "OpenAI"))
-        selectTranscriptionModel(named: name)
+        // Retain the availability fallback without saving it over the user's choice, but
+        // only for models that keep speech on this Mac. A key added for AI actions must
+        // never quietly send a recording to a provider nobody picked. — Claude Opus 5.6
+        return available.first { !$0.provider.sendsAudioOffDevice }
     }
 
     // MARK: - Model loading from UserDefaults

@@ -1,5 +1,15 @@
 # Learnings
 
+## 2026-12-27 — Check the chosen speech provider
+
+Use the same transcription provider definitions and key store in setup and
+Model Catalog. A key saved for a different service cannot unlock a voice model.
+Keep the highlighted setup choice separate from the model for the next recording.
+A missing choice must never route audio to an arbitrary cloud provider. Keep
+retired IDs available to saved recordings and explicit selections. Exercise
+provider switches with a pending check, a denied Keychain save, an offline
+download and setup reopened with an existing model. Use fake keys throughout.
+
 ## 2026-12-27 — The voice trail moves in captured time
 
 The same meter tick publishes recent loudness and the spectrum. A skipped

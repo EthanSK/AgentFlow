@@ -35,9 +35,9 @@ enum OnboardingStage: String, CaseIterable {
         case .microphone:
             return "mic"
         case .model:
-            return "arrow.down"
+            return "waveform"
         case .api:
-            return "checkmark.seal"
+            return "sparkles"
         case .experience:
             return "square.grid.2x2.fill"
         case .contextAwareness:
@@ -54,9 +54,9 @@ enum OnboardingStage: String, CaseIterable {
         case .microphone:
             return String(localized: "Choose Microphone")
         case .model:
-            return String(localized: "Download Transcription Model")
+            return String(localized: "Pick Your Voice Model")
         case .api:
-            return String(localized: "Verify API Key")
+            return String(localized: "Want AI Actions Too?")
         case .experience:
             return String(localized: "Experience Agent Flow")
         case .contextAwareness:
@@ -73,9 +73,9 @@ enum OnboardingStage: String, CaseIterable {
         case .microphone:
             return String(localized: "Pick the microphone Agent Flow should use for recordings.")
         case .model:
-            return String(localized: "Agent Flow will download NVIDIA's Parakeet model to set up fast local transcription.")
+            return String(localized: "Choose one model for all apps. You can switch any time.")
         case .api:
-            return String(localized: "Add your own OpenAI API key for GPT Live transcription and optional AI actions.")
+            return String(localized: "This part is optional. Dictation already works without it.")
         case .experience:
             return String(localized: "Try a few short samples and see how Agent Flow works before you start.")
         case .contextAwareness:
