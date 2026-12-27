@@ -8,12 +8,12 @@ struct ToggleMiniRecorderIntent: AppIntent {
     
     static var openAppWhenRun: Bool = false
     
+    @Dependency private var recorder: RecorderUIManager
+
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        NotificationCenter.default.post(name: .toggleRecorderPanel, object: nil)
-        
-        let dialog: IntentDialog = "Agent Flow recorder toggled"
-        return .result(dialog: dialog)
+    func perform() async throws -> some IntentResult {
+        try await recorder.requestShortcutRecording(toggle: true)
+        return .result()
     }
 }
 
@@ -25,7 +25,7 @@ struct StartAgentFlowRecordingIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await recorder.startRecordingFromIntent()
+        try await recorder.requestShortcutRecording(toggle: false)
         return .result()
     }
 }

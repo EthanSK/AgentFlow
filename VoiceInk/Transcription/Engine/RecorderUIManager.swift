@@ -785,11 +785,52 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
         await dismissRecorderPanel()
     }
 
-    // Directional Shortcuts actions must never toggle a different session.
-    func startRecordingFromIntent() async {
-        await resetOnLaunch()
-        guard let engine, engine.newChatRecordingCapture == .idle,
-              let id = engine.reserveRecordingStart(committedVoice: true) else { return }
+    // Shortcuts owns the failure dialog. A successful notification post never
+    // proved that the microphone opened. Keep refusal synchronous with the
+    // attempt, including during launch, and never queue a toggle for later.
+    enum ShortcutRefusal: LocalizedError, Equatable {
+        case launching, starting, recording, paused, busy
+
+        var errorDescription: String? {
+            switch self {
+            case .launching: return String(localized: "Agent Flow is opening. Try again when it’s ready.")
+            case .starting: return String(localized: "Agent Flow is already starting a recording.")
+            case .recording: return String(localized: "Agent Flow is already recording.")
+            case .paused: return String(localized: "Resume or stop the paused recording first.")
+            case .busy: return String(localized: "The recorder is busy. Try again when it’s free.")
+            }
+        }
+
+        static func check(ready: Bool, state: RecordingState, capture: NewChatRecordingCapture,
+                          toggle: Bool, followUp: Bool) -> Self? {
+            guard ready else { return .launching }
+            switch state {
+            case .starting: return toggle ? nil : .starting
+            case .recording: return toggle ? nil : .recording
+            case .paused: return toggle ? nil : .paused
+            case .idle: return capture == .idle || (toggle && followUp) ? nil : .busy
+            case .transcribing, .enhancing, .busy: return .busy
+            }
+        }
+    }
+
+    func requestShortcutRecording(toggle: Bool) async throws {
+        try Task.checkCancellation()
+        guard let engine else { throw ShortcutRefusal.launching }
+        if let refusal = ShortcutRefusal.check(
+            ready: hasCompletedLaunchReset, state: engine.recordingControlState,
+            capture: engine.newChatRecordingCapture, toggle: toggle,
+            followUp: engine.assistantSession.canSendFollowUp
+        ) { throw refusal }
+        if toggle {
+            // Preserve Toggle’s stop, cancel, follow-up and background-job handling.
+            await toggleRecorderPanel()
+            return
+        }
+        // Directional Start must never toggle a different session.
+        guard let id = engine.reserveRecordingStart(committedVoice: true) else {
+            throw ShortcutRefusal.busy
+        }
         await toggleRecorderPanel(reservedStartRequestID: id)
     }
 
@@ -980,7 +1021,10 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
 
     @objc public func handleToggleRecorderPanelNotification() {
         Task {
-            await toggleRecorderPanel()
+            do { try await requestShortcutRecording(toggle: true) }
+            catch let reason as ShortcutRefusal {
+                NotificationManager.shared.showBlockedStartHint(reason.localizedDescription)
+            } catch { /* Cancelled before dispatch. */ }
         }
     }
 

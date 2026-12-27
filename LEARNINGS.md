@@ -1,5 +1,14 @@
 # Learnings
 
+## 2026-12-27 — Shortcuts must report recording refusals at the point of admission
+
+Posting Toggle to NotificationCenter was enough to return a success dialog
+before the recorder had even handled the request. Start also returned success
+when another capture owned the microphone. Use the registered recorder directly
+for both. Let Shortcuts show the refusal, keep the menu notice silent and
+throttled, and leave capture errors to the engine. Only Toggle can stop an
+existing recording. Never retry a refused Start after launch or a capture change.
+
 ## 2026-12-27 — The voice trail moves in captured time
 
 The same meter tick publishes recent loudness and the spectrum. A skipped
