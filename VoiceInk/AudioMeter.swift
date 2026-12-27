@@ -1,10 +1,12 @@
 // The microphone meter shares one measured snapshot across the Mini and Notch
-// panels. The spectrum and optional loudness history use the existing 33 ms
+// panels. The spectrum and the loudness history use the existing 33 ms
 // recording tick. Neither indicates that speech was recognized. — GPT-6.3 Astra
 import Foundation
 
-/// All recorder mirrors share this snapshot. Live spectrum bars are low to high.
-/// With the spectrum off, the original loudness history runs oldest first.
+/// All recorder mirrors share this snapshot. The loudness history runs oldest first and
+/// is always present while recording: with the spectrum on it is the trail behind the
+/// live sound, and with it off it is the whole waveform. Live spectrum bars are low to
+/// high. — GPT-6.3 Astra; Claude Opus 5.6
 struct AudioMeter: Equatable, Sendable {
     /// Display levels in 0...1, oldest first: `MicrophoneLevelHistory.completedSliceCount`
     /// finished slices, then the slice still being captured. — Claude Opus 5.5
@@ -13,7 +15,7 @@ struct AudioMeter: Equatable, Sendable {
     /// this fraction of a bar, so its motion follows captured audio time, not a clock.
     /// — Claude Opus 5.5
     let currentSliceProgress: Double
-    /// The live spectrum tick, or nil while the volume history is shown.
+    /// The live spectrum tick, or nil while the volume history is shown alone.
     var spectrum: SpectrumFrame? = nil
 
     /// Fresh capture, input at/below the quiet floor and microphone-off typing use this
@@ -24,22 +26,34 @@ struct AudioMeter: Equatable, Sendable {
         currentSliceProgress: 0
     )
 
-    var isSilent: Bool { spectrum?.isResting ?? levels.allSatisfy { $0 == 0 } }
+    /// Nothing sounds now and nothing is still travelling left.
+    var isSilent: Bool { spectrum?.isResting != false && levels.allSatisfy { $0 == 0 } }
 }
 
 /// The one bounded record of recent microphone loudness that Recorder keeps for all
-/// mirrored panels. Captured audio is cut into fixed slices of audio time; each slice
-/// keeps the loudest window measured inside it. Memory stays at `completedSliceCount`
+/// mirrored panels. Captured audio is cut into fixed slices of audio time; the trail
+/// follows the mean level and standalone bars keep the peak. Memory stays at `completedSliceCount`
 /// slices plus the one being filled, however long the recording runs. Main actor only
 /// (Recorder's meter tick). — Claude Opus 5.5
 struct MicrophoneLevelHistory: Equatable, Sendable {
-    /// The widest recorder can show up to 16 seconds of measured sound. Narrow
+    /// The widest recorder can show 16 seconds of bars or eight seconds of spectrum trail. Narrow
     /// mirrors use the recent suffix of this same fixed-size history.
     static let completedSliceCount = 160
     /// 100 ms keeps syllables (roughly 150–300 ms) visibly apart.
     /// One-tick (33 ms) slices scrolled too fast to read, and
     /// longer slices merged neighbouring words into one block. — Claude Opus 5.5
     static let sliceDuration: TimeInterval = 0.1
+
+    enum Style: Sendable { case bars, spectrumTrail }
+    private let style: Style
+    private let sliceLength: TimeInterval
+
+    init(style: Style = .bars) {
+        self.style = style
+        // More points per syllable in the trail. Standalone bars keep their
+        // original speed and peak response. — GPT-6.3 Astra
+        sliceLength = style == .spectrumTrail ? Self.sliceDuration / 2 : Self.sliceDuration
+    }
 
     private var completedRing = Array(
         repeating: Float(0), count: MicrophoneLevelHistory.completedSliceCount
@@ -72,15 +86,23 @@ struct MicrophoneLevelHistory: Equatable, Sendable {
         // Keep the fractional slice phase when discarding old full slices after a
         // coalesced read. Simply clamping the duration loses real captured-audio time.
         // Found and fixed by GPT-6.1 Sol.
-        let retainedDuration = Self.sliceDuration * Double(Self.completedSliceCount + 1)
+        let retainedDuration = sliceLength * Double(Self.completedSliceCount + 1)
         var remaining = min(window.duration, retainedDuration
-            + window.duration.truncatingRemainder(dividingBy: Self.sliceDuration))
+            + window.duration.truncatingRemainder(dividingBy: sliceLength))
         while remaining > Self.durationTolerance {
-            let used = min(remaining, Self.sliceDuration - currentDuration)
-            currentLevel = max(currentLevel, level)
+            let used = min(remaining, sliceLength - currentDuration)
+            switch style {
+            case .bars:
+                currentLevel = max(currentLevel, level)
+            case .spectrumTrail:
+                // A tick can overlap two slices. Weight the part that belongs to
+                // each so a tiny overlap doesn't repeat an entire peak. — GPT-6.3 Astra
+                let weight = Float(used / (currentDuration + used))
+                currentLevel += (level - currentLevel) * weight
+            }
             currentDuration += used
             remaining -= used
-            if currentDuration >= Self.sliceDuration - Self.durationTolerance {
+            if currentDuration >= sliceLength - Self.durationTolerance {
                 completedRing[nextCompletedIndex] = currentLevel
                 nextCompletedIndex = (nextCompletedIndex + 1) % Self.completedSliceCount
                 currentLevel = 0
@@ -97,11 +119,11 @@ struct MicrophoneLevelHistory: Equatable, Sendable {
         levels.append(currentLevel)
         return AudioMeter(
             levels: levels,
-            currentSliceProgress: min(1, max(0, currentDuration / Self.sliceDuration))
+            currentSliceProgress: min(1, max(0, currentDuration / sliceLength))
         )
     }
 
-    /// Absorbs floating-point drift when 33 ms windows are summed into 100 ms slices.
+    /// Absorbs floating-point drift when 33 ms windows are summed into slices.
     /// — Claude Opus 5.5
     private static let durationTolerance: TimeInterval = 1e-9
 }

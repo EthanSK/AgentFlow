@@ -2,9 +2,10 @@
 // stable control-row slot. Active bars use measured audio, not a clock. — GPT-6.1 Sol
 import SwiftUI
 
-/// Ethan’s live spectrum changes in place as he speaks. The optional scrolling
-/// waveform keeps the original measured 100 ms slices. Neither uses a separate
-/// clock, decorative ripple or random motion. — GPT-6.3 Astra
+/// Ethan’s live spectrum changes in place as he speaks, then turns into a trail of the
+/// same sound's loudness that moves left. With the spectrum off, the original scrolling
+/// waveform draws alone. Both use the same measured 100 ms slices, and neither uses a
+/// separate clock, decorative ripple or random motion. — GPT-6.3 Astra; Claude Opus 5.6
 struct AudioVisualizer: View {
     let audioMeter: AudioMeter
     let color: Color
@@ -40,7 +41,8 @@ struct AudioVisualizer: View {
         Group {
             if isActive, let spectrum = audioMeter.spectrum {
                 LiveSpectrumView(spectrum: spectrum, core: color, showsAfterglow: slidesWithCapturedAudio,
-                                 waveformTint: tint)
+                                 waveformTint: tint,
+                                 past: RecentLoudness(audioMeter, slidesWithCapturedAudio: slidesWithCapturedAudio))
             } else {
                 Canvas { context, size in
                     // Canvas already has the size assigned by the control row. Avoid
@@ -68,8 +70,8 @@ struct AudioVisualizer: View {
     }
 }
 
-/// Bar geometry for the optional volume history; `LiveSpectrumLayout` owns the spectrum.
-/// It is a pure function so tests can prove the
+/// Bar geometry for the volume history shown with the spectrum off. `LiveSpectrumLayout`
+/// owns the spectrum and its trail. It is a pure function so tests can prove the
 /// drawing depends only on the measured meter and the width the row already gave it.
 /// Extra width shows older slices, keeping 3 pt bars and at least 2 pt spacing.
 enum AudioVisualizerLayout {

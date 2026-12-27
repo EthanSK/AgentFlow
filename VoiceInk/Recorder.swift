@@ -779,7 +779,10 @@ class Recorder: NSObject, ObservableObject {
         // hardware started stays in CoreAudioRecorder's accumulator and reaches the first
         // tick. — Claude Opus 5.5
         resetAudioMeter()
-        if SpectrumPreference.enabled() { spectrum = MicrophoneSpectrum() }
+        if SpectrumPreference.enabled(), let analyzer = MicrophoneSpectrum() {
+            spectrum = analyzer
+            levelHistory = MicrophoneLevelHistory(style: .spectrumTrail)
+        }
         let timer = DispatchSource.makeTimerSource(queue: .main)
         // Thirty reads per second keep the newest bar within one display frame of the
         // voice and keep three mirrored SwiftUI panels from consuming a main-thread update
@@ -863,7 +866,9 @@ class Recorder: NSObject, ObservableObject {
     /// Moves everything captured since the previous tick into the shared history and
     /// publishes what the waveform should draw.
     ///
-    /// Use a single spectrum per tick or the measured history from the original meter.
+    /// Both halves of the recorder's waveform come from this one tick: the loudness history
+    /// that moves left and, unless it is turned off, the spectrum of the sound now. With
+    /// it off the meter is exactly the original history. — GPT-6.3 Astra; Claude Opus 5.6
     private func updateAudioMeter() {
         // Equal frames and missing buffers normally publish nothing. During a
         // short colour fade, refresh the status row through the first untinted
@@ -883,13 +888,16 @@ class Recorder: NSObject, ObservableObject {
         let window = recorder.drainMeterWindow()
         wandLevelRelay.observe(window)
         // No buffer arrived: keep the last frame rather than move without sound.
-        let meter: AudioMeter
+        guard levelHistory.append(window) else { return }
+        var meter = levelHistory.meter
         if let spectrum {
-            guard let frame = spectrum.measure(recorder.spectrumSamples, elapsed: window.duration) else { return }
-            meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
-        } else {
-            guard levelHistory.append(window) else { return }
-            meter = levelHistory.meter
+            // The callback counts a buffer's loudness before it offers the samples, and it
+            // skips the offer rather than wait. A tick can land between the two: hold the
+            // last spectrum so captured time still moves the trail. A run's first tick has
+            // none, and without a frame the panels would show the spectrum-off waveform.
+            // — Claude Opus 5.6
+            let frame = spectrum.measure(recorder.spectrumSamples, elapsed: window.duration)
+            meter.spectrum = frame ?? audioMeter.spectrum ?? SpectrumFrame.resting
         }
         // Silence after silence would redraw identical pixels on every mirrored panel.
         // — Claude Opus 5.5

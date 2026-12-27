@@ -265,7 +265,7 @@ struct SettingsView: View {
                 }
 
                 Toggle("Live frequency spectrum", isOn: $liveSpectrum)
-                    .help("Show low sounds on the left and high sounds on the right. Turn off to show volume over time. Applies to your next recording.")
+                    .help("See the frequencies in your voice on the right. Your recent volume trails off to the left. Turn this off to see volume alone. Applies to your next recording.")
 
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
                 RecorderOutlineCrazyModeCheckbox()

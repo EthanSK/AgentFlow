@@ -61,10 +61,10 @@ struct RecorderPerformanceMeasurementTests {
             recorder.audioMeter = .silent
             for host in hosts { host.layoutSubtreeIfNeeded() }
             try await Task.sleep(for: .milliseconds(800))
-            var history = MicrophoneLevelHistory()
             // Includes the one shared transform per tick as well as three drawings.
             // The sound is prepared first, so its synthesis is not measured.
             let showsSpectrum = name.hasPrefix("live-spectrum")
+            var history = MicrophoneLevelHistory(style: showsSpectrum ? .spectrumTrail : .bars)
             let spectrum = try #require(MicrophoneSpectrum())
             let samples = SpectrumSamples()
             let voiced: [Int16] = (0..<SpectrumSamples.capacity).map { index in
@@ -86,14 +86,17 @@ struct RecorderPerformanceMeasurementTests {
                 let now = ProcessInfo.processInfo.systemUptime
                 intervals.append((now - previous) * 1_000)
                 previous = now
+                if waveform {
+                    history.append(MicrophoneLevelWindow(duration: 0.033, rmsDecibels: tick % 20 < 8 ? -65 : -25))
+                }
                 if showsSpectrum {
                     let heard = tick % 20 < 8 ? quiet : voiced
                     samples.offer(heard, count: heard.count)
                     let frame = try #require(spectrum.measure(samples, elapsed: 0.033))
-                    let meter = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
+                    var meter = history.meter
+                    meter.spectrum = frame
                     if meter != recorder.audioMeter { recorder.audioMeter = meter }
                 } else if waveform {
-                    history.append(MicrophoneLevelWindow(duration: 0.033, rmsDecibels: tick % 20 < 8 ? -65 : -25))
                     recorder.audioMeter = history.meter
                 }
                 if longDraft && tick.isMultiple(of: 6) { session.partialTranscript += " spoken" }

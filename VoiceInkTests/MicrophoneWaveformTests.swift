@@ -323,6 +323,263 @@ struct MicrophoneWaveformTests {
         #expect(LiveSpectrumLayout.columns(for: spectrum, in: spectrumPixels(0), showsAfterglow: true).isEmpty)
     }
 
+    // MARK: The sound now and its trail
+
+    /// What Recorder publishes on each tick with the spectrum on.
+    private func joined(_ history: MicrophoneLevelHistory, _ frame: SpectrumFrame = .resting) -> AudioMeter {
+        var meter = history.meter
+        meter.spectrum = frame
+        return meter
+    }
+
+    /// What AudioVisualizer draws from that meter.
+    private func instrument(_ meter: AudioMeter, _ pixels: LiveSpectrumPixels,
+                            slides: Bool = true) throws -> [LiveSpectrumLayout.Column] {
+        let spectrum = try #require(meter.spectrum)
+        let past = RecentLoudness(meter, slidesWithCapturedAudio: slides)
+        return LiveSpectrumLayout.columns(for: spectrum, in: pixels, showsAfterglow: slides, past: past)
+    }
+
+    /// Full-scale sound that lasted 0.2 s and ended this long ago.
+    private func word(endedAgo seconds: TimeInterval) -> MicrophoneLevelHistory {
+        var history = MicrophoneLevelHistory(style: .spectrumTrail)
+        feed(&history, -12, seconds: 0.2)
+        feed(&history, -70, seconds: seconds)
+        return history
+    }
+
+    /// Where the sound in the trail sits, weighted by how tall it stands above a dot.
+    private func centreOfTrail(_ columns: [LiveSpectrumLayout.Column]) throws -> CGFloat {
+        var total: CGFloat = 0
+        var moment: CGFloat = 0
+        for column in columns where column.isPast {
+            let height: CGFloat = column.live.height - column.live.width
+            total += height
+            moment += height * column.live.midX
+        }
+        try #require(total > 1)
+        return moment / total
+    }
+
+    @Test func trailWeightsPartialTicksWithoutChangingStandalonePeaks() {
+        var trail = MicrophoneLevelHistory(style: .spectrumTrail)
+        var bars = MicrophoneLevelHistory()
+        for tick in [window(-70, seconds: 0.04), window(-12, seconds: 0.03), window(-70, seconds: 0.03)] {
+            trail.append(tick)
+            bars.append(tick)
+        }
+        let pair = Array(trail.completedLevels.suffix(2))
+        #expect(abs(pair[0] - 0.2) < 1e-6 && abs(pair[1] - 0.4) < 1e-6)
+        #expect(bars.completedLevels.last == 1)
+        #expect(trail.meter.currentSliceProgress == 0 && bars.meter.currentSliceProgress == 0)
+        trail.append(window(-70, seconds: 8.05))
+        #expect(trail.meter == .silent)
+    }
+
+    @Test func soundNowAndItsTrailShareOneCombWithoutASeam() throws {
+        let full = [Float](repeating: 1, count: MicrophoneSpectrum.bandCount)
+        var history = MicrophoneLevelHistory(style: .spectrumTrail)
+        feed(&history, -12, seconds: 17)
+        let meter = joined(history, SpectrumFrame(levels: full, afterglow: full))
+        for display: CGFloat in [1, 2] {
+            for hudScale: CGFloat in [0.5, 0.85, 1] {
+                for width: CGFloat in [73, 110, 215, 613, 860, 1_100] {
+                    let origin = CGPoint(x: 0.3, y: 0.7)
+                    let pixels = spectrumPixels(width, hudScale: hudScale, displayScale: display, origin: origin)
+                    let columns = try instrument(meter, pixels)
+                    let label = "\(width) pt at \(hudScale), display \(display)x"
+                    let now = columns.filter { !$0.isPast }
+                    let past = columns.filter { $0.isPast }
+                    let join = try #require(now.first?.live.minX)
+                    #expect(past.allSatisfy { $0.live.maxX < join }, "\(label)")
+                    // Enough of both, even in the compact slot at the smallest HUD size.
+                    #expect(now.count >= (hudScale < 0.85 ? 12 : 20), "\(label): \(now.count) live")
+                    #expect(Double(now.count) >= 0.39 * Double(columns.count), "\(label)")
+                    #expect(Double(past.count) >= 0.3 * Double(columns.count), "\(label)")
+
+                    func screenPixel(_ x: CGFloat) -> CGFloat {
+                        let slotX = pixels.bounds.minX + x
+                        return (origin.x + slotX * hudScale) * display
+                    }
+                    let left = columns.map { screenPixel($0.live.minX) }
+                    let right = columns.map { screenPixel($0.live.maxX) }
+                    #expect((left + right).allSatisfy { abs($0 - $0.rounded()) < 1e-6 }, "\(label)")
+                    #expect(zip(right, left.dropFirst()).allSatisfy { $1 - $0 > 0.999 }, "\(label)")
+                    // Equal spacing across the join as well as on both sides of it.
+                    let steps = zip(left, left.dropFirst()).map { $1 - $0 }
+                    #expect((steps.max() ?? 0) - (steps.min() ?? 0) < 1.001, "\(label)")
+                    let slotEnd = (origin.x + width * hudScale) * display
+                    #expect((left.first ?? -1) >= origin.x * display - 0.01, "\(label)")
+                    #expect((right.last ?? .infinity) <= slotEnd + 0.01, "\(label)")
+                    // The trail starts in the lowest band's own colour.
+                    #expect(past.last?.tint == 0 && now.first?.tint == 0, "\(label)")
+                }
+            }
+        }
+    }
+
+    @Test func wideningTheJoinedRowNeverDropsDetailFromEitherSide() throws {
+        var history = MicrophoneLevelHistory(style: .spectrumTrail)
+        feed(&history, -12, seconds: 17)
+        for display: CGFloat in [1, 2] {
+            var previousNow = 22
+            var previousPast = 0
+            for width: CGFloat in [73, 110, 240, 540, 541, 860, 1_034, 1_035, 1_036, 1_100] {
+                let columns = try instrument(joined(history), spectrumPixels(width, displayScale: display))
+                let now = columns.filter { !$0.isPast }.count
+                // The oldest column may fade below what is worth drawing, hence one spare.
+                let past = columns.count - now
+                #expect(now >= previousNow, "\(width) pt, display \(display)x")
+                #expect(past >= previousPast - 1, "\(width) pt, display \(display)x")
+                previousNow = now
+                previousPast = past
+            }
+            #expect(previousNow == MicrophoneSpectrum.bandCount)
+        }
+    }
+
+    /// A 33 ms tick moves the trail just under two points until the full history fits.
+    @Test func trailMovesLeftOnlyAsFastAsSoundIsCaptured() throws {
+        for width: CGFloat in [73, 240, 720] {
+            let pixels = spectrumPixels(width, displayScale: 2)
+            var history = word(endedAgo: 0.1)
+            var position = try centreOfTrail(instrument(joined(history), pixels))
+            for tick in 1...2 {
+                history.append(window(-70, seconds: 0.033))
+                let next = try centreOfTrail(instrument(joined(history), pixels))
+                #expect(abs(position - next - 1.98) < 0.15, "\(width) pt tick \(tick): moved \(position - next)")
+                position = next
+            }
+            // No captured audio, no motion: neither time nor redrawing moves it.
+            let before = try instrument(joined(history), pixels)
+            let accepted = history.append(.empty)
+            let after = try instrument(joined(history), pixels)
+            #expect(!accepted)
+            #expect(before == after)
+        }
+    }
+
+    @Test func reduceMotionStepsTheTrailOncePerSlice() throws {
+        let pixels = spectrumPixels(240, displayScale: 2)
+        var history = word(endedAgo: 0.3)
+        history.append(window(-70, seconds: 0.0165))
+        let first = try instrument(joined(history), pixels, slides: false)
+        history.append(window(-70, seconds: 0.0165))
+        let held = try instrument(joined(history), pixels, slides: false)
+        #expect(first == held)
+        history.append(window(-70, seconds: 0.0335))
+        let stepped = try instrument(joined(history), pixels, slides: false)
+        let travel = try centreOfTrail(held) - centreOfTrail(stepped)
+        #expect(abs(travel - LiveSpectrumLayout.pointsPerSlice) < 0.15, "stepped \(travel) pt")
+    }
+
+    @Test func firstSoundRisesAtTheJoinOnItsFirstTick() throws {
+        let pixels = spectrumPixels(73, displayScale: 2)
+        let quiet = try instrument(joined(MicrophoneLevelHistory(style: .spectrumTrail)), pixels).filter { $0.isPast }
+        var history = MicrophoneLevelHistory(style: .spectrumTrail)
+        feed(&history, -70, seconds: 1)
+        history.append(window(-20, seconds: 0.033))
+        let columns = try instrument(joined(history), pixels)
+        let past = columns.filter { $0.isPast }
+        #expect((past.last?.live.height ?? 0) > 14)
+        // The sound enters from the join. Nothing older has changed.
+        #expect(past.count == quiet.count)
+        #expect(Array(past.dropLast(2)) == Array(quiet.dropLast(2)))
+        // The first tick of a new slice must not blink the front of the trail to zero.
+        feed(&history, -20, seconds: 0.067)
+        #expect(history.meter.currentSliceProgress == 0)
+        let boundary = try instrument(joined(history), pixels).last { $0.isPast }
+        #expect((boundary?.live.height ?? 0) > 14)
+    }
+
+    @Test func silenceIsDotsNowAndABlankPast() throws {
+        let silent = joined(MicrophoneLevelHistory(style: .spectrumTrail))
+        #expect(silent.isSilent)
+        #expect(!joined(word(endedAgo: 1)).isSilent)
+        // Equal quiet ticks still let Recorder skip redrawing every mirror.
+        var quiet = MicrophoneLevelHistory(style: .spectrumTrail)
+        feed(&quiet, -70, seconds: 3.07)
+        #expect(joined(quiet) == silent)
+
+        for width: CGFloat in [73, 240, 860] {
+            let columns = try instrument(silent, spectrumPixels(width, displayScale: 2))
+            let now = columns.filter { !$0.isPast }
+            let past = columns.filter { $0.isPast }
+            #expect(columns.allSatisfy { $0.live.height == $0.live.width && $0.afterglow == nil })
+            #expect(now.allSatisfy { $0.liveOpacity == LiveSpectrumLayout.quietOpacity })
+            // The dots dissolve across the join instead of stopping at an edge.
+            #expect(past.count >= 3)
+            #expect(past.allSatisfy { $0.liveOpacity < LiveSpectrumLayout.quietOpacity })
+            #expect(zip(past, past.dropFirst()).allSatisfy { $0.liveOpacity < $1.liveOpacity })
+            let join = try #require(now.first?.live.minX)
+            let oldest = try #require(past.first?.live.minX)
+            #expect(join - oldest <= LiveSpectrumLayout.restReach + 2)
+        }
+
+        // Two words 0.6 s apart stay two shapes with black between them.
+        var speech = word(endedAgo: 0.6)
+        feed(&speech, -12, seconds: 0.2)
+        feed(&speech, -70, seconds: 0.8)
+        let columns = try instrument(joined(speech), spectrumPixels(860, displayScale: 2))
+        let join = try #require(columns.first { !$0.isPast }?.live.minX)
+        let words = columns.filter { $0.isPast && join - $0.live.midX > LiveSpectrumLayout.restReach + 2 }
+            .map { $0.live.midX }
+        let gaps = zip(words, words.dropFirst()).map { $1 - $0 }
+        #expect(gaps.filter { $0 > 16 }.count == 1, "gaps \(gaps)")
+    }
+
+    /// The trail may lean on the few columns beside it, but it never hides, lowers or
+    /// recolours a measured frequency.
+    @Test func trailLeavesTheMeasuredSpectrumIntact() throws {
+        let rising = (1...MicrophoneSpectrum.bandCount).map { Float($0) / Float(MicrophoneSpectrum.bandCount) }
+        let frame = SpectrumFrame(levels: rising.map { $0 / 2 }, afterglow: rising)
+        var loud = MicrophoneLevelHistory(style: .spectrumTrail)
+        feed(&loud, -12, seconds: 1)
+        for width: CGFloat in [73, 240, 860] {
+            let pixels = spectrumPixels(width, displayScale: 2)
+            let alone = try instrument(joined(MicrophoneLevelHistory(style: .spectrumTrail), frame), pixels).filter { !$0.isPast }
+            let beside = try instrument(joined(loud, frame), pixels).filter { !$0.isPast }
+            #expect(alone.count == beside.count)
+            #expect(zip(alone, beside).allSatisfy {
+                $1.live.height >= $0.live.height && $1.tint == $0.tint && $1.live.minX == $0.live.minX
+            })
+            let untouched = alone.count * 16 / 100 + 1
+            #expect(Array(alone.dropFirst(untouched)) == Array(beside.dropFirst(untouched)), "\(width) pt")
+            // Without a low voice in the spectrum the join still climbs to the trail.
+            #expect((beside.first?.live.height ?? 0) > 20)
+            // The highest band and its recent peak are both still there.
+            #expect((beside.last?.afterglow?.height ?? 0) > 26)
+        }
+    }
+
+    @Test func joinedRowStaysInsideAnySlotAndIgnoresMalformedInput() throws {
+        let full = [Float](repeating: 1, count: MicrophoneSpectrum.bandCount)
+        let frame = SpectrumFrame(levels: full, afterglow: full)
+        let levels: [Float] = [.nan, .infinity, -3, 7, 0.5]
+        for progress: Double in [.nan, -.infinity, -1, 0, 0.5, 9] {
+            let meter = AudioMeter(levels: levels, currentSliceProgress: progress, spectrum: frame)
+            for width: CGFloat in [0, 1, 7, 29, 31, 44, 73] {
+                for slides in [false, true] {
+                    let columns = try instrument(meter, spectrumPixels(width), slides: slides)
+                    let label = "\(width) pt, progress \(progress)"
+                    #expect(columns.isEmpty == (width == 0), "\(label)")
+                    #expect(columns.allSatisfy { $0.live.minX >= 0 && $0.live.maxX <= width + 0.001 }, "\(label)")
+                    #expect(columns.allSatisfy {
+                        $0.live.minY >= -0.001 && $0.live.maxY <= AudioVisualizerLayout.height + 0.001
+                    }, "\(label)")
+                    #expect(columns.allSatisfy { (0...1).contains($0.liveOpacity) }, "\(label)")
+                    // A slot too narrow for both keeps the sound now.
+                    if width < 30 { #expect(columns.allSatisfy { !$0.isPast }, "\(label)") }
+                }
+            }
+        }
+        // A frame measured without a history keeps the whole row.
+        let isolated = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
+        let whole = try instrument(isolated, spectrumPixels(240))
+        #expect(whole.allSatisfy { !$0.isPast })
+        #expect(whole == LiveSpectrumLayout.columns(for: frame, in: spectrumPixels(240), showsAfterglow: true))
+    }
+
     // MARK: Measured sound → history
 
     @Test func barsFollowTheOrderSoundWasCaptured() {
@@ -634,6 +891,8 @@ struct MicrophoneWaveformTests {
         #expect(code.contains("width: size.width"))
         #expect(!code.contains("GeometryReader"))
         #expect(code.contains("reduceMotionForPreview ?? systemReduceMotion"))
+        // The live view gets the same published history, not a copy it keeps itself.
+        #expect(code.contains("past: RecentLoudness(audioMeter, slidesWithCapturedAudio: slidesWithCapturedAudio)"))
 
         // The spectrum may read its final pixel position, as the outline does, but it
         // owns no clock or state and sends no geometry back to the recorder.
@@ -656,6 +915,14 @@ struct MicrophoneWaveformTests {
         #expect(tick.contains("guard levelHistory.append(window) else { return }"))
         #expect(tick.contains("if meter != audioMeter"))
         #expect(!tick.contains("averagePower") && !tick.contains("* 0.6"))
+        // With the spectrum on, the same tick publishes the history as well. It used to
+        // send empty levels, which left the live sound with no past to turn into.
+        #expect(!tick.contains("levels: []"))
+        #expect(tick.contains("meter.spectrum = frame ?? audioMeter.spectrum ?? SpectrumFrame.resting"))
+        let heard = try #require(tick.range(of: "levelHistory.append(window)"))
+        let published = try #require(tick.range(of: "var meter = levelHistory.meter"))
+        let measured = try #require(tick.range(of: "spectrum.measure(recorder.spectrumSamples"))
+        #expect(heard.lowerBound < published.lowerBound && published.lowerBound < measured.lowerBound)
         // One authoritative history: its declaration plus the reset, nothing per panel.
         #expect(recorder.components(separatedBy: "MicrophoneLevelHistory()").count - 1 == 2)
 
@@ -665,6 +932,7 @@ struct MicrophoneWaveformTests {
         let resume = try #require(timer.range(of: "timer.resume()"))
         #expect(reset.lowerBound < resume.lowerBound)
         #expect(timer.contains("repeating: .milliseconds(33)"))
+        #expect(timer.contains("levelHistory = MicrophoneLevelHistory(style: .spectrumTrail)"))
         let stopOldClock = try #require(timer.range(of: "stopAudioMeter()"))
         #expect(stopOldClock.lowerBound < reset.lowerBound)
         let resetBody = try body(of: "    private func resetAudioMeter() {", in: recorder,
@@ -769,9 +1037,20 @@ struct MicrophoneWaveformTests {
         let speech = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: frame)
         let quiet = AudioMeter(levels: [], currentSliceProgress: 0, spectrum: .resting)
         let history = meter(loudAges: [0, 2, 4, 8])
+        // The shipping row: speech with its trail, a trail behind silence, and full rest.
+        var spoken = MicrophoneLevelHistory(style: .spectrumTrail)
+        feed(&spoken, -18, seconds: 0.4)
+        feed(&spoken, -70, seconds: 0.2)
+        feed(&spoken, -24, seconds: 0.53)
+        let joinedVoice = joined(spoken, frame)
+        feed(&spoken, -70, seconds: 0.5)
+        let joinedTrail = joined(spoken)
+        let joinedRest = joined(MicrophoneLevelHistory(style: .spectrumTrail))
         for scale: CGFloat in [1, 2] {
             for reduced in [false, true] {
-                for (label, meter) in [("voice", speech), ("history", history), ("dots", quiet)] {
+                for (label, meter) in [("voice", speech), ("history", history), ("dots", quiet),
+                                       ("joined voice", joinedVoice), ("joined trail", joinedTrail),
+                                       ("joined rest", joinedRest)] {
                     let size = CGSize(width: 240, height: AudioVisualizerLayout.height)
                     func draw(_ seconds: Double, _ name: String) throws -> NSBitmapImageRep {
                         let tint = RecorderWaveformTint.at(origin.addingTimeInterval(seconds),
@@ -786,7 +1065,7 @@ struct MicrophoneWaveformTests {
                         let renderer = ImageRenderer(content: root.environment(\.displayScale, scale))
                         renderer.scale = scale
                         let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-                        if scale == 2, !reduced, label == "voice",
+                        if scale == 2, !reduced, label == "joined voice",
                            let directory = ProcessInfo.processInfo.environment["VIPP_WAVEFORM_SNAPSHOT_DIR"] {
                             let data = try #require(image.representation(using: .png, properties: [:]))
                             try data.write(to: URL(fileURLWithPath: directory)
@@ -1055,9 +1334,60 @@ struct MicrophoneWaveformTests {
                 #expect(recent.minX > everything.midX, "\(label) recent \(recent.minX) mid \(everything.midX)")
                 #expect(abs(recent.maxX - everything.maxX) <= 2, "\(label)")
                 #expect(past.maxX < recent.minX, "\(label) past \(past.maxX) recent \(recent.minX)")
+
+                // What ships: the voice now on the right, its measured loudness carrying on
+                // to the left, both inside the same slot of the real card.
+                var spoken = MicrophoneLevelHistory(style: .spectrumTrail)
+                feed(&spoken, -14, seconds: 16.5)
+                let vowelFrame = try #require(sample.spectrum)
+                let together = try await render("joined-voice", joined(spoken, vowelFrame))
+                let row = changedRegion(silent, together, hostSize: size).scaled(by: 1 / scale)
+                #expect(row.minX >= everything.minX - 3 && row.maxX <= everything.maxX + 2, "\(label)")
+                #expect(row.width >= everything.width * 0.85, "\(label) joined width \(row.width)")
+                #expect(row.height <= AudioVisualizerLayout.height + 2, "\(label) height \(row.height)")
+                // Once he stops, the spectrum rests and only the trail is still visible.
+                let atRest = try await render("joined-rest", joined(MicrophoneLevelHistory(style: .spectrumTrail)))
+                feed(&spoken, -70, seconds: 0.3)
+                let afterwards = try await render("joined-trail", joined(spoken))
+                let leaving = changedRegion(atRest, afterwards, hostSize: size).scaled(by: 1 / scale)
+                #expect(leaving.count > 0 && leaving.minX < everything.midX, "\(label)")
+                #expect(leaving.maxX < everything.maxX - LiveSpectrumLayout.nowBase, "\(label)")
             }
         }
         recorder.audioMeter = .silent
+    }
+
+    /// Draws the shipping view. A finished word crosses the trail while the sound now,
+    /// resting beside it, does not change by a pixel.
+    @Test @MainActor func renderedWordMovesLeftBehindTheSoundNow() throws {
+        for width: CGFloat in [73, 240] {
+            for scale: CGFloat in [1, 2] {
+                let size = CGSize(width: width, height: AudioVisualizerLayout.height)
+                let resting = joined(MicrophoneLevelHistory(style: .spectrumTrail))
+                let columns = try instrument(resting, spectrumPixels(width, displayScale: scale))
+                let join = try #require(columns.first { !$0.isPast }?.live.minX)
+                for reduced in [false, true] {
+                    func draw(_ meter: AudioMeter) throws -> NSBitmapImageRep {
+                        let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
+                                                   fillsAvailableWidth: true, reduceMotionForPreview: reduced)
+                            .frame(width: size.width, height: size.height).background(Color.black)
+                        let renderer = ImageRenderer(content: root.environment(\.displayScale, scale))
+                        renderer.scale = scale
+                        return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+                    }
+                    let label = "\(width) pt, display \(scale)x, Reduce Motion \(reduced)"
+                    let rest = try draw(resting)
+                    let early = changedRegion(rest, try draw(joined(word(endedAgo: 0.1))), hostSize: size)
+                    let later = changedRegion(rest, try draw(joined(word(endedAgo: 0.25))), hostSize: size)
+                    #expect(early.count > 0 && later.count > 0, "\(label)")
+                    #expect(early.maxX < join && later.maxX < join, "\(label)")
+                    // 0.15 s of captured quiet is 9 pt of travel. The fading edge trims a little.
+                    let travel = early.midX - later.midX
+                    #expect(travel > 5 && travel < 11, "\(label): \(travel) pt")
+                    #expect(early.height > 24, "\(label): \(early.height) pt tall")
+                }
+            }
+        }
     }
 
     private func removingAfterglow(from meter: AudioMeter) throws -> AudioMeter {

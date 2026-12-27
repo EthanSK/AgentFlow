@@ -1,5 +1,13 @@
 # Learnings
 
+## 2026-12-27 — The voice trail moves in captured time
+
+The same meter tick publishes recent loudness and the spectrum. A skipped
+spectrum read must not discard captured time, and the empty slice exactly
+on a boundary isn't a pause. Check the join on the narrowest scaled panel
+as well as a wide one. A short overlap mustn't duplicate a syllable across
+both slices. Leave the separate peak response of volume-only bars intact.
+
 ## 2026-12-27 — Recording feedback must work in silence and after relaunch
 
 The shared meter deliberately skips unchanged readings. A highlight or screenshot
