@@ -440,12 +440,16 @@ struct InlineHistoryView: View {
 struct HistorySearchAndCards<Content: View>: View {
     @Binding var searchText: String
     let busy: Bool
+    var screenshotPreferences: ScreenshotSaving = .system
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
                 .overlay(alignment: .bottom) { SurfHeaderRule().padding(.horizontal, 24) }
+            // History is the default landing page after setup. Keep the warning
+            // above both the first recording and the empty state.
+            ScreenshotSavingControl(.history, preferences: screenshotPreferences)
             content
         }
         .modifier(HistoryIdleSlide(busy: busy || !searchText.isEmpty))

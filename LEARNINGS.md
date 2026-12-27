@@ -3068,9 +3068,10 @@ readback passed. Ethan confirmed fresh live screenshot capture in the 22:33:21 a
 22:34:54 messages; both contained a local_screenshot path. Never broaden
 the watcher to old files or amend an already-delivered message to hide this gap.
 
-**27 December 2026 — Dashboard and Settings.** Treat a missing
+**27 December 2026 — History, Dashboard and Settings.** History is the default
+landing page after setup, so a Dashboard-only reminder can be missed. Treat a missing
 `com.apple.screencapture` / `show-thumbnail` value as the normal floating preview.
-Read the native preference directly from both views. A disposable defaults suite
+Read the native preference directly from the shared control. A disposable defaults suite
 confirmed that opening the reminder writes nothing, a verified one-key change
 hides it, and switching to a non-file destination brings the warning back even
 with the thumbnail off. Keep the destination and format unchanged. Test a

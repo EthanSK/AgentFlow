@@ -58,6 +58,27 @@ struct ScreenshotSavingTests {
         #expect(await showsReminder(true))
     }
 
+    @MainActor @Test func historyWarnsAfterSetupAndReturnsTheSpaceWhenReady() async throws {
+        let settings = fixture()
+        let defaults = try #require(settings.defaults)
+        defer { defaults.removePersistentDomain(forName: settings.domain) }
+        #expect(ViewType.openingDestination() == .history)
+        let host = NSHostingView(rootView: HistorySearchAndCards(
+            searchText: .constant(""), busy: true, screenshotPreferences: settings
+        ) { Text("No recordings") }.frame(width: 640))
+        host.layoutSubtreeIfNeeded()
+        let warningHeight = host.fittingSize.height
+        #expect(warningHeight > 140)
+        #expect(settings.setThumbnail(false))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while host.fittingSize.height > 100 && ContinuousClock.now < deadline {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+        }
+        #expect(host.fittingSize.height < 100)
+        #expect(warningHeight - host.fittingSize.height > 90)
+    }
+
     @MainActor @Test func screenshotSetupFitsBothDashboardAndSettings() throws {
         let settings = fixture()
         let defaults = try #require(settings.defaults)

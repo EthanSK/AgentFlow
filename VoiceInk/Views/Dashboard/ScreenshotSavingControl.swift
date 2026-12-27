@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ScreenshotSavingControl: View {
-    enum Placement { case dashboard, settings }
+    enum Placement { case dashboard, history, settings }
     let placement: Placement
     private let preferences: ScreenshotSaving
     // AppStorage observes changes in Screenshot too. Both views use that domain,
@@ -22,9 +22,11 @@ struct ScreenshotSavingControl: View {
     var body: some View {
         Group {
             switch placement {
-            case .dashboard:
+            case .dashboard, .history:
                 if !dismissed && (showThumbnail || target != "file" || failed) {
                     reminder
+                        .padding(.horizontal, placement == .history ? HistoryCardLayout.horizontalInset : 0)
+                        .padding(.top, placement == .history ? 12 : 0)
                 }
             case .settings:
                 Toggle("Show Floating Thumbnail", isOn: Binding(
@@ -66,7 +68,7 @@ struct ScreenshotSavingControl: View {
                 }
                 Button("Not Now") { dismissed = true }
                     .buttonStyle(SurfActionStyle())
-                    .help("Hide this reminder until you reopen the Dashboard.")
+                    .help("Hide this reminder until you reopen this page.")
             }
         }
         .padding(16)
