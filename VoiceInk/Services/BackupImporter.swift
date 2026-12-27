@@ -167,6 +167,10 @@ enum BackupImporter {
         if let loading = general.recorderOutlineLoadingCrazyModeEnabled {
             UserDefaults.standard.set(loading, forKey: RecorderOutlineCrazyModePreference.loadingKey)
         }
+        if let fire = general.wandRecordingFireEnabled {
+            UserDefaults.standard.set(fire, forKey: WandRecordingFirePreference.key)
+            WandRecordingFire.shared.preferenceChanged()
+        }
         if let progressEnabled = general.voiceControlProgressEnabled {
             UserDefaults.standard.set(progressEnabled, forKey: ChatGPTVoiceControlProgressPreference.key)
         }

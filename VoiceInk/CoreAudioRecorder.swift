@@ -249,8 +249,22 @@ final class CoreAudioRecorder: @unchecked Sendable {
 
     // MARK: - Initialization
 
-    init(onPreparedInputFormatChanged: @escaping @Sendable () -> Void = {}) {
+    init(onPreparedInputFormatChanged: @escaping @Sendable () -> Void = {},
+         onCaptureChanged: @escaping @Sendable (Bool) -> Void = { _ in }) {
         self.onPreparedInputFormatChanged = onPreparedInputFormatChanged
+        self.onCaptureChanged = onCaptureChanged
+    }
+
+    /// Each real microphone edge, once: sound is arriving, or it has stopped. The hardware
+    /// queue reports it, so a rapid recording B always lands after A's stop. A UI state or
+    /// a public media notification can't tell the two apart. The observer must return at
+    /// once; it may never hold up the microphone. — Claude Opus 5.6
+    private let onCaptureChanged: @Sendable (Bool) -> Void
+    private var reportedCapture = false
+    private func reportCapture(_ capturing: Bool) {
+        guard reportedCapture != capturing else { return }
+        reportedCapture = capturing
+        onCaptureChanged(capturing)
     }
 
     deinit {
@@ -337,6 +351,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
                 throw CoreAudioRecorderError.noAudioReceived
             }
             logger.notice("Capture start confirmed first PCM buffer file=\(url.lastPathComponent, privacy: .public) firstPCMUptime=\(self.captureStartConfirmation.firstPCMUptime, privacy: .public)")
+            reportCapture(true)
         } catch {
             // Close the callback gate and stop AUHAL before closing the WAV. A late callback
             // after the confirmation deadline must never write into a disposed file.
@@ -362,6 +377,8 @@ final class CoreAudioRecorder: @unchecked Sendable {
             acceptsInputBuffers.store(true, ordering: .releasing)
             throw CoreAudioRecorderError.failedToStop(status: status)
         }
+        // After the guard: a refused pause leaves the microphone on.
+        reportCapture(false)
         logger.notice("Hardware capture paused file=\(self.recordingURL?.lastPathComponent ?? "unknown", privacy: .public) firstPCMUptime=\(self.captureStartConfirmation.firstPCMUptime, privacy: .public) lastPCMUptime=\(self.captureStartConfirmation.lastPCMUptime, privacy: .public)")
         resetMeters()
     }
@@ -390,6 +407,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
             }
             needsFirstCaptureConfirmation = false
         }
+        reportCapture(true)
         logger.notice("Hardware capture resumed file=\(self.recordingURL?.lastPathComponent ?? "unknown", privacy: .public)")
     }
 
@@ -405,6 +423,8 @@ final class CoreAudioRecorder: @unchecked Sendable {
         isRecording = false
         isPaused = false
         acceptsInputBuffers.store(false, ordering: .releasing)
+        // Stop, cancel, failure and teardown all close the gate here.
+        reportCapture(false)
         logger.notice("Capture input gate closed file=\(self.recordingURL?.lastPathComponent ?? "unknown", privacy: .public) wasCapturing=\(wasRecording && !wasPaused, privacy: .public)")
 
         if wasRecording, let unit = audioUnit {
@@ -467,6 +487,10 @@ final class CoreAudioRecorder: @unchecked Sendable {
         logger.notice("🎙️ Switching recording device from \(oldDeviceID, privacy: .public) to \(newDeviceID, privacy: .public)")
 
         let wasPaused = isPaused
+        // One brief change of microphone isn't an edge. Only a switch that leaves
+        // no microphone running is, whichever step below failed.
+        var isRunning = false
+        defer { if !wasPaused { reportCapture(isRunning) } }
 
         // Step 1: Stop the AudioUnit if it is currently capturing (but keep the
         // file open). A paused recording is already stopped and must stay paused
@@ -505,7 +529,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
             let initializeStatus = AudioUnitInitialize(unit)
             isAudioUnitInitialized = initializeStatus == noErr
             if initializeStatus == noErr, !wasPaused {
-                AudioOutputUnitStart(unit)
+                isRunning = AudioOutputUnitStart(unit) == noErr
             }
             throw CoreAudioRecorderError.failedToSetDevice(status: status)
         }
@@ -573,6 +597,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
             if status != noErr {
                 throw CoreAudioRecorderError.failedToStart(status: status)
             }
+            isRunning = true
         }
 
         logger.notice("🎙️ Successfully switched to device \(newDeviceID, privacy: .public)")

@@ -271,6 +271,7 @@ struct SettingsView: View {
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
                 RecorderOutlineCrazyModeCheckbox()
                 RecorderOutlineLoadingCrazyModeCheckbox()
+                WandRecordingFireSettings()
                 Toggle("Voice Control Progress", isOn: $voiceControlProgressEnabled)
                 Text("Show attempts and results when Agent Flow mutes or restores Codex Voice for recording.")
                     .settingsDescription()

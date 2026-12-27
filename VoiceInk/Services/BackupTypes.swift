@@ -90,6 +90,7 @@ struct GeneralBackup: Codable {
     let recorderCaptureOutlineEnabled: Bool?
     let recorderOutlineCrazyModeEnabled: Bool?
     let recorderOutlineLoadingCrazyModeEnabled: Bool?
+    let wandRecordingFireEnabled: Bool?
     let voiceControlProgressEnabled: Bool?
     let isTranscriptionCleanupEnabled: Bool?
     let transcriptionRetentionMinutes: Int?

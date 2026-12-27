@@ -195,7 +195,7 @@ class Recorder: NSObject, ObservableObject {
     }
 
     private func makeCoreAudioRecorder() -> CoreAudioRecorder {
-        CoreAudioRecorder { [weak self] in
+        CoreAudioRecorder(onPreparedInputFormatChanged: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.scheduleCaptureRefresh(reason: "input-format-changed", invalidate: false)
@@ -207,7 +207,10 @@ class Recorder: NSObject, ObservableObject {
                     return
                 }
             }
-        }
+        }, onCaptureChanged: { capturing in
+            // First in, first out: pause and resume can't swap places on the way.
+            DispatchQueue.main.async { WandRecordingFire.shared.captureChanged(capturing) }
+        })
     }
 
     /// The HUD's input selector uses the existing serial, file-preserving hardware
