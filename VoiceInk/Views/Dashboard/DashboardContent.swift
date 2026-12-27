@@ -124,7 +124,7 @@ struct DashboardContent: View {
                 GeometryReader { geometry in
                     ScrollView {
                         VStack(spacing: 24) {
-                            chromeVideoSetupReminder
+                            setupReminders
                             heroSection
 
                             if !isAccessibilityEnabled {
@@ -181,7 +181,8 @@ struct DashboardContent: View {
     }
 
     @ViewBuilder
-    private var chromeVideoSetupReminder: some View {
+    private var setupReminders: some View {
+        ScreenshotSavingControl(.dashboard)
         if !hideChromeVideoSetup {
             DashboardChromeVideoSetup(model: chromeVideoSetup, onOpen: { chromeVideoSetupStep = $0 }) {
                 hideChromeVideoSetup = true
@@ -238,7 +239,7 @@ struct DashboardContent: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 24) {
-                    chromeVideoSetupReminder
+                    setupReminders
                     VStack(spacing: 20) {
                         Image(systemName: "waveform")
                             .font(.system(size: 56, weight: .semibold))

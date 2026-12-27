@@ -261,27 +261,131 @@ struct SurfDayTests {
     // MARK: Water
 
     @Test func swellsLoopSmoothlyWithoutMatchingScallops() {
-        let swell = SurfSwell(baseline: 756, height: 8.5, stretch: 1.35, period: 31, crest: 2.4, step: 14, seed: 40)
-        let first = swell.paths(0, base: 812)
-        for frame in stride(from: 6, to: SurfSwell.frames, by: 6) {
-            let next = swell.paths(CGFloat(frame) / CGFloat(SurfSwell.frames), base: 812)
-            #expect(elements(next.face) == elements(first.face) && elements(next.crest) == elements(first.crest))
-            #expect(next.face != first.face)
+        func shapes(_ frame: SurfSwell.Frame) -> [[CGPathElementType]] {
+            let light = frame.glow + [frame.crest].compactMap { $0 }
+            return ([frame.face] + light).map { elements($0) }
         }
-        for x: CGFloat in [40, 333, 871] { #expect(abs(swell.level(x, 0) - swell.level(x, 1)) < 0.0001) }
+        #expect(SurfSwell.phases.first == SurfSwell.phases.last)
+        for swell in SurfSwell.all {
+            let first = swell.paths(0, base: 800)
+            for frame in stride(from: 9, to: SurfSwell.frames, by: 9) {
+                let next = swell.paths(SurfSwell.phases[frame], base: 800)
+                #expect(shapes(next) == shapes(first))
+                #expect(next.face != first.face)
+            }
+            for x: CGFloat in [40, 333, 871] { #expect(abs(swell.level(x, 0) - swell.level(x, 1)) < 0.0001) }
 
-        // The old bottom row put a crest every 382 points at the same height.
-        var crests: [CGFloat] = [], heights: [CGFloat] = []
-        for i in 1..<3000 {
-            let x = CGFloat(i) * 2
-            let here = swell.level(x, 0)
-            guard here > swell.level(x - 2, 0), here >= swell.level(x + 2, 0) else { continue }
-            crests.append(x)
-            heights.append(here)
+            // The old bottom row put a crest every 382 points at the same height.
+            var crests: [CGFloat] = [], heights: [CGFloat] = []
+            for i in 1..<3000 {
+                let x = CGFloat(i) * 2
+                let here = swell.level(x, 0)
+                guard here > swell.level(x - 2, 0), here >= swell.level(x + 2, 0) else { continue }
+                crests.append(x)
+                heights.append(here)
+            }
+            let spacing = zip(crests, crests.dropFirst()).map { $1 - $0 }
+            #expect((spacing.max() ?? 0) > 1.4 * (spacing.min() ?? .infinity))
+            #expect((heights.max() ?? 0) - (heights.min() ?? 0) > 0.3)
         }
-        let spacing = zip(crests, crests.dropFirst()).map { $1 - $0 }
-        #expect((spacing.max() ?? 0) > 1.4 * (spacing.min() ?? .infinity))
-        #expect((heights.max() ?? 0) - (heights.min() ?? 0) > 0.3)
+        #expect(Set(SurfSwell.all.map(\.period)).count == SurfSwell.all.count)
+    }
+
+    /// Visits the open water at moments spread over a whole loop.
+    private func survey(_ swell: SurfSwell, _ measure: (CGFloat, CGFloat) -> CGFloat) -> CGFloat {
+        var total: CGFloat = 0, count: CGFloat = 0
+        for x in stride(from: CGFloat(100), to: 850, by: 25) {
+            for phase in stride(from: CGFloat(0), to: 1, by: 0.05) {
+                total += measure(x, phase)
+                count += 1
+            }
+        }
+        return total / count
+    }
+
+    // Ethan’s “now there's like no animation. It's just still”. The rows that carry the
+    // two edges used to move about two points in this time, which nobody notices.
+    @Test func bothEdgesOfTheSeaRiseAndFallWithinMoments() {
+        for (swell, least): (SurfSwell, CGFloat) in [(.near, 4.5), (.inside, 3)] {
+            let later = CGFloat(1.5 / swell.period)
+            let moved = survey(swell) { x, phase in
+                swell.height * abs(swell.level(x, phase + later) - swell.level(x, phase))
+            }
+            #expect(moved > least)
+        }
+    }
+
+    // Bobbing up and down on the spot is not a wave. A second later the crests are
+    // further left, by about the distance given here.
+    @Test func crestsTravelAsWellAsRise() {
+        for (swell, distance): (SurfSwell, CGFloat) in [(.near, 85), (.inside, 40)] {
+            let later = CGFloat(1 / swell.period)
+            func mismatch(_ shift: CGFloat) -> CGFloat {
+                survey(swell) { x, phase in
+                    let gap = swell.level(x, phase + later) - swell.level(x + shift, phase)
+                    return gap * gap
+                }
+            }
+            #expect(mismatch(distance) < 0.6 * mismatch(-distance))
+        }
+    }
+
+    @Test func foregroundFollowsTheShoreWhileTheHorizonStaysLevel() {
+        for swell: SurfSwell in [.near, .nearest] {
+            #expect(swell.restHeight(290) > swell.restHeight(865) + 15)
+            for x: CGFloat in [0, 255, 650, 840, 944] {
+                for phase: CGFloat in [0, 0.15, 0.6, 0.95] {
+                    let foam = swell.carry(x, depth: 6, phase)
+                    let expected = swell.restHeight(foam.m41) - swell.height * swell.level(foam.m41, phase)
+                    #expect(abs(foam.m42 - expected - 6) < 0.001)
+                    let water = swell.paths(phase, base: 790).face
+                    #expect(water.contains(CGPoint(x: foam.m41, y: expected + 3)))
+                    #expect(!water.contains(CGPoint(x: foam.m41, y: expected - 3)))
+                }
+            }
+        }
+        for swell: SurfSwell in [.horizon, .outside, .inside] {
+            #expect(swell.restHeight(155) == swell.restHeight(780))
+        }
+    }
+
+    @Test func foamIsCarriedBackAndForthOnItsOwnWave() throws {
+        let renderer = AstraSurf()
+        func afloat(_ layer: CALayer) -> [CALayer] {
+            (layer.name == "surf.afloat" ? [layer] : []) + (layer.sublayers ?? []).flatMap(afloat)
+        }
+        func waves(_ layer: CALayer) -> [CAAnimation] {
+            let own = layer.animation(forKey: "rollingWave").map { [$0] } ?? []
+            return own + (layer.sublayers ?? []).flatMap(waves)
+        }
+        let patches = afloat(renderer.root)
+        #expect(patches.count > 10 && !hasMotion(renderer.root))
+        renderer.start()
+        let swells: [SurfSwell] = [.near, .inside]
+        let rolling = waves(renderer.root)
+        for patch in patches {
+            let clip = try #require(patch.animation(forKey: "afloat") as? CAKeyframeAnimation)
+            let swell = try #require(swells.first { $0.period == clip.duration })
+            // Any other clock would slide the foam off the water it lies on.
+            #expect(rolling.contains { $0.duration == clip.duration && abs($0.beginTime - clip.beginTime) < 0.001 })
+            let values = try #require(clip.values as? [NSValue])
+            let places = values.map { $0.caTransform3DValue }
+            #expect(places.count == SurfSwell.phases.count)
+            // Under Reduce Motion the patch rests where its loop begins.
+            #expect(CATransform3DEqualToTransform(places[0], patch.transform))
+
+            let xs = places.map { $0.m41 }
+            let steps = zip(xs, xs.dropFirst()).map { $1 - $0 }
+            let turns = zip(steps, steps.dropFirst()).filter { $0 * $1 < 0 }.count
+            #expect(xs.first == xs.last && turns > 6)
+            #expect((xs.max() ?? 0) - (xs.min() ?? 0) > swell.height)
+            for frame in stride(from: 0, to: SurfSwell.frames, by: 9) {
+                let water = swell.paths(SurfSwell.phases[frame], base: 800).face
+                #expect(water.contains(CGPoint(x: places[frame].m41, y: places[frame].m42)))
+            }
+        }
+        renderer.stop()
+        #expect(!hasMotion(renderer.root))
     }
 
     @Test func lightOnACrestIsBrokenAndKeepsMoving() {

@@ -57,3 +57,44 @@ struct RecordingStopControl {
         hasRequestedStop = false
     }
 }
+
+/// Ethan chains dictations. Keep the previous recording’s real audio tail, but
+/// accept one new Primary press during it. Only that Stop can hand over the mic.
+/// No timer or queued toggle can fire later against an unrelated recording.
+@MainActor
+final class RecordingStartHandoff {
+    let sessionID: UUID
+    let beganAt: TimeInterval
+    private var pending: (at: TimeInterval, start: @MainActor () -> Void)?
+    private var closed = false
+    // Use the same freshness limit as incoming physical presses.
+    static let maximumInputAge: TimeInterval = 2
+
+    init(sessionID: UUID, beganAt: TimeInterval) {
+        self.sessionID = sessionID
+        self.beganAt = beganAt
+    }
+
+    @discardableResult
+    func accept(at time: TimeInterval, start: @escaping @MainActor () -> Void) -> Bool {
+        guard !closed, time.isFinite, time >= beganAt, pending == nil else { return false }
+        pending = (time, start)
+        return true
+    }
+
+    func cancel() {
+        closed = true
+        pending = nil
+    }
+
+    func finish(at time: TimeInterval, onExpiry: () -> Void) {
+        let request = pending
+        cancel()
+        guard let request else { return }
+        guard (0...Self.maximumInputAge).contains(time - request.at) else {
+            onExpiry()
+            return
+        }
+        request.start()
+    }
+}

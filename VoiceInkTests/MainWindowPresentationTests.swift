@@ -835,6 +835,33 @@ struct MainWindowPresentationTests {
         #expect(matches, "Clipboard did not contain the synthetic expected payload")
     }
 
+    @MainActor @Test func settingsAndAudioKeepTheFormClearOfTheSidebar() throws {
+        guard let directory = ProcessInfo.processInfo.environment["VIPP_TEST_HISTORY_LAZY_SNAPSHOTS"] else { return }
+        let folder = URL(fileURLWithPath: directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for page in [ViewType.settings, .audio] {
+            let view = SurfPages(navigation: PageNavigation(initial: page), showingSurf: .constant(false),
+                detailContent: AppSettingsForm(title: page.title) {
+                    Section {
+                        Toggle("Speak only when docked", isOn: .constant(true))
+                        Toggle("Quiet hours", isOn: .constant(false))
+                    }
+                    Section("Surf background") {
+                        Toggle("Follow my sleep schedule", isOn: .constant(true))
+                    }
+                }
+            ).environment(\.colorScheme, .dark)
+            try withWindow(view) { window in
+                let host = try #require(window.contentView)
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let name = page == .settings ? "settings" : "audio"
+                let data = try #require(bitmap.representation(using: .png, properties: [:]))
+                try data.write(to: folder.appendingPathComponent("inset-\(name).png"))
+            }
+        }
+    }
+
     @MainActor @Test func settingsAndAudioScrollBelowTheirTitle() throws {
         let view = AppSettingsForm(title: ViewType.settings.title) {
             ForEach(0..<50) { number in
@@ -863,6 +890,10 @@ struct MainWindowPresentationTests {
         settle(host)
         #expect(clip.bounds.origin.y > start)
         let rows = clip.convert(clip.bounds, to: host)
+        let listBounds = list.convert(list.bounds, to: host)
+        #expect(listBounds.minX >= 20)
+        #expect(listBounds.maxX <= host.bounds.maxX + 1)
+        #expect(listBounds.width >= 690)
         let headerHeight = host.isFlipped ? rows.minY : host.bounds.maxY - rows.maxY
         #expect(headerHeight >= 70)
     }

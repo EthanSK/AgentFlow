@@ -114,6 +114,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             SurfRoutineStore.shared.start()
             GongRoomExtension.shared.setupIfNeeded()
             _ = SoundManager.shared
+            // Before any recording, so Wand Receiver already knows the switch.
+            WandRecordingFire.shared.start()
         }
         // Remember selection gestures from launch, not from recording start, so a
         // highlight made just before or during recorder start-up is not missed.

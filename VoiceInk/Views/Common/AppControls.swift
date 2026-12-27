@@ -137,5 +137,8 @@ struct AppSettingsForm<Rows: View>: View {
                 .scrollContentBackground(.hidden)
                 .clipped()
         }
+        // Keep the title, wave rule and native form together, clear of the
+        // sidebar's fading edge. Leave the detail viewport and its scroll intact.
+        .padding(.leading, 22)
     }
 }

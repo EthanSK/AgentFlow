@@ -1,6 +1,40 @@
 // Bottom-anchored recorder card; every monitor observes the same live session.
 import SwiftUI
 
+/// Ethan wants to see what is behind the floating recorder. Put the native
+/// material *inside* the existing rainbow, under the controls. A glass border
+/// around an opaque card leaves the entire editor black. — GPT-6.3 Astra
+struct MiniRecorderGlass: View {
+    let shape: RoundedRectangle
+    var paused = false
+    var expanded = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let ink = paused ? RecorderPanelAppearance.pausedBackground : Color.black
+        ZStack {
+            if reduceTransparency || contrast == .increased {
+                ink
+            } else {
+                if #available(macOS 26.0, *) {
+                    Color.clear.glassEffect(.clear, in: shape)
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                }
+                // A bright window behind the card must not wash out the meter
+                // or editor. Only darken the backing, never fade the content.
+                let shade = paused ? 0.82 : 0.50
+                LinearGradient(colors: [ink.opacity(shade), ink.opacity(expanded ? max(0.62, shade) : shade)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
     @ObservedObject var stateProvider: S
     let liveTranscriptHeight: CGFloat
@@ -270,17 +304,8 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             }
         }
         .background {
-            if stateProvider.recordingState == .paused {
-                RecorderPanelAppearance.pausedBackground
-            } else if hasLiveTranscript && liveTranscriptHeight > 100 {
-                LinearGradient(
-                    colors: [.black.opacity(0.55), .black.opacity(0.82), .black],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            } else {
-                Color.black
-            }
+            MiniRecorderGlass(shape: cardShape, paused: stateProvider.recordingState == .paused,
+                              expanded: hasLiveTranscript && liveTranscriptHeight > 100)
         }
         .clipShape(cardShape)
         .overlay {

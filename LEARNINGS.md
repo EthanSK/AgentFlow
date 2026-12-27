@@ -16,6 +16,38 @@ Compare standardized file URLs. Verify the real metadata separately from
 the active-session guard. An accessory app can own the foreground without a
 Dock icon. Keep the test fixture itself inactive.
 
+## 2026-12-27 — Floating recorder and water continuity
+
+The compact recorder owns its fill independently of the panel and the notch.
+A clear panel behind black paint still looks solid. Check the native glass
+against two different backgrounds in separate windows. Keep the outline and
+controls above the glass and reserve space for Draw to Text temporarily.
+Never save toolbar clearance as a user drag or lower every recorder behind
+other floating windows.
+
+In the surf scene, check the trough and both edges in motion at sunset.
+The moving foam and the painted bank need the same slope. Compare the
+whole scene against the previous build with the same clock and scale.
+
+## 2026-12-27 — A new press during the microphone tail belongs to the next recording
+
+An accepted Stop still shows a recording until the configured audio tail ends.
+Both physical edges can reach the receiver and the shortcut guard can still
+discard the press. Treat a fresh Primary down in that interval as one Start,
+consume its release even across a session change and reserve before releasing
+the old delivery barrier. Never replay a toggle. Preserve the Stop’s original
+destination and the later pending-transcript double-click gesture.
+
+## 2026-12-27 — Check the motion of the water itself
+
+The surfer and spray can move while both edges of the sea look still. Compare
+short intervals with just the swells advancing, and test the visible strips
+at the bottom and on the open sea. Keep the foam on its own swell’s clock.
+
+## 2026-12-27 — A finished selection and capture shutdown have different owners
+
+A capture-stopped event also occurs for cancellation. Preserve the real audio tail and let the final live selection freeze before announcing normal Primary finish. Keep target discovery out of the recorder and never use the notification to retry paste or Return.
+
 ## 2026-12-27 — Gesture colours travel with the spoken words
 
 Use the same measured slices for colour and loudness. The live spectrum can
@@ -3064,6 +3096,16 @@ save timing, and verify both the HUD and final message. Immediate-save setting
 readback passed. Ethan confirmed fresh live screenshot capture in the 22:33:21 and
 22:34:54 messages; both contained a local_screenshot path. Never broaden
 the watcher to old files or amend an already-delivered message to hide this gap.
+
+**27 December 2026 — History, Dashboard and Settings.** History is the default
+landing page after setup, so a Dashboard-only reminder can be missed. Treat a missing
+`com.apple.screencapture` / `show-thumbnail` value as the normal floating preview.
+Read the native preference directly from the shared control. A disposable defaults suite
+confirmed that opening the reminder writes nothing, a verified one-key change
+hides it, and switching to a non-file destination brings the warning back even
+with the thumbnail off. Keep the destination and format unchanged. Test a
+mounted view as well as fresh views. A synthetic suite does not prove the timing
+of a real screenshot during dictation.
 
 
 ## 2026-11-04 — Native screenshots may lack Spotlight and xattr markers

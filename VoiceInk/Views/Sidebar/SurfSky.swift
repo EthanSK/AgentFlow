@@ -518,7 +518,13 @@ final class SurfSky {
             let beat: [CGFloat] = index.isMultiple(of: 2) ? [1, 0.34, 0.92, 0.46, 1] : [0.44, 1, 0.38, 0.9, 0.44]
             layer.surfLoop("shimmer", "opacity", beat, 3.9 + 0.43 * Double(index))
         }
-        for (layer, reach, period): (CALayer, CGFloat, Double) in [(wisps, 15, 73), (ripples, 7, 19), (furrows, -9, 31)] {
+        // The first four lie on the open sea. The swell beneath draws each half back and
+        // forth in its own time, so the road of light breaks up and rejoins. Left where
+        // they were painted, they looked stuck on as the taller sets passed under them.
+        for (index, layer) in glints.prefix(4).enumerated() {
+            layer.add(SurfSwell.inside.sway(at: 430 + 58 * CGFloat(index)), forKey: "sway")
+        }
+        for (layer, reach, period): (CALayer, CGFloat, Double) in [(wisps, 15, 73), (ripples, 14, 13), (furrows, -17, 21)] {
             layer.surfWander("drift", [(0, 0), (reach, 0.4), (reach * 0.2, -0.5), (-reach, 0.3), (0, 0)], period)
         }
         beacon.surfLoop("beacon", "opacity", [0.2, 1, 0.26, 0.14, 0.2], 6.2)

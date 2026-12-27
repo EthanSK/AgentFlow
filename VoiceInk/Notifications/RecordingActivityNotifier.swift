@@ -2,6 +2,49 @@ import AppKit
 import Combine
 import Foundation
 
+/// Ethan's Stop/Enter handoff to Model Bar. Capture end alone is ambiguous
+/// (Cancel and device failure also end capture). Send no text, key codes,
+/// selection, app or destination. A newer gesture during the real microphone
+/// tail supersedes the request. The observer can never hold up delivery.
+struct PrimaryFinishActivity {
+    static let name = Notification.Name("com.ethansk.agentflow.primaryFinishing.v1")
+    private let keys: UInt32
+    private let presses: UInt32
+
+    private static var keyCount: UInt32 {
+        CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+    }
+    private static var pressCount: UInt32 {
+        [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown].reduce(UInt32(0)) {
+            $0 &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: $1)
+        }
+    }
+
+    @MainActor
+    init?(session: RecordingSession, destination: RecordingPasteDestination) {
+        guard destination == .primaryCurrentInput, session.completionDisposition == .normalDelivery,
+              session.liveRecordingState == .recording, session.useCase == .newSession,
+              !session.shouldCancel, !session.skipPostProcessing,
+              session.codexSendCapture == nil, session.codexRoute == nil else { return nil }
+        keys = Self.keyCount
+        presses = Self.pressCount
+    }
+
+    func notification(now: TimeInterval) -> Notification {
+        Notification(name: Self.name, object: nil, userInfo: [
+            "version": 1, "providerPid": Int(ProcessInfo.processInfo.processIdentifier),
+            "uptime": now, "keys": Int(keys), "presses": Int(presses)
+        ])
+    }
+
+    func publish() {
+        guard keys == Self.keyCount, presses == Self.pressCount else { return }
+        let note = notification(now: ProcessInfo.processInfo.systemUptime)
+        DistributedNotificationCenter.default().postNotificationName(
+            note.name, object: nil, userInfo: note.userInfo, deliverImmediately: true)
+    }
+}
+
 /// Publishes the existing YouTube bridge notifications at the accepted Start/Stop.
 /// The names are shared with the companion's VoiceInkRecordingNotification.
 /// The focus helper ignores browser-only edges and uses the separate capture

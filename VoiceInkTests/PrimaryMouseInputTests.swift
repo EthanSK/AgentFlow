@@ -64,10 +64,14 @@ struct PrimaryMouseInputTests {
     @Test func wandCancelAllowsImmediateFreshPressWithoutAReleaseAction() {
         for context in [
             PrimaryMousePressCoordinator.Context.idle,
-            .capture(UUID()), .pending(UUID()), .unavailable
+            .capture(UUID()), .finishing(UUID()), .pending(UUID()), .unavailable
         ] {
             var presses = PrimaryMousePressCoordinator()
-            let expected: PrimaryMousePressCoordinator.Decision = context == .idle ? .startOnDown : .armed
+            let expected: PrimaryMousePressCoordinator.Decision
+            switch context {
+            case .idle, .finishing: expected = .startOnDown
+            case .capture, .pending, .unavailable: expected = .armed
+            }
             #expect(presses.receive(command(.down, source: .wand), eventTime: 1, context: context) == expected)
             #expect(presses.receive(command(.cancel, source: .wand), eventTime: 1.1, context: context) == .canceled)
             #expect(presses.receive(command(.up, source: .wand), eventTime: 1.2, context: context) == .ignored)
@@ -75,7 +79,7 @@ struct PrimaryMouseInputTests {
             #expect(presses.receive(command(.down, source: .wand), eventTime: 1.4, context: context) == expected)
             let release: PrimaryMousePressCoordinator.Decision
             switch context {
-            case .idle: release = .consumedStartRelease
+            case .idle, .finishing: release = .consumedStartRelease
             case .capture, .pending: release = .primaryOnRelease
             case .unavailable: release = .ignored
             }
@@ -400,6 +404,75 @@ struct PrimaryMouseInputTests {
         #expect(!gate.isReady)
         gate.ordinaryInput(frontmost: .init(bundle: "com.example.editor"))
         #expect(gate.isReady)
+    }
+
+    @Test func freshDownDuringStopChainsOnceAndNeverStopsTheNewSession() {
+        for source in PrimaryMouseCommand.Source.allCases {
+            var presses = PrimaryMousePressCoordinator()
+            let old = UUID(), new = UUID()
+            let closing = PrimaryMousePressCoordinator.Context.finishing(old)
+            let handoff = RecordingStartHandoff(sessionID: old, beganAt: 10)
+            let barrier = ActiveRecordingDeliveryBarrier()
+            barrier.beginCapture(owner: old)
+            var starts = 0
+            // The reported press reached the socket 443 ms into a 600 ms tail.
+            #expect(presses.receive(command(.down, source: source), eventTime: 10.443, context: closing) == .startOnDown)
+            #expect(handoff.accept(at: 10.443) {
+                starts += 1
+                barrier.beginCapture(owner: new)
+            })
+            #expect(presses.receive(command(.down, source: source), eventTime: 10.45, context: closing) == .ignored)
+            #expect(!handoff.accept(at: 10.55) { starts += 1 })
+            #expect(starts == 0)
+            handoff.finish(at: 10.64) { Issue.record("Fresh press expired") }
+            #expect(barrier.activeCaptureOwners == Set([old, new]))
+            barrier.endCapture(owner: old)
+            #expect(barrier.isDeliveryBlocked)
+            #expect(presses.receive(command(.up, source: source), eventTime: 10.75, context: .capture(new)) == .consumedStartRelease)
+            handoff.finish(at: 10.8) { Issue.record("Repeated handoff") }
+            #expect(starts == 1)
+            #expect(presses.receive(command(.down, source: source), eventTime: 11, context: .capture(new)) == .armed)
+            #expect(presses.receive(command(.up, source: source), eventTime: 11.1, context: .capture(new)) == .primaryOnRelease)
+        }
+    }
+
+    @Test func stopHandoffConsumesEarlyUpAndRejectsOldHeldRelease() {
+        var presses = PrimaryMousePressCoordinator()
+        let old = UUID()
+        #expect(presses.receive(command(.down), eventTime: 1, context: .capture(old)) == .armed)
+        #expect(presses.receive(command(.up), eventTime: 1.2, context: .finishing(old)) == .ignored)
+        #expect(presses.receive(command(.down), eventTime: 1.4, context: .finishing(old)) == .startOnDown)
+        #expect(presses.receive(command(.up), eventTime: 1.5, context: .finishing(old)) == .consumedStartRelease)
+    }
+
+    @Test func staleOrCanceledStopNeverRunsAChainedStart() {
+        var starts = 0
+        for age in [-0.01, 2.01, .infinity, .nan] as [Double] {
+            let closing = RecordingStartHandoff(sessionID: UUID(), beganAt: 1)
+            #expect(!closing.accept(at: 0.98) { starts += 1 })
+            #expect(closing.accept(at: 1.2) { starts += 1 })
+            var expiries = 0
+            closing.finish(at: 1.2 + age) { expiries += 1 }
+            closing.finish(at: 1.3) { expiries += 1 }
+            #expect(expiries == 1)
+        }
+        let canceled = RecordingStartHandoff(sessionID: UUID(), beganAt: 1)
+        #expect(canceled.accept(at: 1.1) { starts += 1 })
+        canceled.cancel()
+        #expect(!canceled.accept(at: 1.2) { starts += 1 })
+        canceled.finish(at: 1.3) { Issue.record("Canceled press should stay quiet") }
+        #expect(starts == 0)
+    }
+
+    @Test func chainedPressKeepsTheKeyboardMouseDuplicateFilter() async {
+        let handler = RecordingShortcutModeHandler(
+            canHandleShortcutAction: { false }, isRecorderVisible: { true },
+            recordingState: { .recording }, toggleRecorderPanel: { _, _ in Issue.record("Unexpected toggle") },
+            cancelRecording: { Issue.record("Unexpected cancel") }
+        )
+        #expect(handler.acceptChainedPress(at: 20))
+        #expect(!handler.acceptChainedPress(at: 20.01))
+        #expect(handler.acceptChainedPress(at: 20.3))
     }
 
     @Test func primaryMousePressesDuringAcceptedStopTailDoNotSelectClipboardOnly() async {

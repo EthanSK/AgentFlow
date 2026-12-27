@@ -166,6 +166,8 @@ class MiniWindowManager {
 
     private var windows: [WindowEntry] = []
     private let dismissal = RecorderPanelDismissal()
+    private var receiverChanges: AnyCancellable?
+    private var writingWatch: Task<Void, Never>?
     private let hudScale = RecorderHUDScaleStore.shared
     private var scaleSubscription: AnyCancellable?
 
@@ -211,6 +213,56 @@ class MiniWindowManager {
     }
 
     @discardableResult
+    /// Only observe the Receiver while the mini recorder is up. Its
+    /// nonactivating panel can open or close without an app switch. Share
+    /// one off-main window list between all displays, never one per meter.
+    /// Stop sampling on hide or Receiver exit. — GPT-6.3 Astra
+    private func followWritingBar() {
+        guard receiverChanges == nil else { return }
+        receiverChanges = NSWorkspace.shared.publisher(for: \.runningApplications)
+            .map { apps in apps.first { $0.bundleIdentifier == WandReceiverApp.bundleID }?.processIdentifier }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] pid in
+                guard let self else { return }
+                self.writingWatch?.cancel()
+                guard let pid else {
+                    for entry in self.windows { entry.panel.placement?.avoidWritingBar(nil) }
+                    return
+                }
+                self.writingWatch = Task { [weak self] in
+                    while !Task.isCancelled, self != nil {
+                        let list = await Self.receiverWindows(pid: pid)
+                        guard !Task.isCancelled else { return }
+                        if NSEvent.pressedMouseButtons == 0 {
+                            self?.placeAroundWritingBar(list, pid: pid)
+                        }
+                        try? await Task.sleep(for: .milliseconds(400))
+                    }
+                }
+            }
+    }
+
+    private nonisolated static func receiverWindows(pid: pid_t) async -> [LiveSelectionWindow] {
+        LiveSelectionWindow.onScreen().filter { $0.ownerPID == pid }
+    }
+
+    private func placeAroundWritingBar(_ list: [LiveSelectionWindow], pid: pid_t) {
+        guard let top = NSScreen.screens.first?.frame.maxY else { return }
+        for entry in windows where entry.panel.isVisible {
+            guard let placement = entry.panel.placement else { continue }
+            let bar = MiniRecorderPlacement.writingBar(windows: list, receiver: pid,
+                screen: placement.screenFrame, desktopTop: top)
+            placement.avoidWritingBar(bar)
+        }
+    }
+
+    private func stopFollowingWritingBar() {
+        receiverChanges = nil
+        writingWatch?.cancel()
+        writingWatch = nil
+    }
+
     func show() -> RecorderPanelPresentationReport {
         dismissal.cancel(panels: windows.map(\.panel))
         let screens = NSScreen.screens
@@ -238,8 +290,10 @@ class MiniWindowManager {
             // SwiftUI trees are expensive: rebuild only when the physical display set
             // changes, never on every recording start.
             initializeWindows(screens: screens)
+            followWritingBar()
             return presentationReport(for: screens)
         case .reuse:
+            followWritingBar()
             for (entry, screen) in zip(windows, screens) {
                 entry.host.setScale(CGFloat(hudScale.scale))
                 entry.panel.show(on: screen, scale: CGFloat(hudScale.scale))
@@ -249,7 +303,11 @@ class MiniWindowManager {
     }
 
     func hide(animated: Bool = false, completion: @escaping @MainActor () -> Void = {}) {
-        dismissal.hide(panels: windows.map(\.panel), animated: animated, completion: completion)
+        stopFollowingWritingBar()
+        dismissal.hide(panels: windows.map(\.panel), animated: animated) { [weak self] in
+            self?.windows.forEach { $0.panel.placement?.avoidWritingBar(nil) }
+            completion()
+        }
     }
 
     func displayIfNeeded() {
@@ -262,7 +320,7 @@ class MiniWindowManager {
 
     func adjustedFrame(on screen: NSScreen) -> NSRect? {
         windows.first { $0.panel.isVisible && $0.panel.screen == screen
-            && $0.panel.placement?.choice != nil }?.panel.frame
+            && $0.panel.placement?.hasAdjustedFrame == true }?.panel.frame
     }
 
     private func refreshScale(_ scale: CGFloat) {
@@ -348,6 +406,7 @@ class MiniWindowManager {
     }
 
     private func deinitializeWindows() {
+        stopFollowingWritingBar()
         dismissal.cancel(panels: windows.map(\.panel))
         windows.forEach {
             $0.panel.orderOut(nil)

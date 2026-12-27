@@ -32,6 +32,7 @@ enum AppDefaults {
             RecorderCaptureOutlinePreference.preferenceKey: RecorderCaptureOutlinePreference.defaultValue,
             RecorderOutlineCrazyModePreference.key: RecorderOutlineCrazyModePreference.defaultValue,
             RecorderOutlineCrazyModePreference.loadingKey: RecorderOutlineCrazyModePreference.loadingDefault,
+            WandRecordingFirePreference.key: WandRecordingFirePreference.defaultValue,
             // Off by default: sending recent Codex/dictation text to OpenAI is opt-in.
             RecentTranscriptContextSettings.enabledKey: false,
 

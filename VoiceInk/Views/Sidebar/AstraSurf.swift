@@ -39,13 +39,7 @@ final class AstraSurf {
         return 3 * surfEase(place, 4, 4.4) * rough
     })
 
-    /// The near wave, from its trough at the left to the shoulder that breaks.
-    private static let brow = SurfEdge(-57, 678, [
-        (127, 718, 296, 757, 507, 697), (547, 686, 583, 672, 614, 655), (756, 588, 793, 503, 990, 561)
-    ], chop: { place in
-        let rough: CGFloat = surfDrift(place * 8, 173) + 0.5 * surfDrift(place * 21, 174) - 0.75
-        return 3.6 * rough
-    })
+    private static let brow = SurfEdge.shore
 
     /// How much light comes through each edge. None at the lip's falling tip or
     /// in the shade under it, a trace in the trough, and most where it is thin.
@@ -240,7 +234,6 @@ final class AstraSurf {
             clip.repeatCount = .infinity
             layer.add(clip, forKey: key)
         }
-        shoreBreak.surfWander("wash", [(0, 0), (-9, -4), (-4, -1), (3, 3), (9, 2), (2, -2), (-6, 1), (0, 0)], 13.4)
         for (index, layer) in glitter.enumerated() {
             let beat: [CGFloat] = index == 0 ? [1, 0.3, 0.86, 0.5, 1] : [0.36, 0.92, 0.42, 1, 0.36]
             layer.surfLoop("phosphor", "opacity", beat, 6.1 + 1.7 * Double(index))
@@ -416,32 +409,14 @@ final class AstraSurf {
     // spray and breaking faces together. The longer swells travel *through*
     // the water at different speeds, independent of each turn. — GPT-6.3 Astra
     private func drawSets() {
-        func roll(_ layer: CALayer, _ swell: SurfSwell, base: CGFloat, face: (UInt32, CGFloat, SurfHour.Role),
-                  crest: (UInt32, CGFloat)) {
-            // Each path has the same cubic topology, and the last frame is the first.
-            let frames = (0...SurfSwell.frames).map {
-                swell.paths(CGFloat($0 % SurfSwell.frames) / CGFloat(SurfSwell.frames), base: base)
-            }
-            func band(_ paths: [CGPath], _ ink: UInt32, _ alpha: CGFloat, as role: SurfHour.Role) {
-                let shape = CAShapeLayer()
-                shape.path = paths.first
-                dye(shape, ink, alpha, as: role)
-                layer.addSublayer(shape)
-                let animation = CAKeyframeAnimation(keyPath: "path")
-                animation.values = paths
-                animation.duration = swell.period
-                animation.repeatCount = .infinity
-                sequence.append((shape, "rollingWave", animation))
-            }
-            band(frames.map { $0.face }, face.0, face.1, as: face.2)
-            band(frames.map { $0.crest }, crest.0, crest.1, as: .sky)
-        }
-        // Three lines of swell on the open sea. Each nearer one is taller, longer
-        // and faster, and takes its colour from the sea rather than its own paint.
-        for row in Self.offing {
-            roll(horizon.offing, row.swell, base: 690, face: (0x1758A0, row.alpha, .sea(row.depth)),
-                 crest: (0xF4FFFA, row.light))
-        }
+        // Three lines of swell on the open sea. They take their colour from the hour's
+        // own sea rather than their own paint, deeper as they come in. The base is
+        // just below the lowest the riding wave ever drops in front of them.
+        let offing = horizon.offing, seabed: CGFloat = 664
+        roll(offing, .horizon, base: seabed, face: (0x1758A0, 0.42, .sea(0.36)))
+        roll(offing, .outside, base: seabed, face: (0x1758A0, 0.38, .sea(0.5)), crest: (0xF4FFFA, 0.5, .sky))
+        roll(offing, .inside, base: seabed, face: (0x1758A0, 0.48, .sea(0.7)), crest: (0xF4FFFA, 0.51, .sky))
+        strew(offing, on: .inside, across: 110...790, count: 7, size: 0.4, depth: 3...8, alpha: 0.6)
         art.addSublayer(ride)
         drawWave()
         drawShoreBreak()
@@ -450,15 +425,79 @@ final class AstraSurf {
         // the surfer. They share the tide, so they never float off the water.
         ride.addSublayer(horizon.glade)
         ride.addSublayer(horizon.weather.surface)
-        // The last water before the viewer: one low, wide swell that is hardly
-        // lit. Matching scallops here were what made the bottom look stamped on.
-        let nearest = SurfSwell(baseline: 756, height: 8.5, stretch: 1.35, period: 31, crest: 2.4, step: 14, seed: 40)
-        roll(ride, nearest, base: 812, face: (0x081B67, 0.4, .water), crest: (0xCFFFF4, 0.42))
+        // The last water before the viewer rolls by itself. The tide stretches every
+        // wave from y 720, so it hardly moves anything this low. Light comes through
+        // the top of each crest instead of being drawn along the whole edge: matching
+        // outlined scallops here were what made the bottom look stamped on.
+        roll(ride, .near, base: 790, face: (0x08205F, 0.16, .water), glow: (0x46DCE0, 0.21, .water),
+             crest: (0xF8FFF0, 0.63, .foam))
+        strew(ride, on: .near, across: 10...940, count: 8, size: 0.86, depth: 5...13, alpha: 0.38)
+        roll(ride, .nearest, base: 790, face: (0x061A5A, 0.18, .water), crest: (0xCFFFF4, 0.5, .sky))
         // Most of the weather falls behind the surfer, so she stays easy to
         // follow. Only a few close drops and flakes cross in front of her.
         art.addSublayer(horizon.weather.middle)
         drawRun()
         art.addSublayer(horizon.weather.front)
+    }
+
+    private typealias Ink = (tint: UInt32, alpha: CGFloat, role: SurfHour.Role)
+
+    private func roll(_ layer: CALayer, _ swell: SurfSwell, base: CGFloat, face: Ink, glow: Ink? = nil,
+                      crest: Ink? = nil) {
+        // Each path has the same cubic topology, and the last frame is the first.
+        let frames = SurfSwell.phases.map { swell.paths($0, base: base) }
+        func band(_ paths: [CGPath], _ ink: Ink) {
+            let shape = CAShapeLayer()
+            shape.path = paths.first
+            dye(shape, ink.tint, ink.alpha, as: ink.role)
+            layer.addSublayer(shape)
+            let clip = CAKeyframeAnimation(keyPath: "path")
+            clip.values = paths
+            clip.duration = swell.period
+            clip.repeatCount = .infinity
+            sequence.append((shape, "rollingWave", clip))
+        }
+        band(frames.map { $0.face }, face)
+        if let glow {
+            for tier in frames[0].glow.indices { band(frames.map { $0.glow[tier] }, glow) }
+        }
+        if let crest { band(frames.compactMap { $0.crest }, crest) }
+    }
+
+    /// Loose foam on a swell. Ethan asked for “the back and forth”, which is how water
+    /// really moves: the patch rides up and forward on a crest, then down and back,
+    /// while the wave itself travels on. Each is drawn once and only carried around.
+    private func strew(_ layer: CALayer, on swell: SurfSwell, across span: ClosedRange<CGFloat>, count: Int,
+                       size: CGFloat, depth: ClosedRange<CGFloat>, alpha: CGFloat) {
+        let pitch = (span.upperBound - span.lowerBound) / CGFloat(count)
+        for index in 0..<count {
+            let seed = swell.seed * 10 + index
+            let x: CGFloat = span.lowerBound + pitch * (CGFloat(index) + surfNoise(seed, 188))
+            let sunk: CGFloat = depth.lowerBound + (depth.upperBound - depth.lowerBound) * surfNoise(seed, 189)
+            let course = SurfSwell.phases.map { swell.carry(x, depth: sunk, $0) }
+            let patch = CAShapeLayer()
+            patch.name = "surf.afloat"
+            patch.path = CGMutablePath.surfFoam(seed: seed, size: size)
+            patch.transform = course[0]
+            dye(patch, 0xF8FFF6, alpha, as: .foam)
+            layer.addSublayer(patch)
+            let clip = CAKeyframeAnimation(keyPath: "transform")
+            clip.values = course.map { NSValue(caTransform3D: $0) }
+            clip.duration = swell.period
+            clip.repeatCount = .infinity
+            sequence.append((patch, "afloat", clip))
+
+            // Flecks catch light at the crest, then dissolve on the way down.
+            let light = CAKeyframeAnimation(keyPath: "opacity")
+            let highlights = zip(course, SurfSwell.phases).map { position, phase in
+                Float(0.18 + 0.82 * surfEase(swell.level(position.m41, phase), -0.4, 0.62))
+            }
+            patch.opacity = highlights[0]
+            light.values = highlights
+            light.duration = swell.period
+            light.repeatCount = .infinity
+            sequence.append((patch, "foamLight", light))
+        }
     }
 
     private func drawWave() {
@@ -490,13 +529,23 @@ final class AstraSurf {
                        (653 + t*173, joinY - 23, 708, 559 + t*74, reach, 549 + t*93),
                        tint: blue, opacity: 0.26, width: 1.5 + bevel * 0.34, seed: i + 40)
             }
-            // The hollow is translucent at the crest and deep indigo at the foot.
-            p.fill(curve(225, 437, (91, 418, -22, 665, 334, 685), (59, 625, 130, 490, 293, 496)),
-                   0x27FFEB, 0.31)
-            p.fill(curve(125, 574, (150, 695, 469, 570, 726, 620), (468, 556, 298, 725, 125, 574)),
-                   0xFFF9CE, 0.6)
-            p.fill(curve(95, 579, (151, 747, 569, 569, 956, 568), (597, 632, 218, 775, 95, 579)),
-                   0x39DDDA, 0.66)
+            // Ethan’s “part of the rest of the water”. Follow the actual fold
+            // from inside the barrel out to the shoulder. The old solid turquoise
+            // patch crossed the light and ended in a sharp point in the trough.
+            for i in 0..<26 {
+                let depth = CGFloat(i) * 1.65
+                let start = 2.85 + 1.1 * surfNoise(i, 201)
+                let end = 4.55 + 1.45 * surfNoise(i, 202)
+                func offset(_ n: Int, _ side: CGFloat) -> CGFloat {
+                    let t = (rim.places[n] - start) / (end - start)
+                    let width = 4.5 * max(0, sin(.pi * min(1, max(0, t))))
+                    let grain = surfDrift(rim.runs[n] / 86 + CGFloat(i) * 0.23, 203)
+                    return (depth + side * width) * (0.56 + 0.55 * grain)
+                }
+                let tint: UInt32 = i.isMultiple(of: 5) ? 0xB6FFF6 : 0x22EADD
+                p.fill(rim.ribbon({ offset($0, -1) }, { offset($0, 1) }), tint,
+                       0.32 * (1 - CGFloat(i) / 26))
+            }
             for i in 1...12 {
                 let d = CGFloat(i) * 10
                 p.flow(-42, 578 + d, (42, 546 + d, 32, 663 + d, 270 + surfNoise(i, 7)*142, 685 + d),
@@ -513,9 +562,9 @@ final class AstraSurf {
             p.context.restoreGState()
         }
         veil(swell, along: rim.line, base: 798)
-        reflect(swell, along: rim, alpha: 0.34) { i in
+        reflect(swell, along: rim, alpha: 0.21) { i in
             let across: CGFloat = surfEase(rim.places[i], 4.1, 4.7)
-            return 30 * across * (0.3 + 0.9 * surfDrift(rim.runs[i] / 88, 176))
+            return 18 * across * (0.3 + 0.9 * surfDrift(rim.runs[i] / 88, 176))
         }
         glimmer(swell, along: rim, seed: 3, period: 11.8) { i in 3.4 * Self.rimLight(rim.places[i]) }
     }
@@ -548,6 +597,23 @@ final class AstraSurf {
 
     private func drawShoreBreak() {
         ride.addSublayer(shoreBreak)
+
+        // Ethan wants the back and forth to read at the edges, even without steering.
+        // Let the right shoulder lean into the same surge as the nearby foam. The
+        // trough stays put, so the whole painting doesn't slide under the board.
+        let swell = SurfSwell.near
+        let wash = CAKeyframeAnimation(keyPath: "transform")
+        wash.values = SurfSwell.phases.map { phase -> NSValue in
+            let pivot: CGFloat = 732
+            let lean = -0.102 * swell.pull(820, phase)
+            let rise = 0.075 * swell.level(820, phase)
+            let face = CGAffineTransform(a: 1, b: 0, c: lean, d: 1 + rise, tx: -pivot * lean, ty: -pivot * rise)
+            return NSValue(caTransform3D: CATransform3DMakeAffineTransform(face))
+        }
+        wash.duration = swell.period
+        wash.repeatCount = .infinity
+        sequence.append((shoreBreak, "wash", wash))
+
         let brow = Self.brow
         paint(shoreBreak, in: CGRect(x: -46, y: 493, width: 1042, height: 311)) { p in
             // This wave stands in front of the one behind. In the trough a little
@@ -566,6 +632,14 @@ final class AstraSurf {
                    0x02215F, 0.34)
             p.fill(curve(192, 786, (480, 845, 628, 666, 1014, 641), (841, 664, 864, 766, 192, 786)),
                    0x6EEBD8, 0.24)
+            // Bend the foreground brush strokes into the same descending
+            // arc as the wave instead of cutting off the left bank.
+            for i in 0..<15 {
+                let d = CGFloat(i) * 5
+                let tint: UInt32 = i.isMultiple(of: 3) ? 0x062259 : 0x74E3EB
+                p.flow(-66, 667 + d, (70, 709 + d, 237, 762 + d * 0.7, 410, 722 + d * 0.8),
+                       tint: tint, opacity: 0.17, width: 2 + 3 * surfNoise(i, 210), seed: 230 + i)
+            }
             for i in 0..<33 {
                 let t = CGFloat(i)*6
                 let x = 82 + surfNoise(i, 6)*523
@@ -583,9 +657,9 @@ final class AstraSurf {
             p.whitewater(brow, from: 1.9, to: 3, amount: Self.breaking)
         }
         veil(shoreBreak, along: brow.line, base: 813)
-        reflect(shoreBreak, along: brow, alpha: 0.27) { i in
+        reflect(shoreBreak, along: brow, alpha: 0.18) { i in
             let across: CGFloat = surfEase(brow.places[i], 0.3, 0.9) * (1 - 0.7 * Self.breaking(brow.points[i].x))
-            return 27 * across * (0.25 + 1.1 * surfDrift(brow.runs[i] / 77, 178))
+            return 16 * across * (0.25 + 1.1 * surfDrift(brow.runs[i] / 77, 178))
         }
         glimmer(shoreBreak, along: brow, seed: 9, period: 13.6) { i in
             // The white water has its own light. Leave the crest above it alone.
@@ -619,14 +693,6 @@ final class AstraSurf {
             glitter.append(layer)
         }
     }
-
-    /// The sea beyond the wave, furthest first. `depth` picks its colour from the
-    /// hour's own sea; the rest is how solid the row is and how much sky it holds.
-    private static let offing: [(swell: SurfSwell, depth: CGFloat, alpha: CGFloat, light: CGFloat)] = [
-        (SurfSwell(baseline: 589.5, height: 1.4, stretch: 0.22, period: 19, crest: 0.8, step: 7, seed: 11), 0.34, 0.4, 0.4),
-        (SurfSwell(baseline: 597, height: 2.8, stretch: 0.4, period: 23, crest: 1.3, step: 9, seed: 21), 0.5, 0.46, 0.44),
-        (SurfSwell(baseline: 609, height: 5.2, stretch: 0.72, period: 27, crest: 2.1, step: 12, seed: 31), 0.7, 0.55, 0.42)
-    ]
 
     private func cycle(_ layer: CALayer, _ key: String, _ property: String, _ values: [Any]) {
         let clip = CAKeyframeAnimation(keyPath: property)

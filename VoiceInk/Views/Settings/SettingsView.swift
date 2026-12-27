@@ -230,6 +230,7 @@ struct SettingsView: View {
             }
 
             Section("Selection Context") {
+                ScreenshotSavingControl(.settings)
                 Toggle("Telegram highlight images", isOn: $telegramHighlightImages)
                 Text("Save an image of the area I highlight when Telegram cannot provide selected text. Nearby messages may be included. Images are saved locally.")
                     .font(.caption)
@@ -270,6 +271,7 @@ struct SettingsView: View {
                 Toggle("Recording Outline", isOn: $recordingOutlineEnabled)
                 RecorderOutlineCrazyModeCheckbox()
                 RecorderOutlineLoadingCrazyModeCheckbox()
+                WandRecordingFireSettings()
                 Toggle("Voice Control Progress", isOn: $voiceControlProgressEnabled)
                 Text("Show attempts and results when Agent Flow mutes or restores Codex Voice for recording.")
                     .settingsDescription()
