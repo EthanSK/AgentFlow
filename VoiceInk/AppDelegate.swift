@@ -213,6 +213,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // receiver could post a mute between this main-thread check and actual process exit.
         guard terminationIsBlocked || !PairedVoiceMuteActivity.shared.closeIfIdle() else {
             deferredTermination.cancel()
+            // Only an accepted updater exit explains the offline interval. A
+            // downloaded update, a postponed install or a veto cannot do so.
+            if updateRelaunchRequested {
+                DistributedNotificationCenter.default().postNotificationName(
+                    .init("com.ethansk.AgentFlow.updateExit.v1"), object: String(ProcessInfo.processInfo.processIdentifier),
+                    userInfo: ["sentAt": Date().timeIntervalSince1970], deliverImmediately: true)
+            }
             return .terminateNow
         }
 
