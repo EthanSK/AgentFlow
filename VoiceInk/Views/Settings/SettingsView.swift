@@ -230,6 +230,7 @@ struct SettingsView: View {
             }
 
             Section("Selection Context") {
+                ScreenshotSavingControl(.settings)
                 Toggle("Telegram highlight images", isOn: $telegramHighlightImages)
                 Text("Save an image of the area I highlight when Telegram cannot provide selected text. Nearby messages may be included. Images are saved locally.")
                     .font(.caption)

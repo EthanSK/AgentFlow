@@ -44,7 +44,12 @@ To keep the microphone recording briefly after Stop, set **Recording Stop Delay*
 ### Set up screenshot saving
 
 Agent Flow picks up a screenshot when macOS saves the file. The floating preview can
-delay that by several seconds. To skip the delay, change one setting in Screenshot.
+delay that by several seconds. When the preview is on, choose **Turn Off Floating
+Thumbnail** at the top of the Dashboard. You can turn it back on in **Settings →
+Selection Context → Show Floating Thumbnail**. This affects screenshots in every app
+on your Mac account. Agent Flow keeps your save folder and file format.
+
+To choose a folder or change the preview in macOS, follow these steps.
 
 1. Press **Shift–Command–5** to open [Screenshot](https://support.apple.com/guide/mac-help/mh26782/mac).
    Select a screenshot tool and click **Options**.

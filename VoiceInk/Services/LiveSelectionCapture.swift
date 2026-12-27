@@ -1474,7 +1474,7 @@ final class LiveSelectionCapture {
     }
 
     private static func screenshotDirectoryURL() -> URL {
-        let configured = UserDefaults(suiteName: "com.apple.screencapture")?
+        let configured = ScreenshotSaving.system.defaults?
             .string(forKey: "location")
         if let configured, !configured.isEmpty {
             return URL(fileURLWithPath: (configured as NSString).expandingTildeInPath,
