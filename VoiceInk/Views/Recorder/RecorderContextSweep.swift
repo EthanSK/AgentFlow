@@ -95,9 +95,13 @@ struct RecorderContextAcceptancePulse: Equatable {
 
 /// Ethan wants the voice to fade to the highlight blue or screenshot purple
 /// then back to its own colours. Keep weights instead of resolved colours so
-/// mirrored panels can draw the same gesture in their own appearance. No audio,
-/// event history or extra clock. — GPT-6.3 Astra
-struct RecorderWaveformTint: Equatable {
+/// mirrored panels can draw the same gesture in their own appearance. No audio
+/// or extra clock. — GPT-6.3 Astra
+///
+/// The sound now takes this mix from the clock. Each slice of the trail keeps the mix
+/// that showed while it was heard, so he can “know which parts were around which time”.
+/// — Claude Opus 5.6
+struct RecorderWaveformTint: Hashable, Sendable {
     private var weights = SIMD3<Double>.zero
     private static let rise: TimeInterval = 0.18
     private static let release = RecorderContextSweep.holdDuration
@@ -125,21 +129,61 @@ struct RecorderWaveformTint: Equatable {
         return tint
     }
 
-    /// Resolve once per drawing, never per column. The bright centre keeps a
-    /// little of its white so that soft speech stays visible against black.
+    /// How far the voice has left its own colours for the gesture's, in 0...1.
+    var amount: Double { min(1, max(0, weights.sum())) }
+
+    /// Part of the way from this mix to another.
+    func blended(with other: Self, share: Double) -> Self {
+        var result = self
+        result.weights += (other.weights - weights) * share
+        return result
+    }
+
+    /// The same mix in twelfths, so a frame of the trail shares a few gradients instead
+    /// of resolving one for every column in a fade.
+    var rounded: Self {
+        var result = self
+        result.weights = (weights * 12).rounded(.toNearestOrAwayFromZero) / 12
+        return result
+    }
+
+    /// Ethan wants to catch the colour “from the corner of my eye”, so tinted ink is also
+    /// brighter. The curve leaves nothing at nothing and full at full: a gesture lights up
+    /// faint sound and never paints where there was none. — Claude Opus 5.6
+    func lifted(_ opacity: Double) -> Double {
+        opacity + opacity * (1 - opacity) * amount
+    }
+
+    /// The gesture colours as one panel shows them. Resolve once per drawing, never per
+    /// column.
+    struct Inks {
+        fileprivate let selection: SIMD3<Double>
+        fileprivate let screenshot: SIMD3<Double>
+        fileprivate let noPaste: SIMD3<Double>
+
+        init(in environment: EnvironmentValues) {
+            func rgb(_ kind: RecorderContextAcceptancePulse.Kind) -> SIMD3<Double> {
+                let ink = RecorderContextSweep.components(of: kind.color, in: environment)
+                return SIMD3(ink.red, ink.green, ink.blue)
+            }
+            selection = rgb(.selection)
+            screenshot = rgb(.screenshot)
+            noPaste = rgb(.noPaste)
+        }
+    }
+
     func paint(in environment: EnvironmentValues) -> Paint? {
+        paint(with: Inks(in: environment))
+    }
+
+    func paint(with inks: Inks) -> Paint? {
         let total = weights.sum()
         guard total > 0 else { return nil }
-        var rgb = SIMD3<Double>.zero
-        func add(_ kind: RecorderContextAcceptancePulse.Kind, _ weight: Double) {
-            guard weight > 0 else { return }
-            let ink = RecorderContextSweep.components(of: kind.color, in: environment)
-            rgb += SIMD3(ink.red, ink.green, ink.blue) * (weight / total)
-        }
-        add(.selection, weights.x)
-        add(.screenshot, weights.y)
-        add(.noPaste, weights.z)
-        return Paint(ink: .init(red: rgb.x, green: rgb.y, blue: rgb.z), amount: min(total, 1))
+        let share = weights / total
+        var rgb = inks.selection * share.x
+        rgb += inks.screenshot * share.y
+        rgb += inks.noPaste * share.z
+        return Paint(ink: .init(red: rgb.x, green: rgb.y, blue: rgb.z), amount: amount)
     }
 
     struct Paint {
@@ -151,9 +195,35 @@ struct RecorderWaveformTint: Equatable {
             return Color(.sRGB, red: c.red, green: c.green, blue: c.blue)
         }
 
-        func core(_ color: Color, in environment: EnvironmentValues) -> Color {
-            mix(RecorderContextSweep.components(of: color, in: environment), strength: 0.74)
+        /// The bright centre, which is all that a quiet column shows. It kept a quarter of
+        /// its white until Ethan asked for a stronger colour. A trace still helps soft
+        /// speech read against black. — Claude Opus 5.6
+        func core(_ base: RecorderNeonSpectrum.Components) -> Color {
+            mix(base, strength: 0.94)
         }
+    }
+}
+
+/// The gesture colouring the waveform now and the one it replaced. Both are needed
+/// because one meter read can span the change. Only their colour and start time are used,
+/// and nothing older is kept: each slice already holds its own colour. — Claude Opus 5.6
+struct RecorderWaveformPulses {
+    private var current: RecorderContextAcceptancePulse?
+    private var previous: RecorderContextAcceptancePulse?
+    private var reducedMotion = false
+
+    /// Every mirrored panel reports the same gesture. Only the first report counts.
+    mutating func show(_ pulse: RecorderContextAcceptancePulse?, reducedMotion: Bool) {
+        guard pulse?.id != current?.id else { return }
+        previous = pulse == nil ? nil : current
+        current = pulse
+        self.reducedMotion = reducedMotion
+    }
+
+    /// The colour that showed at `date`, which can be earlier than the newest gesture.
+    func tint(at date: Date) -> RecorderWaveformTint {
+        let hasStarted = current.map { date >= $0.startedAt } ?? false
+        return RecorderWaveformTint.at(date, pulse: hasStarted ? current : previous, reducedMotion: reducedMotion)
     }
 }
 

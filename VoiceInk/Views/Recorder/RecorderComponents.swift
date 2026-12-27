@@ -1027,10 +1027,7 @@ struct RecorderStatusDisplay: View {
                                 tint: RecorderWaveformTint.at(recorder.waveformFrameDate,
                                                              pulse: waveformPulse, reducedMotion: reduceMotion))
                     .onChange(of: waveformPulse?.id, initial: true) {
-                        if let pulse = waveformPulse {
-                            let end = pulse.startedAt.addingTimeInterval(RecorderWaveformTint.duration)
-                            recorder.refreshWaveformThrough(end)
-                        }
+                        recorder.showWaveformPulse(waveformPulse, reducedMotion: reduceMotion)
                     }
                     .scaleEffect(y: menuBarHeight != nil ? min(1.0, (menuBarHeight! - 8) / 25) : 1.0, anchor: .center)
                     // The waveform keeps moving while GPT Live sleeps because capture

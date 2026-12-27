@@ -86,16 +86,15 @@ struct InlineHistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topBar
-                .overlay(alignment: .bottom) { SurfHeaderRule().padding(.horizontal, 24) }
-
-            if displayedTranscriptions.isEmpty && !isLoading {
-                emptyStateView
-            } else {
-                cardListView
-                    .modifier(HistoryIdleSlide(busy: isLoading || !searchText.isEmpty ||
-                        hasExpandedCard || !selectedTranscriptions.isEmpty || isPanelPresented ||
-                        showDeleteConfirmation || !retries.activeIDs.isEmpty))
+            HistorySearchAndCards(searchText: $searchText,
+                                  busy: isLoading || displayedTranscriptions.isEmpty || hasExpandedCard ||
+                                    !selectedTranscriptions.isEmpty || isPanelPresented ||
+                                    showDeleteConfirmation || !retries.activeIDs.isEmpty) {
+                if displayedTranscriptions.isEmpty && !isLoading {
+                    emptyStateView
+                } else {
+                    cardListView
+                }
             }
 
             if !selectedTranscriptions.isEmpty {
@@ -146,30 +145,7 @@ struct InlineHistoryView: View {
         }
     }
 
-    // MARK: - Top Bar
-
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                    .font(.system(size: 12))
-                TextField("Search transcriptions...", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                Capsule()
-                    .fill(AppTheme.Surface.cardFill)
-                    .overlay(Capsule().strokeBorder(AppTheme.Border.card))
-            )
-            .frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 10)
-    }
+    // MARK: - Selection Bar
 
     private var selectionBar: some View {
         HStack(spacing: 16) {
@@ -455,6 +431,47 @@ struct InlineHistoryView: View {
         } catch {
             print("Error selecting all transcriptions: \(error)")
         }
+    }
+}
+
+/// Keep Search and its wave underline on the same sliding surface as the cards.
+/// Search stays above the scroll view, so its position never depends on which
+/// card is visible. An active filter keeps the entire surface here. — GPT-6.3 Astra
+struct HistorySearchAndCards<Content: View>: View {
+    @Binding var searchText: String
+    let busy: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+                .overlay(alignment: .bottom) { SurfHeaderRule().padding(.horizontal, 24) }
+            content
+        }
+        .modifier(HistoryIdleSlide(busy: busy || !searchText.isEmpty))
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundColor(.secondary)
+                    .font(.system(size: 12))
+                TextField("Search transcriptions...", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                Capsule()
+                    .fill(AppTheme.Surface.cardFill)
+                    .overlay(Capsule().strokeBorder(AppTheme.Border.card))
+            )
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
     }
 }
 

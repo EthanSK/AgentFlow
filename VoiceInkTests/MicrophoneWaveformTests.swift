@@ -912,14 +912,15 @@ struct MicrophoneWaveformTests {
         let recorder = try source("VoiceInk/Recorder.swift")
         let tick = try body(of: "    private func updateAudioMeter() {", in: recorder, until: "    // MARK: - Cleanup")
         #expect(tick.contains("recorder.drainMeterWindow()"))
-        #expect(tick.contains("guard levelHistory.append(window) else { return }"))
+        // The tick that measures a sound also gives it the gesture colour showing then.
+        #expect(tick.contains("guard levelHistory.append(window, endingAt: waveformFrameDate, pulses: waveformPulses) else { return }"))
         #expect(tick.contains("if meter != audioMeter"))
         #expect(!tick.contains("averagePower") && !tick.contains("* 0.6"))
         // With the spectrum on, the same tick publishes the history as well. It used to
         // send empty levels, which left the live sound with no past to turn into.
         #expect(!tick.contains("levels: []"))
         #expect(tick.contains("meter.spectrum = frame ?? audioMeter.spectrum ?? SpectrumFrame.resting"))
-        let heard = try #require(tick.range(of: "levelHistory.append(window)"))
+        let heard = try #require(tick.range(of: "levelHistory.append(window,"))
         let published = try #require(tick.range(of: "var meter = levelHistory.meter"))
         let measured = try #require(tick.range(of: "spectrum.measure(recorder.spectrumSamples"))
         #expect(heard.lowerBound < published.lowerBound && published.lowerBound < measured.lowerBound)
@@ -940,6 +941,10 @@ struct MicrophoneWaveformTests {
         let successorGuard = try #require(resetBody.range(of: "guard audioMeterUpdateTimer == nil else { return }"))
         let historyClear = try #require(resetBody.range(of: "levelHistory = MicrophoneLevelHistory()"))
         #expect(successorGuard.lowerBound < historyClear.lowerBound)
+        // Pause, Stop and a new recording also forget the gesture, so it can't colour theirs.
+        let stopBody = try body(of: "    private func stopAudioMeter() {", in: recorder,
+                                until: "    private func resetAudioMeter() {")
+        #expect(stopBody.contains("waveformPulses = RecorderWaveformPulses()"))
 
         // Pause closes the waveform before the hardware gate and clears it after; paused
         // audio is neither drawn nor joined to the resumed run.
@@ -978,6 +983,8 @@ struct MicrophoneWaveformTests {
     @Test func mirroredPanelsShareTheOneObservedMeter() throws {
         let components = try source("VoiceInk/Views/Recorder/RecorderComponents.swift")
         #expect(components.components(separatedBy: "AudioVisualizer(audioMeter: recorder.audioMeter").count - 1 == 1)
+        // Every mirror reports the gesture, including its end, to that one shared history.
+        #expect(components.contains("recorder.showWaveformPulse(waveformPulse, reducedMotion: reduceMotion)"))
         for file in ["MiniRecorderView.swift", "NotchRecorderView.swift", "RecorderStackView.swift"] {
             let card = try source("VoiceInk/Views/Recorder/" + file)
             // Cards pass the recorder through; only RecorderStatusDisplay observes it.
@@ -1059,7 +1066,13 @@ struct MicrophoneWaveformTests {
                             #expect(tint == RecorderWaveformTint())
                             #expect(tint.paint(in: EnvironmentValues()) == nil)
                         }
-                        let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
+                        // The spectrum takes the colour of now. The original bars show only
+                        // sound already heard, so their colour arrives with each slice.
+                        var shown = meter
+                        if label == "history" {
+                            shown.marks = Array(repeating: tint, count: meter.levels.count)
+                        }
+                        let root = AudioVisualizer(audioMeter: shown, color: .white, isActive: true,
                             fillsAvailableWidth: true, reduceMotionForPreview: reduced, tint: tint)
                             .frame(width: size.width, height: size.height)
                         let renderer = ImageRenderer(content: root.environment(\.displayScale, scale))
@@ -1085,7 +1098,8 @@ struct MicrophoneWaveformTests {
                     // red step even on opaque pixels. For 3/255 alpha one step
                     // becomes 85 in straight RGB. Compare the light visible on
                     // the black card, keeping coverage and tint expiry exact.
-                    // Found and fixed by GPT-6.3 Astra.
+                    // Found and fixed by GPT-6.3 Astra. A gesture may now brighten ink,
+                    // but only where the untinted row already had some. — Claude Opus 5.6
                     var biggestStep = 0
                     var alphaChange = 0
                     for y in 0..<normal.pixelsHigh {
@@ -1096,9 +1110,11 @@ struct MicrophoneWaveformTests {
                                 return
                             }
                             let a = first.alphaComponent
-                            if a != blue.colorAt(x: x, y: y)?.alphaComponent ||
-                                a != purple.colorAt(x: x, y: y)?.alphaComponent ||
-                                a != last.alphaComponent { alphaChange += 1 }
+                            if a != last.alphaComponent { alphaChange += 1 }
+                            for tinted in [blue, purple] {
+                                let glow = tinted.colorAt(x: x, y: y)?.alphaComponent ?? 0
+                                if glow + 0.005 < a || (a < 0.01 && glow > 0.05) { alphaChange += 1 }
+                            }
                             let difference = max(abs(first.redComponent - last.redComponent),
                                                  abs(first.greenComponent - last.greenComponent),
                                                  abs(first.blueComponent - last.blueComponent))
@@ -1107,6 +1123,293 @@ struct MicrophoneWaveformTests {
                     }
                     #expect(alphaChange == 0)
                     #expect(biggestStep <= 2)
+                }
+            }
+        }
+    }
+
+    // MARK: Gesture colours stay with their words
+
+    @Test @MainActor func speechKeepsTheColourThatShowedWhileItWasSaid() throws {
+        let env = EnvironmentValues()
+        let none = RecorderWaveformTint()
+        let end = MicrophoneLevelHistory.completedSliceCount
+        for style: MicrophoneLevelHistory.Style in [.spectrumTrail, .bars] {
+            let perSecond = style == .spectrumTrail ? 20 : 10
+            var timeline = GestureTimeline(style)
+            timeline.hear(-20, seconds: 1)
+            #expect(timeline.history.meter.marks.isEmpty)
+
+            timeline.gesture(.selection)
+            timeline.hear(-20, seconds: 2)
+            #expect(timeline.tint == none)
+            let highlighted = timeline.history.meter
+            #expect(highlighted.marks.count == highlighted.levels.count)
+            // Words from before the highlight, or after its colour faded, have none.
+            #expect(highlighted.marks[..<(end - 2 * perSecond)].allSatisfy { $0 == none })
+            let during = Array(highlighted.marks[(end - 2 * perSecond)..<end])
+            #expect(during.suffix(perSecond * 7 / 10).allSatisfy { $0 == none })
+            #expect(during.filter { $0.amount == 1 }.count >= perSecond * 4 / 10)
+            let blue = try #require(during[perSecond * 4 / 10].paint(in: env))
+            #expect(blue.ink == RecorderContextSweep.components(of: RecorderContextColor.selection, in: env))
+
+            // A later screenshot colours its own words and leaves the earlier ones exactly alone.
+            timeline.gesture(.screenshot)
+            timeline.hear(-20, seconds: 1)
+            let both = timeline.history.meter.marks
+            #expect(Array(both[(end - 3 * perSecond)..<(end - perSecond)]) == during)
+            let purple = try #require(both[end - perSecond * 6 / 10].paint(in: env))
+            #expect(purple.ink == RecorderContextSweep.components(of: RecorderContextColor.screenshot, in: env))
+        }
+    }
+
+    /// A busy main thread can deliver two seconds of sound in one read. Each part still
+    /// takes the colour of its own moment.
+    @Test @MainActor func oneLateReadSplitsItsSoundAtEachGesture() throws {
+        let env = EnvironmentValues()
+        let none = RecorderWaveformTint()
+        let blue = RecorderContextSweep.components(of: RecorderContextColor.selection, in: env)
+        let purple = RecorderContextSweep.components(of: RecorderContextColor.screenshot, in: env)
+        let start = Date(timeIntervalSinceReferenceDate: 900)
+        let selection = RecorderContextAcceptancePulse(kind: .selection, at: start)
+        let screenshot = RecorderContextAcceptancePulse(kind: .screenshot, at: start.addingTimeInterval(0.5))
+            .replacing(selection)
+        var pulses = RecorderWaveformPulses()
+        pulses.show(selection, reducedMotion: false)
+        // Three mirrored panels report each gesture.
+        for _ in 0..<3 { pulses.show(screenshot, reducedMotion: false) }
+        var history = MicrophoneLevelHistory(style: .spectrumTrail)
+        history.append(window(-20, seconds: 2), endingAt: start.addingTimeInterval(1), pulses: pulses)
+        let marks = history.meter.marks
+        let end = MicrophoneLevelHistory.completedSliceCount
+        #expect(marks[..<(end - 20)].allSatisfy { $0 == none })
+        #expect(marks[end - 14].paint(in: env)?.ink == blue)
+        #expect(marks[end - 4].paint(in: env)?.ink == purple)
+        // Taking the gesture back stops it colouring anything else.
+        pulses.show(nil, reducedMotion: false)
+        #expect(pulses.tint(at: start.addingTimeInterval(0.8)) == none)
+
+        // Gestures four times a second, for longer than the history: fixed size, and the
+        // last two still show their own colours.
+        var busy = GestureTimeline()
+        for index in 0..<100 {
+            busy.gesture(index.isMultiple(of: 2) ? .selection : .screenshot)
+            busy.hear(-20, seconds: 0.25)
+        }
+        let recent = busy.history.meter.marks
+        #expect(recent.count == end + 1)
+        #expect(recent.allSatisfy { (0...1).contains($0.amount) })
+        #expect(recent[end - 6].paint(in: env)?.ink == blue)
+        #expect(recent[end - 1].paint(in: env)?.ink == purple)
+    }
+
+    @Test func aGestureInSilenceNeverColoursTheWordBeforeIt() throws {
+        var quiet = GestureTimeline()
+        quiet.gesture(.screenshot)
+        quiet.hear(-70, seconds: 0.4)
+        #expect(quiet.tint.amount == 1)
+        // Silence has nothing to mark, so it stays the same frame on every mirror.
+        #expect(joined(quiet.history) == joined(MicrophoneLevelHistory(style: .spectrumTrail)))
+
+        // The word ends part-way through a slice that the gesture then shares.
+        var spoken = GestureTimeline()
+        spoken.hear(-12, seconds: 0.53)
+        spoken.gesture(.selection)
+        spoken.hear(-70, seconds: 0.3)
+        #expect(spoken.tint.amount == 1)
+        #expect(spoken.history.meter.marks.isEmpty)
+        let past = try instrument(joined(spoken.history), spectrumPixels(240, displayScale: 2)).filter { $0.isPast }
+        #expect(past.contains { $0.mark == RecorderWaveformTint() })
+        #expect(past.allSatisfy { ($0.mark?.amount ?? 0) == 0 })
+        // The dots beside the live sound belong to it, so they follow its colour instead.
+        #expect(past.last?.mark == nil)
+
+        // The next word is coloured up to its edge, and the older one still isn't.
+        spoken.hear(-12, seconds: 0.2)
+        spoken.hear(-70, seconds: 0.2)
+        let words = try instrument(joined(spoken.history), spectrumPixels(240, displayScale: 2))
+            .filter { $0.isPast && $0.mark != nil }
+        let firstColoured = try #require(words.firstIndex { ($0.mark?.amount ?? 0) > 0 })
+        #expect(firstColoured > 0)
+        #expect(words[firstColoured...].allSatisfy { ($0.mark?.amount ?? 0) > 0.6 })
+    }
+
+    @Test func gestureColourTravelsLeftWithItsWords() throws {
+        let pixels = spectrumPixels(540, displayScale: 2)
+        let pointsPerSecond = LiveSpectrumLayout.pointsPerSlice * 20
+        for reduced in [false, true] {
+            var timeline = GestureTimeline(reducedMotion: reduced)
+            func columns() throws -> [LiveSpectrumLayout.Column] {
+                try instrument(joined(timeline.history), pixels, slides: !reduced)
+            }
+            timeline.hear(-16, seconds: 1.5)
+            timeline.gesture(.selection)
+            timeline.hear(-16, seconds: 0.4)
+            // The trail starts in the live sound's colour, so the join has no seam.
+            let entering = try columns().last { $0.isPast }
+            #expect(timeline.tint.amount == 1 && entering?.mark == timeline.tint)
+
+            timeline.hear(-16, seconds: 1.6)
+            #expect(timeline.tint == RecorderWaveformTint())
+            let left = try columns()
+            let join = try #require(left.first { !$0.isPast }?.live.minX)
+            let faded: CGFloat = reduced ? 1.35 : 0.65
+            var strong: [CGFloat] = []
+            for column in left where column.isPast {
+                let age: CGFloat = (join - column.live.midX) / pointsPerSecond
+                let amount: Double = column.mark?.amount ?? 0
+                let label = "\(age) s ago, Reduce Motion \(reduced): \(amount)"
+                // Two seconds on, the sound now and everything before the gesture are normal.
+                if age > 2.05 || age < faded { #expect(amount == 0, "\(label)") }
+                if age > 1.45 && age < 1.75 { #expect(amount == 1, "\(label)") }
+                if amount == 1 { strong.append(column.live.midX) }
+            }
+            #expect(strong.count > 8)
+
+            timeline.hear(-16, seconds: 0.5)
+            var later: [CGFloat] = []
+            for column in try columns() where column.isPast && column.mark?.amount == 1 {
+                later.append(column.live.midX)
+            }
+            #expect(!later.isEmpty)
+            func mean(_ values: [CGFloat]) -> CGFloat {
+                var total: CGFloat = 0
+                for value in values { total += value }
+                return total / CGFloat(max(1, values.count))
+            }
+            let travel: CGFloat = mean(strong) - mean(later)
+            let halfASecond: CGFloat = pointsPerSecond / 2
+            #expect(abs(travel - halfASecond) < 2.1, "moved \(travel) pt")
+        }
+    }
+
+    /// Ethan wants to notice the colour “from the corner of my eye”.
+    @Test @MainActor func gestureInkIsStrongerButPaintsNothingInSilence() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 70)
+        let white = RecorderNeonSpectrum.Components(red: 1, green: 1, blue: 1)
+        for kind: RecorderContextAcceptancePulse.Kind in [.selection, .screenshot] {
+            let tint = RecorderWaveformTint.at(start.addingTimeInterval(0.3),
+                pulse: RecorderContextAcceptancePulse(kind: kind, at: start), reducedMotion: false)
+            #expect(tint.lifted(0) == 0 && tint.lifted(1) == 1)
+            #expect(tint.lifted(LiveSpectrumLayout.quietOpacity) > 0.4)
+            var previous = 0.0
+            for opacity in stride(from: 0.05, through: 0.95, by: 0.05) {
+                #expect(tint.lifted(opacity) > max(previous, opacity))
+                #expect(RecorderWaveformTint().lifted(opacity) == opacity)
+                previous = tint.lifted(opacity)
+            }
+            for scheme in [ColorScheme.light, .dark] {
+                var env = EnvironmentValues()
+                env.colorScheme = scheme
+                let paint = try #require(tint.paint(in: env))
+                // The centre is nearly all gesture colour. It used to keep a quarter white.
+                let centre = RecorderContextSweep.components(of: paint.core(white), in: env)
+                let leftover = RecorderContextSweep.squaredDistance(centre, paint.ink)
+                #expect(leftover < 0.01 * RecorderContextSweep.squaredDistance(white, paint.ink), "\(kind) \(scheme)")
+            }
+        }
+    }
+
+    /// The shipping drawing through a highlight and then a screenshot, in ordinary phrases.
+    /// With VIPP_WAVEFORM_SNAPSHOT_DIR set it saves every step for a look by eye.
+    @Test @MainActor func renderedGestureColourStaysOnItsWordsAsTheyMoveLeft() throws {
+        let analyser = try #require(MicrophoneSpectrum())
+        let samples = SpectrumSamples()
+        let pcm = mix(vowel)
+        samples.offer(pcm, count: pcm.count)
+        let voice = try #require(analyser.measure(samples, elapsed: 0.033))
+        let rows: [(name: String, width: CGFloat, style: MicrophoneLevelHistory.Style)] = [
+            ("trail", 480, .spectrumTrail), ("compact", 73, .spectrumTrail), ("bars", 480, .bars)
+        ]
+        for row in rows {
+            let hasSpectrum = row.style == .spectrumTrail
+            let size = CGSize(width: row.width, height: MiniRecorderLayoutMetrics.controlBarHeight)
+            let speed: CGFloat = hasSpectrum ? 60 : 50
+            for scale: CGFloat in [1, 2] {
+                let resting = try instrument(joined(MicrophoneLevelHistory(style: .spectrumTrail)),
+                                             spectrumPixels(row.width, displayScale: scale))
+                let join = try #require(resting.first { !$0.isPast }?.live.minX)
+                // Where a sound starts moving left.
+                let edge: CGFloat = hasSpectrum ? join : row.width
+                /// Where a sound from this long ago is drawn.
+                func place(secondsAgo: CGFloat) -> CGFloat { edge - secondsAgo * speed }
+                // Room for one bar, or one slice easing into the next.
+                let slack: CGFloat = 6
+                for reduced in [false, true] {
+                    let label = "\(row.name), display \(scale)x, Reduce Motion \(reduced)"
+                    func draw(_ timeline: GestureTimeline, coloured: Bool,
+                              saving step: String? = nil) throws -> NSBitmapImageRep {
+                        var meter = timeline.history.meter
+                        if hasSpectrum { meter.spectrum = voice }
+                        if !coloured { meter.marks = [] }
+                        let root = AudioVisualizer(audioMeter: meter, color: .white, isActive: true,
+                                                   fillsAvailableWidth: true, reduceMotionForPreview: reduced,
+                                                   tint: coloured ? timeline.tint : RecorderWaveformTint())
+                            .frame(width: size.width, height: size.height).background(Color.black)
+                        let renderer = ImageRenderer(content: root.environment(\.displayScale, scale)
+                            .environment(\.colorScheme, .dark))
+                        renderer.scale = scale
+                        let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+                        if let step, scale == 2,
+                           let directory = ProcessInfo.processInfo.environment["VIPP_WAVEFORM_SNAPSHOT_DIR"] {
+                            let folder = URL(fileURLWithPath: directory, isDirectory: true)
+                            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                            let data = try #require(image.representation(using: .png, properties: [:]))
+                            try data.write(to: folder.appendingPathComponent(
+                                "gesture-\(row.name)-\(reduced ? "still" : "moving")-\(step).png"))
+                        }
+                        return image
+                    }
+                    /// Everything a gesture changed, compared with the same sound unmarked.
+                    /// Below the usual threshold, because the trail is fainter near its end.
+                    func colour(_ timeline: GestureTimeline, _ step: String) throws -> PixelRegion {
+                        changedRegion(try draw(timeline, coloured: false),
+                                      try draw(timeline, coloured: true, saving: step),
+                                      hostSize: size, minimumDifference: 0.15)
+                    }
+
+                    var timeline = GestureTimeline(row.style, reducedMotion: reduced)
+                    timeline.talk(phrases: 3)
+                    // A gesture in the pause after these words lights only the sound now.
+                    var pausing = timeline
+                    pausing.gesture(.screenshot)
+                    pausing.hear(-70, seconds: 0.3)
+                    let live = try colour(pausing, "0-pause")
+                    if hasSpectrum {
+                        #expect(live.count > 0 && live.maxX > join, "\(label)")
+                        #expect(live.minX >= join - LiveSpectrumLayout.restReach - 1, "\(label): \(live)")
+                    } else {
+                        #expect(live.count == 0, "\(label): \(live)")
+                    }
+
+                    timeline.gesture(.selection)
+                    timeline.talk(phrases: 1)
+                    let during = try colour(timeline, "1-during")
+                    #expect(during.count > 0 && during.minX < edge, "\(label): \(during)")
+                    #expect(during.minX >= place(secondsAgo: 0.5) - slack, "\(label): \(during)")
+                    if hasSpectrum { #expect(during.maxX > join, "\(label)") }
+
+                    timeline.talk(phrases: 3)
+                    let left = try colour(timeline, "2-left")
+                    if row.name == "compact" {
+                        // This slot shows under half a second, so the words have already gone.
+                        #expect(left.count == 0, "\(label): \(left)")
+                        continue
+                    }
+                    #expect(left.count > 0, "\(label)")
+                    #expect(left.minX >= place(secondsAgo: 2) - slack, "\(label): \(left)")
+                    #expect(left.maxX <= place(secondsAgo: 0.7) + slack, "\(label): \(left)")
+                    timeline.talk(phrases: 1)
+                    let further = try colour(timeline, "3-further")
+                    let travel: CGFloat = left.minX - further.minX
+                    #expect(abs(travel - speed / 2) < 4.5, "\(label): moved \(travel) pt")
+
+                    // Both colours stay visible, each on its own words.
+                    timeline.gesture(.screenshot)
+                    timeline.talk(phrases: 2)
+                    let both = try colour(timeline, "4-both")
+                    #expect(both.minX < place(secondsAgo: 2.5), "\(label): \(both)")
+                    #expect(both.maxX > place(secondsAgo: 1), "\(label): \(both)")
                 }
             }
         }
@@ -1362,6 +1665,21 @@ struct MicrophoneWaveformTests {
                 #expect(row.minX >= everything.minX - 3 && row.maxX <= everything.maxX + 2, "\(label) joined \(row), loud \(everything)")
                 #expect(row.width >= everything.width * 0.85, "\(label) joined width \(row.width)")
                 #expect(row.height <= AudioVisualizerLayout.spectrumHeight + 2, "\(label) height \(row.height)")
+                // The same words with and without a highlight, after its live colour has
+                // gone. Only the trail differs, on the real card at every size.
+                var highlighted = GestureTimeline()
+                highlighted.hear(-14, seconds: 1)
+                highlighted.gesture(.selection)
+                highlighted.hear(-14, seconds: 0.9)
+                let marked = joined(highlighted.history, vowelFrame)
+                var unmarked = marked
+                unmarked.marks = []
+                let plainWords = try await render("joined-words", unmarked)
+                let blueWords = try await render("joined-highlighted-words", marked)
+                let patch = changedRegion(plainWords, blueWords, hostSize: size, minimumDifference: 0.2)
+                    .scaled(by: 1 / scale)
+                #expect(patch.count > 0, "\(label)")
+                #expect(patch.maxX < everything.maxX - LiveSpectrumLayout.nowBase, "\(label) patch \(patch)")
                 // Once he stops, the spectrum rests and only the trail is still visible.
                 let atRest = try await render("joined-rest", joined(MicrophoneLevelHistory(style: .spectrumTrail)))
                 feed(&spoken, -70, seconds: 0.3)
@@ -1686,6 +2004,51 @@ private struct PixelRegion {
         result.minY *= factor
         result.maxY *= factor
         return result
+    }
+}
+
+/// Recorder's meter tick on a clock the test holds: sound arrives in small reads, and each
+/// gesture reaches the meter just as a panel reports it. — Claude Opus 5.6
+private struct GestureTimeline {
+    private(set) var history: MicrophoneLevelHistory
+    private var now = Date(timeIntervalSinceReferenceDate: 900)
+    private var pulses = RecorderWaveformPulses()
+    private var latest: RecorderContextAcceptancePulse?
+    private let reducedMotion: Bool
+
+    init(_ style: MicrophoneLevelHistory.Style = .spectrumTrail, reducedMotion: Bool = false) {
+        history = MicrophoneLevelHistory(style: style)
+        self.reducedMotion = reducedMotion
+    }
+
+    /// The colour of the sound now.
+    var tint: RecorderWaveformTint { pulses.tint(at: now) }
+
+    mutating func gesture(_ kind: RecorderContextAcceptancePulse.Kind) {
+        let pulse = RecorderContextAcceptancePulse(kind: kind, at: now).replacing(latest)
+        latest = pulse
+        pulses.show(pulse, reducedMotion: reducedMotion)
+    }
+
+    mutating func hear(_ decibels: Float, seconds: TimeInterval) {
+        var remaining = seconds
+        while remaining > 1e-9 {
+            let step = min(0.05, remaining)
+            now += step
+            remaining -= step
+            history.append(MicrophoneLevelWindow(duration: step, rmsDecibels: decibels),
+                           endingAt: now, pulses: pulses)
+        }
+    }
+
+    /// Half a second each: three syllables, then a breath.
+    mutating func talk(phrases: Int) {
+        for _ in 0..<phrases {
+            hear(-16, seconds: 0.15)
+            hear(-26, seconds: 0.1)
+            hear(-18, seconds: 0.15)
+            hear(-70, seconds: 0.1)
+        }
     }
 }
 

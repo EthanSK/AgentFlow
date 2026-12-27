@@ -1,5 +1,15 @@
 # Learnings
 
+## 2026-12-27 — Gesture colours travel with the spoken words
+
+Use the same measured slices for colour and loudness. The live spectrum can
+fade back to normal independently. Silence, a second gesture and the next
+recording must never recolour earlier words. Check the wide trail and short
+compact trail separately, with Reduce Motion and with several mirrors.
+In History, slide the search field and cards together outside the scroll
+view to preserve the visible card. An active query keeps both visible.
+
+
 ## 2026-12-27 — Measure waveform height inside the control row
 
 Render the spectrum and its trail in the recorder's actual control row. A test

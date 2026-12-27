@@ -15,6 +15,10 @@ import SwiftUI
 /// which keeps every edge on a whole pixel, and it cools from white to blue as it goes.
 /// — Claude Opus 5.6
 ///
+/// A highlight or screenshot colours the sound now, then fades from it. The words said
+/// meanwhile keep that colour all the way left, so he can see what he was saying at the
+/// time. — Claude Opus 5.6
+///
 /// Edges stay sharp: Ethan removed blur and colour bleeding from the recorder outline.
 /// The recorder's existing meter tick also lets a gesture tint fade in silence.
 /// Reduce Motion omits the afterglow, steps the trail once per finished slice and holds
@@ -23,6 +27,7 @@ struct LiveSpectrumView: View {
     let spectrum: SpectrumFrame
     let core: Color
     let showsAfterglow: Bool
+    /// The colour of the sound now. The trail's own colours arrive with `past`.
     var waveformTint = RecorderWaveformTint()
     /// Nil only for a frame measured without a history. It then keeps the whole row.
     var past: RecentLoudness? = nil
@@ -53,39 +58,58 @@ struct LiveSpectrumView: View {
         // the whole slot, so height alone decides how much colour a column reaches.
         var voice: [GraphicsContext.Shading] = []
         var glow: [GraphicsContext.Shading] = []
-        var trail: [GraphicsContext.Shading] = []
-        let paint = waveformTint.paint(in: context.environment)
-        let centre = paint?.core(core, in: context.environment) ?? core
+        let inks = RecorderWaveformTint.Inks(in: context.environment)
+        let white = RecorderContextSweep.components(of: core, in: context.environment)
+        let paint = waveformTint.paint(with: inks)
+        let centre = paint?.core(white) ?? core
         for (index, base) in LiveSpectrumTint.colors.enumerated() {
             let tint = paint?.mix(LiveSpectrumTint.components[index]) ?? base
             voice.append(context.resolve(Self.ink(tip: tint, centre: centre, height: size.height)))
             glow.append(context.resolve(GraphicsContext.Shading.color(tint)))
         }
-        // The first trail ink is exactly the lowest band's, so the colour has no seam.
-        // Every later one passes through the same gesture paint as the live columns.
-        if columns.contains(where: { $0.isPast }) {
-            let white = RecorderContextSweep.components(of: core, in: context.environment)
-            for step in 0..<LiveSpectrumTint.coolingSteps {
-                let base = LiveSpectrumTint.components[step]
-                let mixed = RecorderContextSweepPaint.mix(white, base, LiveSpectrumTint.cooling(at: step))
-                let cooled = Color(.sRGB, red: mixed.red, green: mixed.green, blue: mixed.blue)
-                trail.append(context.resolve(Self.ink(
-                    tip: paint?.mix(base) ?? LiveSpectrumTint.colors[step],
-                    centre: paint?.core(cooled, in: context.environment) ?? cooled,
-                    height: size.height
-                )))
-            }
-        }
+        // The trail's inks resolve as its columns need them: usually six, and only a few
+        // more for each gesture still on its way left.
+        var trail: [TrailInk: GraphicsContext.Shading] = [:]
         for column in columns {
+            let tint = column.mark ?? waveformTint
+            let ink: GraphicsContext.Shading
+            if column.isPast {
+                let key = TrailInk(step: column.tint, tint: tint.rounded)
+                if let known = trail[key] {
+                    ink = known
+                } else {
+                    ink = context.resolve(Self.trailInk(key, white: white, inks: inks, height: size.height))
+                    trail[key] = ink
+                }
+            } else {
+                ink = voice[column.tint]
+            }
             let radius = column.live.width / 2
             if let afterglow = column.afterglow {
-                context.opacity = column.afterglowOpacity
+                context.opacity = tint.lifted(column.afterglowOpacity)
                 context.fill(Path(roundedRect: afterglow, cornerRadius: radius), with: glow[column.tint])
             }
-            context.opacity = column.liveOpacity
-            context.fill(Path(roundedRect: column.live, cornerRadius: radius),
-                         with: column.isPast ? trail[column.tint] : voice[column.tint])
+            context.opacity = tint.lifted(column.liveOpacity)
+            context.fill(Path(roundedRect: column.live, cornerRadius: radius), with: ink)
         }
+    }
+
+    private struct TrailInk: Hashable {
+        let step: Int
+        let tint: RecorderWaveformTint
+    }
+
+    /// The first unmarked ink is exactly the lowest band's, so the colour has no seam. A
+    /// gesture's ink hardly cools, so those words are still easy to pick out near the edge.
+    private static func trailInk(_ key: TrailInk, white: RecorderNeonSpectrum.Components,
+                                 inks: RecorderWaveformTint.Inks, height: CGFloat) -> GraphicsContext.Shading {
+        let base = LiveSpectrumTint.components[key.step]
+        let cooled = RecorderContextSweepPaint.mix(white, base, LiveSpectrumTint.cooling(at: key.step))
+        if let paint = key.tint.paint(with: inks) {
+            return ink(tip: paint.mix(base), centre: paint.core(cooled), height: height)
+        }
+        return ink(tip: LiveSpectrumTint.colors[key.step],
+                   centre: Color(.sRGB, red: cooled.red, green: cooled.green, blue: cooled.blue), height: height)
     }
 
     private static func ink(tip: Color, centre: Color, height: CGFloat) -> GraphicsContext.Shading {
@@ -107,6 +131,7 @@ struct LiveSpectrumView: View {
 struct RecentLoudness {
     /// Oldest first, exactly as `AudioMeter` carries them.
     private let levels: [Float]
+    private let marks: [RecorderWaveformTint]
     private let newest: Int
     /// How much of the newest slice has been captured, which is how far the past has moved.
     private let captured: CGFloat
@@ -118,32 +143,50 @@ struct RecentLoudness {
         let progress = meter.currentSliceProgress
         let hasOpenSlice = progress.isFinite && progress > 0
         levels = meter.levels
+        marks = meter.marks
         newest = meter.levels.count - (hasOpenSlice ? 1 : 2)
         // Reduce Motion gives every slice its full width, so the trail holds still until
         // the next slice begins.
         captured = hasOpenSlice && slidesWithCapturedAudio ? CGFloat(min(1, progress)) : 1
     }
 
-    func level(at age: CGFloat) -> CGFloat {
-        let newestCentre = captured / 2
-        guard age.isFinite, age > newestCentre else { return slice(0) }
-        let nextCentre = captured + 0.5
-        if age < nextCentre {
-            return blend(slice(0), slice(1), (age - newestCentre) / (nextCentre - newestCentre))
-        }
-        let slices = min(age - nextCentre, CGFloat(levels.count))
-        let whole = slices.rounded(.down)
-        return blend(slice(Int(whole) + 1), slice(Int(whole) + 2), slices - whole)
+    func level(at age: CGFloat) -> CGFloat { sound(at: age).level }
+
+    /// The loudness at an age and the gesture colour it was heard in. Between two slices
+    /// each brings its colour in proportion to its sound, so silence beside a word never
+    /// changes that word's colour. — Claude Opus 5.6
+    func sound(at age: CGFloat) -> (level: CGFloat, mark: RecorderWaveformTint) {
+        let (first, share) = slices(at: age)
+        let near = level(ofSlice: first)
+        let far = level(ofSlice: first + 1)
+        let loudness = near + (far - near) * share
+        guard !marks.isEmpty, loudness > 0 else { return (loudness, RecorderWaveformTint()) }
+        let older = Double(far * share / loudness)
+        return (loudness, mark(ofSlice: first).blended(with: mark(ofSlice: first + 1), share: older))
     }
 
-    private func slice(_ age: Int) -> CGFloat {
+    /// The slice at an age, and how far the next older one has eased in.
+    private func slices(at age: CGFloat) -> (first: Int, share: CGFloat) {
+        let newestCentre = captured / 2
+        guard age.isFinite, age > newestCentre else { return (0, 0) }
+        let nextCentre = captured + 0.5
+        if age < nextCentre {
+            return (0, LiveSpectrumLayout.eased((age - newestCentre) / (nextCentre - newestCentre)))
+        }
+        let older = min(age - nextCentre, CGFloat(levels.count))
+        let whole = older.rounded(.down)
+        return (Int(whole) + 1, LiveSpectrumLayout.eased(older - whole))
+    }
+
+    private func level(ofSlice age: Int) -> CGFloat {
         let index = newest - age
         guard levels.indices.contains(index), levels[index].isFinite else { return 0 }
         return CGFloat(min(1, max(0, levels[index])))
     }
 
-    private func blend(_ from: CGFloat, _ to: CGFloat, _ fraction: CGFloat) -> CGFloat {
-        from + (to - from) * LiveSpectrumLayout.eased(fraction)
+    private func mark(ofSlice age: Int) -> RecorderWaveformTint {
+        let index = newest - age
+        return marks.indices.contains(index) ? marks[index] : RecorderWaveformTint()
     }
 }
 
@@ -186,6 +229,9 @@ enum LiveSpectrumLayout {
         let tint: Int
         /// True for recent loudness, false for a frequency in the sound now.
         let isPast: Bool
+        /// The gesture colour this past sound was heard in, which may be none. Nil where a
+        /// column shows the input now: the live bands and the dots that lead into them.
+        var mark: RecorderWaveformTint? = nil
     }
 
     /// The finest comb that still keeps a clear black gap at every HUD size.
@@ -264,7 +310,8 @@ enum LiveSpectrumLayout {
             for position in 0..<pastCount {
                 let distance: CGFloat = (CGFloat(pastCount - position) - 0.5) * step
                 let age: CGFloat = distance / length
-                let amplitude = past.level(at: distance / sliceWidth)
+                let heard = past.sound(at: distance / sliceWidth)
+                let amplitude = heard.level
                 let level = trailHeight(amplitude) * (1 - age * age * 0.28)
                 // The live input's dots dissolve over the join. Beyond it silence draws
                 // nothing: Ethan asked for quiet history to be blank, and the black
@@ -281,7 +328,8 @@ enum LiveSpectrumLayout {
                     afterglow: nil,
                     afterglowOpacity: 0,
                     tint: min(LiveSpectrumTint.coolingSteps - 1, Int(age * CGFloat(LiveSpectrumTint.coolingSteps))),
-                    isPast: true
+                    isPast: true,
+                    mark: amplitude > 0 ? heard.mark : nil
                 ))
             }
         }

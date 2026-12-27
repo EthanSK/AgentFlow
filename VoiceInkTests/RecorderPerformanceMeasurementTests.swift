@@ -51,6 +51,9 @@ struct RecorderPerformanceMeasurementTests {
             ("waveform", true, false, false),
             ("waveform-and-outline", true, true, false),
             ("live-spectrum", true, false, false),
+            // A highlight or screenshot every two thirds of a second, so the trail is
+            // always carrying several colours. — Claude Opus 5.6
+            ("live-spectrum-gestures", true, false, false),
             ("live-spectrum-and-outline", true, true, false),
             ("long-draft-baseline", false, false, true),
             ("long-draft-waveform", true, false, true),
@@ -76,6 +79,8 @@ struct RecorderPerformanceMeasurementTests {
                 return Int16(sum)
             }
             let quiet = [Int16](repeating: 0, count: SpectrumSamples.capacity)
+            var pulses = RecorderWaveformPulses()
+            var gesture: RecorderContextAcceptancePulse?
             var intervals: [Double] = []
             var previous = ProcessInfo.processInfo.systemUptime
             let started = previous
@@ -87,7 +92,15 @@ struct RecorderPerformanceMeasurementTests {
                 intervals.append((now - previous) * 1_000)
                 previous = now
                 if waveform {
-                    history.append(MicrophoneLevelWindow(duration: 0.033, rmsDecibels: tick % 20 < 8 ? -65 : -25))
+                    let heardAt = Date()
+                    if name == "live-spectrum-gestures", tick % 20 == 8 {
+                        let next = RecorderContextAcceptancePulse(
+                            kind: tick % 40 == 8 ? .selection : .screenshot, at: heardAt).replacing(gesture)
+                        gesture = next
+                        pulses.show(next, reducedMotion: false)
+                    }
+                    history.append(MicrophoneLevelWindow(duration: 0.033, rmsDecibels: tick % 20 < 8 ? -65 : -25),
+                                   endingAt: heardAt, pulses: pulses)
                 }
                 if showsSpectrum {
                     let heard = tick % 20 < 8 ? quiet : voiced

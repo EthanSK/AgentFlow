@@ -6,6 +6,10 @@ import SwiftUI
 /// same sound's loudness that moves left. With the spectrum off, the original scrolling
 /// waveform draws alone. The trail uses 50 ms slices and the original bars use 100 ms. Neither uses a
 /// separate clock, decorative ripple or random motion. — GPT-6.3 Astra; Claude Opus 5.6
+///
+/// Words said during a highlight or screenshot keep its colour as they move left. `tint`
+/// colours only the spectrum of the sound now. Everything already heard, including each
+/// original bar, uses the colour stored with it in the meter. — Claude Opus 5.6
 struct AudioVisualizer: View {
     let audioMeter: AudioMeter
     let color: Color
@@ -52,13 +56,13 @@ struct AudioVisualizer: View {
                         slidesWithCapturedAudio: slidesWithCapturedAudio
                     )
                     context.clip(to: Path(CGRect(origin: .zero, size: size)))
-                    let ink = isActive
-                        ? tint.paint(in: context.environment)?.core(color, in: context.environment) ?? color
-                        : color
+                    let inks = RecorderWaveformTint.Inks(in: context.environment)
+                    let plain = RecorderContextSweep.components(of: color, in: context.environment)
                     for bar in bars {
+                        let ink = bar.mark.paint(with: inks)?.core(plain) ?? color
                         context.fill(
                             Path(roundedRect: bar.frame, cornerRadius: bar.frame.width / 2),
-                            with: .color(ink.opacity(bar.opacity))
+                            with: .color(ink.opacity(bar.mark.lifted(bar.opacity)))
                         )
                     }
                 }
@@ -79,6 +83,8 @@ enum AudioVisualizerLayout {
     struct Bar: Equatable {
         let frame: CGRect
         let opacity: Double
+        /// The gesture colour this slice was heard in, or none.
+        var mark = RecorderWaveformTint()
     }
 
     /// Bars ordered left to right, oldest first. The newest bar is the slice still being
@@ -116,7 +122,8 @@ enum AudioVisualizerLayout {
             let pastFade = min(1, max(minimumPastFade, Double((x + barWidth / 2) / pastFadeWidth)))
             bars.append(Bar(
                 frame: CGRect(x: x, y: (height - barHeight) / 2, width: inkWidth, height: barHeight),
-                opacity: loudness * pastFade
+                opacity: loudness * pastFade,
+                mark: meter.marks.indices.contains(index) ? meter.marks[index] : RecorderWaveformTint()
             ))
         }
         return bars

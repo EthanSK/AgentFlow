@@ -618,21 +618,22 @@ struct MainWindowPresentationTests {
         #expect(AppDelegate.shouldBlockTermination(hasInFlightSessions: true, hasHistoryRetries: false))
     }
 
-    @MainActor @Test func historyTucksOnlyTheListAndReturnsAtTheSameScrollPosition() throws {
+    @MainActor @Test func historyTucksSearchWithCardsAndReturnsAtTheSameScrollPosition() throws {
         let suite = "HistorySlideTests." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let rows = (1...18).map { Transcription(text: "Surf report \($0). The swell is building at the point.", duration: 6) }
         let scene = HStack(spacing: 0) {
             AppSidebar(navigation: PageNavigation(initial: .history))
-            HistoryCardScrollView {
-                ForEach(rows) { row in
-                    HistoryCardRow(transcription: row, isExpanded: false, isChecked: false,
-                                   onToggleExpand: {}, onToggleCheck: {}, onShowInfo: {})
-                        .historyCardSurface()
+            HistorySearchAndCards(searchText: .constant(""), busy: false) {
+                HistoryCardScrollView {
+                    ForEach(rows) { row in
+                        HistoryCardRow(transcription: row, isExpanded: false, isChecked: false,
+                                       onToggleExpand: {}, onToggleCheck: {}, onShowInfo: {})
+                            .historyCardSurface()
+                    }
                 }
             }
-            .modifier(HistoryIdleSlide(busy: false))
         }
         .frame(width: 950, height: 730)
         .background(SurfScene(selection: .history))
@@ -647,7 +648,7 @@ struct MainWindowPresentationTests {
         defer { win.orderOut(nil); win.close() }
         settle(host)
         func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
-            if let match = view as? T { return match }
+            if let match = view as? T, (match as? NSTextField)?.isEditable != false { return match }
             for child in view.subviews {
                 if let match = find(type, in: child) { return match }
             }
@@ -666,6 +667,9 @@ struct MainWindowPresentationTests {
         #expect(start > 0)
         try saveHistoryLayoutSnapshot(host, suffix: "visible")
         let original = scroll.convert(scroll.bounds, to: host)
+        let search = try #require(find(NSTextField.self, in: host))
+        let searchStart = search.convert(search.bounds, to: host)
+        #expect(search.isEditable && searchStart.width > 100)
         let timer = try #require(observer.timer)
         #expect(timer.isValid && timer.fireDate.timeIntervalSinceNow <= Double(HistoryIdleSlide.idleSeconds))
         timer.fire()
@@ -676,6 +680,8 @@ struct MainWindowPresentationTests {
         try saveHistoryLayoutSnapshot(host, suffix: "aside")
         let aside = scroll.convert(scroll.bounds, to: host)
         #expect(abs(aside.minX - original.minX - HistoryIdleSlide.distance(for: original.width)) < 1)
+        let searchAside = search.convert(search.bounds, to: host)
+        #expect(abs((searchAside.minX - searchStart.minX) - (aside.minX - original.minX)) < 1)
         #expect(clip.bounds.origin.y == start)
         let entry = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: NSPoint(x: 15, y: 50),
             modifierFlags: [], timestamp: 0, windowNumber: win.windowNumber, context: nil,
@@ -686,6 +692,7 @@ struct MainWindowPresentationTests {
         #expect(observer.timer == nil)
         #expect(abs(scroll.convert(scroll.bounds, to: host).minX - original.minX) < 1)
         #expect(clip.bounds.origin.y == start)
+        #expect(abs(search.convert(search.bounds, to: host).minX - searchStart.minX) < 1)
         try saveHistoryLayoutSnapshot(host, suffix: "returned")
         observer.mouseExited(with: entry)
         let pending = try #require(observer.timer)
@@ -703,6 +710,12 @@ struct MainWindowPresentationTests {
                 == HistoryIdleSlide.visibleEdge)
         }
         #expect(HistoryIdleSlide.distance(for: 5) == 0)
+        try withWindow(HistorySearchAndCards(searchText: .constant("waves"), busy: false) {
+            Text("Filtered")
+        }) { window in
+            let host = try #require(window.contentView)
+            #expect(!host.trackingAreas.contains { $0.owner is HistoryWindowActivity.Observer })
+        }
         try withWindow(Text("Active selection").modifier(HistoryIdleSlide(busy: true))) { window in
             let host = try #require(window.contentView)
             #expect(!host.trackingAreas.contains { $0.owner is HistoryWindowActivity.Observer })

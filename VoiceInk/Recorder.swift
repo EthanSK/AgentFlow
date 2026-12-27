@@ -59,17 +59,24 @@ class Recorder: NSObject, ObservableObject {
     /// — Claude Opus 5.5
     private var levelHistory = MicrophoneLevelHistory()
     private var spectrum: MicrophoneSpectrum?
-    // The waveform only needs a deadline, never the highlight or screenshot.
-    // All mirrors share the existing 33 ms meter tick. — GPT-6.3 Astra
+    // The waveform only needs a gesture's colour and time, never the highlight or
+    // screenshot. All mirrors share the existing 33 ms meter tick. — GPT-6.3 Astra
     private var waveformRefreshEnd: Date?
+    private var waveformPulses = RecorderWaveformPulses()
 
     /// The colour and its final redraw share one time source. Native panel
     /// tests can hold it still while the view finishes layout. — GPT-6.3 Astra
     var waveformFrameDate: Date { .now }
 
-    func refreshWaveformThrough(_ deadline: Date) {
-        guard deadline > waveformFrameDate, deadline > (waveformRefreshEnd ?? .distantPast) else { return }
-        waveformRefreshEnd = deadline
+    /// Lets the meter tick colour the sound it is measuring, so those words keep the colour
+    /// as they move left, and keeps silence redrawing until the live colour has faded.
+    /// This never changes what is recorded or sent. — GPT-6.3 Astra; Claude Opus 5.6
+    func showWaveformPulse(_ pulse: RecorderContextAcceptancePulse?, reducedMotion: Bool) {
+        waveformPulses.show(pulse, reducedMotion: reducedMotion)
+        guard let pulse else { return }
+        let end = pulse.startedAt.addingTimeInterval(RecorderWaveformTint.duration)
+        guard end > waveformFrameDate, end > (waveformRefreshEnd ?? .distantPast) else { return }
+        waveformRefreshEnd = end
     }
 
     private var audioMeterUpdateTimer: DispatchSourceTimer?
@@ -800,6 +807,7 @@ class Recorder: NSObject, ObservableObject {
         audioMeterUpdateTimer?.cancel()
         audioMeterUpdateTimer = nil
         waveformRefreshEnd = nil
+        waveformPulses = RecorderWaveformPulses()
     }
 
     private func resetAudioMeter() {
@@ -888,7 +896,7 @@ class Recorder: NSObject, ObservableObject {
         let window = recorder.drainMeterWindow()
         wandLevelRelay.observe(window)
         // No buffer arrived: keep the last frame rather than move without sound.
-        guard levelHistory.append(window) else { return }
+        guard levelHistory.append(window, endingAt: waveformFrameDate, pulses: waveformPulses) else { return }
         var meter = levelHistory.meter
         if let spectrum {
             // The callback counts a buffer's loudness before it offers the samples, and it

@@ -17,6 +17,10 @@ struct AudioMeter: Equatable, Sendable {
     let currentSliceProgress: Double
     /// The live spectrum tick, or nil while the volume history is shown alone.
     var spectrum: SpectrumFrame? = nil
+    /// The highlight or screenshot colour that showed while each of `levels` was heard, in
+    /// the same order. Empty when no visible sound has one. Every mirror reads these, so
+    /// they all agree on which words a gesture landed on. — Claude Opus 5.6
+    var marks: [RecorderWaveformTint] = []
 
     /// Fresh capture, input at/below the quiet floor and microphone-off typing use this
     /// zero-level state. Silence carries no slide progress, so equal quiet ticks do not
@@ -61,21 +65,37 @@ struct MicrophoneLevelHistory: Equatable, Sendable {
     private var nextCompletedIndex = 0
     private(set) var currentLevel: Float = 0
     private(set) var currentDuration: TimeInterval = 0
+    /// Each slice's gesture colour, in the same places as `completedRing`. A finished slice
+    /// is never written again, which is why a later gesture can't repaint earlier speech.
+    /// — Claude Opus 5.6
+    private var completedMarks = Array(
+        repeating: RecorderWaveformTint(), count: MicrophoneLevelHistory.completedSliceCount
+    )
+    private var currentMark = RecorderWaveformTint()
+    /// Loudness heard so far in the current slice, times how long it lasted.
+    private var currentSound: Double = 0
 
-    var completedLevels: [Float] {
-        var levels: [Float] = []
-        levels.reserveCapacity(Self.completedSliceCount + 1)
-        levels.append(contentsOf: completedRing[nextCompletedIndex...])
-        levels.append(contentsOf: completedRing[..<nextCompletedIndex])
-        return levels
+    var completedLevels: [Float] { oldestFirst(completedRing) }
+
+    private func oldestFirst<Value>(_ ring: [Value]) -> [Value] {
+        var values: [Value] = []
+        values.reserveCapacity(Self.completedSliceCount + 1)
+        values.append(contentsOf: ring[nextCompletedIndex...])
+        values.append(contentsOf: ring[..<nextCompletedIndex])
+        return values
     }
 
     /// Adds one measured window in capture order. Returns false when the window holds no
     /// audio, because no buffer arrived since the last tick (a stalled device or a closing
     /// capture). The caller then keeps the previous frame instead of inventing motion.
     /// — Claude Opus 5.5
+    ///
+    /// `end` is when the window's last sound was captured. Working back from it colours
+    /// each part by its own time, so even a late read leaves the words before a gesture
+    /// alone. — Claude Opus 5.6
     @discardableResult
-    mutating func append(_ window: MicrophoneLevelWindow) -> Bool {
+    mutating func append(_ window: MicrophoneLevelWindow, endingAt end: Date = .distantPast,
+                         pulses: RecorderWaveformPulses = RecorderWaveformPulses()) -> Bool {
         guard window.duration.isFinite, window.duration > 0 else { return false }
         let level = MicrophoneLevelScale.displayLevel(forDecibels: window.rmsDecibels)
         // A long window (the first read after a slow hardware start, or a busy main
@@ -102,11 +122,22 @@ struct MicrophoneLevelHistory: Equatable, Sendable {
             }
             currentDuration += used
             remaining -= used
+            // Colour belongs to sound. Weighting it by loudness means a screenshot taken
+            // just after a word, or in silence, marks nothing. — Claude Opus 5.6
+            let sound = Double(level) * used
+            if sound > 0 {
+                currentSound += sound
+                let heardAt = end.addingTimeInterval(-remaining - used / 2)
+                currentMark = currentMark.blended(with: pulses.tint(at: heardAt), share: sound / currentSound)
+            }
             if currentDuration >= sliceLength - Self.durationTolerance {
                 completedRing[nextCompletedIndex] = currentLevel
+                completedMarks[nextCompletedIndex] = currentMark
                 nextCompletedIndex = (nextCompletedIndex + 1) % Self.completedSliceCount
                 currentLevel = 0
                 currentDuration = 0
+                currentMark = RecorderWaveformTint()
+                currentSound = 0
             }
         }
         return true
@@ -117,9 +148,15 @@ struct MicrophoneLevelHistory: Equatable, Sendable {
         guard currentLevel > 0 || completedRing.contains(where: { $0 > 0 }) else { return .silent }
         var levels = completedLevels
         levels.append(currentLevel)
+        var marks: [RecorderWaveformTint] = []
+        if currentMark.amount > 0 || completedMarks.contains(where: { $0.amount > 0 }) {
+            marks = oldestFirst(completedMarks)
+            marks.append(currentMark)
+        }
         return AudioMeter(
             levels: levels,
-            currentSliceProgress: min(1, max(0, currentDuration / sliceLength))
+            currentSliceProgress: min(1, max(0, currentDuration / sliceLength)),
+            marks: marks
         )
     }
 
