@@ -17,13 +17,20 @@ enum PrimaryMouseForeground: Equatable {
         }
     }
 
+    // NSRunningApplication can report the executable itself as the bundle
+    // URL of a standalone tool. An enclosing app bundle remains distinct.
+    static func isStandalone(executable: URL?, bundleURL: URL?) -> Bool {
+        guard let executable, executable.isFileURL, !executable.hasDirectoryPath else { return false }
+        return bundleURL == nil || bundleURL == executable
+    }
+
     @MainActor static func classify(_ app: NSRunningApplication?) -> Self {
         guard let app else { return .protectedOrUnknown }
         if let bundle = app.bundleIdentifier { return Self(bundle: bundle) }
         return Self(bundle: nil, activeBareTool:
             app.processIdentifier > 1 && app.isActive && !app.isTerminated &&
-            app.activationPolicy == .regular && app.bundleURL == nil &&
-            app.executableURL?.isFileURL == true && app == NSWorkspace.shared.frontmostApplication)
+            app.activationPolicy == .regular && app == NSWorkspace.shared.frontmostApplication &&
+            isStandalone(executable: app.executableURL, bundleURL: app.bundleURL))
     }
 }
 

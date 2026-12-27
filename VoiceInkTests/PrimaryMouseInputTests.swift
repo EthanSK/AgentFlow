@@ -230,6 +230,16 @@ struct PrimaryMouseInputTests {
         #expect(VoiceInkEngine.blockedCaptureHint(permission: .notDetermined, error: nil) == nil)
     }
 
+    @Test func aStandaloneExecutableMayBeItsOwnBundleURL() {
+        let tool = URL(fileURLWithPath: "/tmp/example-helper", isDirectory: false)
+        let app = URL(fileURLWithPath: "/Applications/Example.app", isDirectory: true)
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: tool))
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: nil))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: app))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: app, bundleURL: app))
+        #expect(!PrimaryMouseForeground.isStandalone(executable: nil, bundleURL: nil))
+    }
+
     @Test func foregroundToolPreservesProofButCannotGrantIt() {
         let helper = PrimaryMouseForeground(bundle: nil, activeBareTool: true)
         var gate = PrimaryMouseSessionReadiness()

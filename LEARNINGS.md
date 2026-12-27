@@ -1,5 +1,9 @@
 # Learnings
 
+A real background-only AppKit fixture on macOS reported no identifier
+and a bundle URL equal to its executable URL. A nil-only test missed that
+case. Check the file URL shape independently of the active-session guard.
+
 ## 2026-12-27 — Foreground tools and refused Primary downs
 
 A nil bundle identifier alone cannot distinguish an unbundled AppKit tool
