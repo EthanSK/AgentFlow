@@ -6,6 +6,27 @@ import Testing
 @testable import VoiceInkPlusPlus
 
 struct RecorderTypedInputTests {
+    @Test @MainActor func shortcutStartExplainsRefusalsWithoutInvertingARecording() async {
+        typealias Reason = RecorderUIManager.ShortcutRefusal
+        let recording = NewChatRecordingCapture.voice(UUID())
+        for toggle in [false, true] {
+            let recorder = RecorderUIManager()
+            do {
+                try await recorder.requestShortcutRecording(toggle: toggle)
+                Issue.record("Unconfigured recorder accepted a shortcut")
+            } catch { #expect(error as? Reason == .launching) }
+            #expect(Reason.check(ready: false, state: .idle, capture: .idle, toggle: toggle, followUp: false) == .launching)
+            #expect(Reason.check(ready: true, state: .idle, capture: .idle, toggle: toggle, followUp: false) == nil)
+            #expect(Reason.check(ready: true, state: .idle, capture: .unavailable, toggle: toggle, followUp: false) == .busy)
+            #expect(Reason.check(ready: true, state: .busy, capture: .unavailable, toggle: toggle, followUp: false) == .busy)
+            for (state, reason) in [(RecordingState.starting, Reason.starting), (.recording, .recording), (.paused, .paused)] {
+                let block = Reason.check(ready: true, state: state, capture: recording, toggle: toggle, followUp: false)
+                #expect(block == (toggle ? nil : reason))
+            }
+        }
+        #expect(Reason.check(ready: true, state: .idle, capture: .unavailable, toggle: true, followUp: true) == nil)
+    }
+
     @Test @MainActor func sendAgentFlowPipelineCannotLeakIntoNewFocusOrReplay() async throws {
         let schema = Schema([Transcription.self, WordReplacement.self, SessionMetric.self])
         let container = try ModelContainer(for: schema,
