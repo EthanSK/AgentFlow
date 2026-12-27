@@ -4,6 +4,9 @@ Agent Flow pastes your speech with mouse highlights from supported Mac apps and 
 paths, in approximate speaking order. Install the app first, then choose any extras below.
 No private API keys, mouse profiles or personal settings are bundled.
 
+Want screenshots in your messages? [Set up screenshot saving](#set-up-screenshot-saving)
+before your first recording. You can do this in macOS without Terminal or a source download.
+
 | Piece | Needed for | How to get it |
 | --- | --- | --- |
 | Agent Flow app | Recording, live recorder, transcription and final paste | [Notarized Mac download](https://github.com/EthanSK/AgentFlow/releases/latest); macOS 14.4+. Xcode is only needed to build from source. |
@@ -17,7 +20,7 @@ No private API keys, mouse profiles or personal settings are bundled.
 | Programmable mouse | Optional hands-free Primary and Next buttons | Map in your own mouse software; Agent Flow also works from its keyboard shortcut |
 
 The optional Bridge installer can register Bridge to open at login. Agent Flow
-runs as a normal app; its optional update check reads only this repository's Agent Flow releases and is notification-only.
+uses [Sparkle for in-app updates](UPDATING.md#in-app-agent-flow-updates) in signed releases.
 The old fork auto-update LaunchAgent is intentionally disabled and is **not** part of setup.
 
 The [Agent Flow website](https://ethansk.github.io/AgentFlow/) shows the live-context
@@ -30,7 +33,9 @@ Download [the latest Agent Flow release](https://github.com/EthanSK/AgentFlow/re
 
 **Intel Macs:** use a supported cloud transcription provider with your own key. The app's Models page warns that local models do not work reliably on Intel. Apple-silicon Macs can use the downloaded local model without a provider key. A universal executable does not guarantee equal local-model support on both architectures.
 
-For an update, finish any recording/transcription, quit the app, and keep a ZIP of the previous app as rollback before replacing it. Do not delete Agent Flow's settings, Keychain entries or recordings. Updates are manual; optional daily checks notify you about this repository's releases and never replace the app.
+For updates, choose **Check for Updates**. Automatic checks and downloads are separate
+options. If you replace the app manually, finish recording and transcription first, then
+quit Agent Flow. Keep your settings, Keychain entries and recordings.
 
 To check a download, put the ZIP and `SHA256SUMS` from that release in the same folder, then run `shasum -a 256 -c SHA256SUMS` there. A matching checksum verifies the download; macOS separately checks the signature and notarization.
 
@@ -38,20 +43,31 @@ To keep the microphone recording briefly after Stop, set **Recording Stop Delay*
 
 ### Set up screenshot saving
 
-Turn off macOS **Show Floating Thumbnail** so a screenshot is saved before you finish
-recording. Agent Flow can then include its path immediately; no extra watcher is needed.
-The source first-use installer configures this automatically. For a downloaded app, after
-cloning this repository, run:
+Agent Flow picks up a screenshot when macOS saves the file. The floating preview can
+delay that by several seconds. To skip the delay, change one setting in Screenshot.
 
-```sh
-./scripts/configure-screenshot-capture.sh
-./scripts/configure-screenshot-capture.sh --check
-```
+1. Press **Shift–Command–5** to open [Screenshot](https://support.apple.com/guide/mac-help/mh26782/mac).
+   Select a screenshot tool and click **Options**.
+2. Under **Save to**, keep your usual folder or choose one such as **Desktop**.
+   **Clipboard** and **Preview** don’t save a file there.
+3. Untick **Show Floating Thumbnail** and press **Esc**. This affects all screenshots
+   for your Mac account. Tick it again any time to get the preview back.
 
-This changes only the floating-thumbnail setting, preserving your save folder and image
-format. To restore the thumbnail, run
-`defaults write com.apple.screencapture show-thumbnail -bool true`. With the thumbnail on,
-keep recording until the screenshot has actually saved.
+**Try it.** Start recording in Agent Flow. Press **Shift–Command–4** and drag over a
+small area without holding Control. Look for the purple screenshot in the recorder
+before you stop. If you keep the preview on, wait for it to disappear and the
+screenshot to appear in Agent Flow.
+
+If the file appears in Finder but the recorder misses it, check Agent Flow’s access
+to that folder in **System Settings → Privacy & Security → Files & Folders**. Start a
+new recording after changing folders. Agent Flow includes a local path. The receiving
+app also needs access to that file to see the picture.
+
+**Building from source?** The first-use installer turns off the preview automatically.
+It leaves your folder and image format alone. From the source folder, run
+`./scripts/configure-screenshot-capture.sh --check` to check the preview setting
+without changing it. Omit `--check` to turn the preview off. Use the recording test above
+to check capture.
 
 ### Codex message formatting
 
@@ -60,6 +76,12 @@ This keeps Agent Flow's Markdown links and LaTeX intact when you paste them; the
 message can still render the formatting. With rich-text editing enabled, Codex can escape
 the pasted Markdown instead. This is a Codex setting, separate from Agent Flow's Modes
 and transcription model.
+
+The **full prompt** link opens a local Markdown file on a standard installation.
+If you use the separate [Response Preferences live viewer](https://github.com/EthanSK/response-preferences#open-a-live-file-viewer),
+the link can open a visual timeline instead. If the viewer is unavailable, open the
+matching `.md` file in `~/Library/Application Support/AgentFlow/Prompts/`.
+The context skill works without the viewer.
 
 For optional guidance on interpreting speech, selections, and screenshots,
 put a UTF-8 Markdown file of up to 64 KiB at
@@ -129,6 +151,10 @@ when no recording or transcription is active. The companion has its own
 
 ## Finish the parts macOS and Chrome cannot grant for you
 
+If you skip setup or run the dictation practice again, check **Settings → Shortcuts →
+Primary Shortcut** before recording. Starting the practice clears that shortcut.
+Set it again if it’s blank, especially if a mouse button sends it.
+
 1. In Agent Flow, grant **Microphone** and **Accessibility** when prompted, then choose your
    microphone. Screen Recording is needed only for capture features that request it.
    Review the device before recording; changing system output to a speaker is not a request to
@@ -176,13 +202,7 @@ when no recording or transcription is active. The companion has its own
   add page and DOM cues when browser scripting is available. Other apps work on a best-effort basis
   when they expose selected text through read-only macOS APIs. The receiving
   agent needs local access to the screenshot file to view its pixels.
-  Screenshot detection is built into Agent Flow; no separate watcher is needed. It follows
-  the save folder in macOS Screenshot Options and accepts native screenshot metadata even
-  before Spotlight indexes the file. Clipboard-only images are not saved screenshot files.
-  macOS can keep a capture in its floating thumbnail for several seconds before saving
-  the file. Keep the Agent Flow recording open until the file is saved, or turn off
-  **Show Floating Thumbnail** in macOS Screenshot → Options for immediate saving. A
-  screenshot that is saved only after Agent Flow finishes is outside that recording.
+  If a screenshot is missing, check the [save folder and preview setting](#set-up-screenshot-saving).
 - If you installed the YouTube Bridge, play a disposable YouTube video, start dictation, and
   confirm that specific video pauses and resumes. An initially paused video must stay paused.
 - If you installed Agentic Mouse, test its physical buttons separately. Installing Agent Flow
