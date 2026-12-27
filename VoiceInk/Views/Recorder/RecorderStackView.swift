@@ -573,7 +573,13 @@ struct TranscribingChip: View {
         .frame(width: max(banner?.cardWidth ?? 0,
             MiniRecorderLayoutMetrics.processingChipWidth + (style == .mini ? 0 : 16)), height: banner?.height)
         .onChange(of: banner?.height) { _, _ in onHeightChange() }
-        .background(Color.black.opacity(style == .mini ? 1.0 : 0.92))
+        .background {
+            if style == .mini {
+                MiniRecorderGlass(shape: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
+                Color.black.opacity(0.92)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: style == .mini ? 16 : 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: style == .mini ? 16 : 12, style: .continuous)
@@ -628,7 +634,13 @@ struct RecorderNoPasteFeedbackView: View {
                 label
                     .frame(width: MiniRecorderLayoutMetrics.processingChipWidth,
                            height: MiniRecorderLayoutMetrics.controlBarHeight)
-                    .background(Color.black)
+                    .background {
+                        if style == .mini {
+                            MiniRecorderGlass(shape: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        } else {
+                            Color.black
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: style == .mini ? 16 : 12, style: .continuous))
                     .overlay {
                         if outlineEnabled {

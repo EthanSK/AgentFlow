@@ -105,6 +105,42 @@ final class MiniRecorderPlacement: ObservableObject {
         visibleFrame = visible
     }
 
+    // Draw to Text has a screen-sized, click-through drawing surface and
+    // a separate floating toolbar. Only the latter needs space. Work from
+    // on-screen geometry: no window titles, images, handwriting or focus.
+    // The Receiver owns both windows. — GPT-6.3 Astra
+    static func writingBar(windows: [LiveSelectionWindow], receiver: pid_t, screen: CGRect,
+                           desktopTop: CGFloat) -> CGRect? {
+        for window in windows where window.ownerPID == receiver && window.alpha > 0 &&
+            window.layer == NSWindow.Level.floating.rawValue {
+            let box = window.bounds
+            let frame = CGRect(x: box.minX, y: desktopTop - box.maxY, width: box.width, height: box.height)
+            guard !frame.isEmpty, screen.contains(CGPoint(x: frame.midX, y: frame.midY)),
+                  frame.width >= 3 * frame.height, frame.height < screen.height / 3,
+                  frame.midY < screen.minY + screen.height / 3 else { continue }
+            return frame
+        }
+        return nil
+    }
+
+    private(set) var writingBar: CGRect?
+    var hasAdjustedFrame: Bool { choice != nil || writingBar != nil }
+
+    func avoidWritingBar(_ bar: CGRect?) {
+        guard writingBar != bar else { return }
+        objectWillChange.send()
+        writingBar = bar
+        panel?.applyPlacement()
+        panel?.notifyIfMoved()
+    }
+
+    // Keep the gap out of the user's saved position. A mirrored panel on
+    // another display, or one already clear of the toolbar, stays put.
+    private func floorForCard(x: CGFloat, width: CGFloat) -> CGFloat {
+        guard let bar = writingBar, x < bar.maxX, x + width > bar.minX else { return screenFrame.minY }
+        return bar.maxY + 10
+    }
+
     func width(scale: CGFloat) -> CGFloat {
         let limit = max(1, visibleFrame.width / scale - 48)
         let requested = choice?.width.map { max(520, $0) } ?? MiniRecorderLayoutMetrics.liveTranscriptWidth
@@ -113,7 +149,7 @@ final class MiniRecorderPlacement: ObservableObject {
 
     func contextHeight(scale: CGFloat, controls: CGFloat, stack: CGFloat) -> CGFloat {
         let minimum = MiniRecorderLayoutMetrics.singleLineHeight * 2
-        let room = (visibleFrame.maxY - screenFrame.minY - 12) / scale
+        let room = (visibleFrame.maxY - horizontalLayout(scale: scale).floor - 12) / scale
             - controls - MiniRecorderLayoutMetrics.separatorHeight - stack - 12
         if let requested = choice?.contextHeight {
             return max(minimum, min(requested, room))
@@ -122,16 +158,21 @@ final class MiniRecorderPlacement: ObservableObject {
             screenHeight: visibleFrame.height, scale: scale, controlsHeight: controls))
     }
 
+    private func horizontalLayout(scale: CGFloat) -> (x: CGFloat, width: CGFloat, floor: CGFloat) {
+        let w = (width(scale: scale) + 32) * scale
+        let center = choice.map { screenFrame.minX + $0.center } ?? visibleFrame.midX
+        let x = max(visibleFrame.minX, min(center - w / 2, visibleFrame.maxX - w))
+        return (x, w, floorForCard(x: x, width: w))
+    }
+
     /// The mini panel grows up from its bottom edge, including with a bottom
     /// Dock. Preserve that edge during a resize and keep the full host on screen.
     func frame(scale: CGFloat, height: CGFloat) -> CGRect {
-        let w = (width(scale: scale) + 32) * scale
-        let h = min(height, max(1, visibleFrame.maxY - screenFrame.minY - 12))
-        let center = choice.map { screenFrame.minX + $0.center } ?? visibleFrame.midX
+        let layout = horizontalLayout(scale: scale)
+        let h = min(height, max(1, visibleFrame.maxY - layout.floor - 12))
         let bottom = choice?.bottom ?? MiniRecorderLayoutMetrics.bottomPadding
-        return CGRect(x: max(visibleFrame.minX, min(center - w / 2, visibleFrame.maxX - w)),
-                      y: max(screenFrame.minY, min(screenFrame.minY + bottom, visibleFrame.maxY - h)),
-                      width: w, height: h)
+        return CGRect(x: layout.x, y: max(layout.floor, min(screenFrame.minY + bottom, visibleFrame.maxY - h)),
+                      width: layout.width, height: h)
     }
 
     func move(to origin: CGPoint) {
@@ -140,7 +181,7 @@ final class MiniRecorderPlacement: ObservableObject {
         let y = max(screenFrame.minY, min(origin.y, visibleFrame.maxY - panel.frame.height))
         choice = Choice(center: x + panel.frame.width / 2 - screenFrame.minX,
                         bottom: y - screenFrame.minY, width: choice?.width, contextHeight: choice?.contextHeight)
-        panel.setFrameOrigin(CGPoint(x: x, y: y))
+        panel.setFrameOrigin(CGPoint(x: x, y: max(y, floorForCard(x: x, width: panel.frame.width))))
     }
 
     struct Drag {
@@ -150,6 +191,7 @@ final class MiniRecorderPlacement: ObservableObject {
         let context: CGFloat
         let scale: CGFloat
         let sessionID: UUID
+        let originalBottom: CGFloat
         let originalLimit: CGFloat?
         let originalOwner: UUID?
     }
@@ -157,7 +199,8 @@ final class MiniRecorderPlacement: ObservableObject {
     func beginResize(handle: Handle, pointer: CGPoint, start: CGRect, context: CGFloat,
                      scale: CGFloat, sessionID: UUID) -> Drag {
         Drag(handle: handle, pointer: pointer, start: start, context: context, scale: scale,
-             sessionID: sessionID, originalLimit: choice?.contextHeight, originalOwner: resizedSessionID)
+             sessionID: sessionID, originalBottom: choice?.bottom ?? 0,
+             originalLimit: choice?.contextHeight, originalOwner: resizedSessionID)
     }
 
     func resize(_ drag: Drag, to point: CGPoint) {
@@ -189,7 +232,11 @@ final class MiniRecorderPlacement: ObservableObject {
         // restores the previous limit, even on a reused panel.
         let changedHeight = height != drag.context
         let owner = changedHeight ? drag.sessionID : drag.originalOwner
-        let next = Choice(center: center - screenFrame.minX, bottom: bottom - screenFrame.minY,
+        // Pulling a side or top edge while temporarily lifted changes
+        // size only. A deliberate pull of the lower edge can move it.
+        let savedBottom = writingBar != nil && !(handle.bottomEdge && changedHeight)
+            ? drag.originalBottom : bottom - screenFrame.minY
+        let next = Choice(center: center - screenFrame.minX, bottom: savedBottom,
                           width: max(1, width / scale - 32),
                           contextHeight: changedHeight ? height : drag.originalLimit)
         guard next.valid, next != choice || owner != resizedSessionID else { return }

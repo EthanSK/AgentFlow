@@ -8,6 +8,55 @@ import Testing
 struct MiniRecorderPlacementTests {
     private let screen = CGRect(x: -1600, y: -260, width: 1600, height: 1000)
 
+    @Test func writingBarIsTemporaryAndLimitedToItsDisplayAndOwner() throws {
+        let top: CGFloat = 1080
+        let bar = CGRect(x: screen.midX - 402, y: screen.minY + 16, width: 804, height: 150)
+        func entry(_ rect: CGRect, pid: pid_t = 9, level: NSWindow.Level = .floating,
+                   alpha: Double = 1) -> LiveSelectionWindow {
+            let box = CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
+            return LiveSelectionWindow(ownerPID: pid, bounds: box, alpha: alpha, layer: level.rawValue)
+        }
+        let other = CGRect(x: 0, y: 0, width: 1920, height: top)
+        let ignored = [entry(screen), entry(bar, pid: 10), entry(bar, level: .normal),
+                       entry(bar, alpha: 0), entry(bar.offsetBy(dx: 1600, dy: 260))]
+        #expect(MiniRecorderPlacement.writingBar(windows: ignored, receiver: 9,
+                                                screen: screen, desktopTop: top) == nil)
+        #expect(MiniRecorderPlacement.writingBar(windows: [entry(bar)], receiver: 9,
+                                                screen: other, desktopTop: top) == nil)
+        let found = MiniRecorderPlacement.writingBar(windows: ignored + [entry(bar)],
+            receiver: 9, screen: screen, desktopTop: top)
+        #expect(found == bar)
+
+        let layout = MiniRecorderPlacement(screenFrame: screen, visibleFrame: screen, display: nil)
+        let panel = MiniRecorderPanel(contentRect: layout.frame(scale: 1, height: 120))
+        defer { panel.close() }
+        panel.placement = layout
+        layout.panel = panel
+        let original = panel.frame
+        #expect(original.intersects(bar))
+        layout.avoidWritingBar(found)
+        #expect(panel.frame.minY > bar.maxY && layout.choice == nil)
+        #expect(panel.frame.width == original.width && panel.frame.midX == original.midX)
+        for factor: CGFloat in [0.5, 0.85, 1] {
+            for height: CGFloat in [120, 300, 1200] {
+                let visible = layout.frame(scale: factor, height: height)
+                #expect(screen.contains(visible) && !visible.intersects(bar))
+            }
+        }
+        let resize = layout.beginResize(handle: .right, pointer: .zero, start: panel.frame,
+                                        context: 90, scale: 1, sessionID: UUID())
+        layout.resize(resize, to: CGPoint(x: -40, y: 0))
+        #expect(layout.choice?.bottom == 0)
+        layout.avoidWritingBar(nil)
+        #expect(panel.frame.minY == original.minY && panel.frame.width == original.width - 40)
+        layout.move(to: CGPoint(x: original.minX, y: bar.maxY + 80))
+        let saved = panel.frame
+        layout.avoidWritingBar(bar)
+        #expect(panel.frame == saved)
+        layout.avoidWritingBar(nil)
+        #expect(panel.frame == saved)
+    }
+
     @Test func recorderRemembersEachDisplayAndResetRestoresAutomaticSizing() throws {
         let suite = "RecorderGeometry." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

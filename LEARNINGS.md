@@ -1,5 +1,18 @@
 # Learnings
 
+## 2026-12-27 — Floating recorder and water continuity
+
+The compact recorder owns its fill independently of the panel and the notch.
+A clear panel behind black paint still looks solid. Check the native glass
+against two different backgrounds in separate windows. Keep the outline and
+controls above the glass and reserve space for Draw to Text temporarily.
+Never save toolbar clearance as a user drag or lower every recorder behind
+other floating windows.
+
+In the surf scene, check the trough and both edges in motion at sunset.
+The moving foam and the painted bank need the same slope. Compare the
+whole scene against the previous build with the same clock and scale.
+
 ## 2026-12-27 — A new press during the microphone tail belongs to the next recording
 
 An accepted Stop still shows a recording until the configured audio tail ends.

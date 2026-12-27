@@ -330,6 +330,25 @@ struct SurfDayTests {
         }
     }
 
+    @Test func foregroundFollowsTheShoreWhileTheHorizonStaysLevel() {
+        for swell: SurfSwell in [.near, .nearest] {
+            #expect(swell.restHeight(290) > swell.restHeight(865) + 15)
+            for x: CGFloat in [0, 255, 650, 840, 944] {
+                for phase: CGFloat in [0, 0.15, 0.6, 0.95] {
+                    let foam = swell.carry(x, depth: 6, phase)
+                    let expected = swell.restHeight(foam.m41) - swell.height * swell.level(foam.m41, phase)
+                    #expect(abs(foam.m42 - expected - 6) < 0.001)
+                    let water = swell.paths(phase, base: 790).face
+                    #expect(water.contains(CGPoint(x: foam.m41, y: expected + 3)))
+                    #expect(!water.contains(CGPoint(x: foam.m41, y: expected - 3)))
+                }
+            }
+        }
+        for swell: SurfSwell in [.horizon, .outside, .inside] {
+            #expect(swell.restHeight(155) == swell.restHeight(780))
+        }
+    }
+
     @Test func foamIsCarriedBackAndForthOnItsOwnWave() throws {
         let renderer = AstraSurf()
         func afloat(_ layer: CALayer) -> [CALayer] {

@@ -8,6 +8,14 @@ import QuartzCore
 
 /// The edge of a wave as points that each know which way the water lies.
 struct SurfEdge {
+    /// The near wave, from its trough at the left to the shoulder that breaks.
+    static let shore = SurfEdge(-57, 678, [
+        (127, 718, 296, 757, 507, 697), (547, 686, 583, 672, 614, 655), (756, 588, 793, 503, 990, 561)
+    ], chop: { place in
+        let rough: CGFloat = surfDrift(place * 8, 173) + 0.5 * surfDrift(place * 21, 174) - 0.75
+        return 3.6 * rough
+    })
+
     let points: [CGPoint]
     let normals: [CGPoint]   // unit length, into the water
     let runs: [CGFloat]      // distance along the edge
@@ -80,7 +88,8 @@ struct SurfEdge {
 
     /// The surface below `x`, for an edge that never folds over itself.
     func level(at x: CGFloat) -> CGFloat {
-        guard let next = points.firstIndex(where: { $0.x > x }), next > 0 else { return points[0].y }
+        guard let next = points.firstIndex(where: { $0.x > x }) else { return points[points.count - 1].y }
+        guard next > 0 else { return points[0].y }
         let a = points[next - 1], b = points[next]
         return a.y + (b.y - a.y) * (x - a.x) / max(0.001, b.x - a.x)
     }
@@ -169,6 +178,7 @@ struct SurfSwell {
     private let crest: CGFloat
     private let glow: CGFloat
     private let trains: [Train]
+    private let banking: CGFloat
     /// The light on a crest is thicker in some places than others.
     private let columns: [(x: CGFloat, torn: CGFloat)]
 
@@ -181,13 +191,14 @@ struct SurfSwell {
     /// rhythm there, so distant ones also cross more slowly. `span` is the water that
     /// can be seen; nothing is worth drawing behind the breaking waves.
     init(baseline: CGFloat, height: CGFloat, stretch: CGFloat, period: Double, crest: CGFloat = 0,
-         glow: CGFloat = 0, step: CGFloat, seed: Int, span: ClosedRange<CGFloat> = -70...1020) {
+         glow: CGFloat = 0, step: CGFloat, seed: Int, banking: CGFloat = 0, span: ClosedRange<CGFloat> = -70...1020) {
         self.baseline = baseline
         self.height = height
         self.period = period
         self.seed = seed
         self.crest = crest
         self.glow = glow
+        self.banking = banking
         let sets: [(length: CGFloat, turns: CGFloat, share: CGFloat)] = [
             (620, 5, 0.42), (365, 7, 0.22), (480, -6, 0.22), (205, 9, 0.14)
         ]
@@ -224,12 +235,23 @@ struct SurfSwell {
     /// what makes the back and forth easy to see.
     private static let surge: CGFloat = 1.8
 
+    // At the foot of the wave the swell banks up the same wall as the
+    // painted currents. Far out it stays level. Use one surface for both
+    // the moving edge and the direction and height of the foam it carries.
+    func restHeight(_ x: CGFloat) -> CGFloat {
+        guard banking > 0 else { return baseline }
+        let shore = SurfEdge.shore
+        let edge = shore.level(at: x)
+        return baseline + banking * (edge - 724)
+    }
+
     /// Where something floating `depth` below the edge has been carried, leaning with
     /// the slope beneath it.
     func carry(_ x: CGFloat, depth: CGFloat, _ phase: CGFloat) -> CATransform3D {
         let place: CGFloat = x + Self.surge * height * pull(x, phase)
-        let y: CGFloat = baseline + depth - height * level(place, phase)
-        let slope: CGFloat = height * (level(place - 9, phase) - level(place + 9, phase)) / 18
+        func surface(_ x: CGFloat) -> CGFloat { restHeight(x) - height * level(x, phase) }
+        let y = surface(place) + depth
+        let slope = (surface(place + 9) - surface(place - 9)) / 18
         return CATransform3DRotate(CATransform3DMakeTranslation(place, y, 0), atan(slope), 0, 0, 1)
     }
 
@@ -245,7 +267,7 @@ struct SurfSwell {
 
     func paths(_ phase: CGFloat, base: CGFloat) -> Frame {
         let lifts = columns.map { level($0.x, phase) }
-        let top = columns.indices.map { CGPoint(x: columns[$0].x, y: baseline - height * lifts[$0]) }
+        let top = columns.indices.map { CGPoint(x: columns[$0].x, y: restHeight(columns[$0].x) - height * lifts[$0]) }
         /// Light hanging from the edge: none in a trough, deepest under the highest water.
         func lit(_ reach: CGFloat, from trough: CGFloat, to peak: CGFloat) -> CGPath {
             let under = columns.indices.map { i -> CGPoint in
@@ -260,9 +282,30 @@ struct SurfSwell {
         face.addLine(to: CGPoint(x: face.currentPoint.x, y: base))
         face.addLine(to: CGPoint(x: top[1].x, y: base))
         face.closeSubpath()
+        // Broken, receding reflections follow the *same* moving surface.
+        // Several small ribbons can share a layer and its existing path clock.
+        func brokenLight() -> CGPath {
+            let path = CGMutablePath()
+            path.addPath(lit(crest, from: 0.12, to: 0.9))
+            for row in 1...2 {
+                let drift = CGFloat(row) * 13
+                let above = top.indices.map { i -> CGPoint in
+                    let spread = surfDrift(columns[i].x / (height * 3) + drift, 208)
+                    let y = top[i].y + height * (CGFloat(row) * 0.42 + spread * 0.38)
+                    return CGPoint(x: top[i].x, y: y)
+                }
+                let below = top.indices.map { i -> CGPoint in
+                    let grain = surfDrift(columns[i].x / (height * 1.9) + drift, 207)
+                    let energy = surfEase(lifts[i] + grain, 0.55, 1.36)
+                    return CGPoint(x: top[i].x, y: above[i].y + 0.45 * crest * energy)
+                }
+                path.addPath(Self.band(above, below))
+            }
+            return path
+        }
         let tiers: [CGFloat] = glow > 0 ? [glow, 0.42 * glow] : []
         return Frame(face: face, glow: tiers.map { lit($0, from: -0.45, to: 0.85) },
-                     crest: crest > 0 ? lit(crest, from: 0.1, to: 0.85) : nil)
+                     crest: crest > 0 ? brokenLight() : nil)
     }
 
     private static func band(_ top: [CGPoint], _ under: [CGPoint]) -> CGPath {
@@ -301,11 +344,11 @@ extension SurfSwell {
                                   seed: 31, span: offshore)
     /// Across the bottom of the window. Its deepest trough stays just in view, so there
     /// is always an edge there to watch.
-    static let near = SurfSwell(baseline: 750, height: 15, stretch: 1, period: 32, crest: 3, glow: 15, step: 14,
-                                seed: 40)
+    static let near = SurfSwell(baseline: 750, height: 18, stretch: 1, period: 32, crest: 2.6, glow: 22, step: 14,
+                                seed: 40, banking: 0.26)
     /// Closest of all. Only its crests rise into the window.
     static let nearest = SurfSwell(baseline: 763, height: 10, stretch: 1.3, period: 37, crest: 2.2, step: 16,
-                                   seed: 50)
+                                   seed: 50, banking: 0.12)
 
     static let all = [horizon, outside, inside, near, nearest]
 

@@ -385,7 +385,8 @@ struct RecorderCaptureOutlineTests {
             // Chained before the fill and the clip: above the card colour, beneath
             // every control and transcript line, and inside the card's silhouette.
             let outline = try #require(card.range(of: "RecorderCaptureOutline(shape:"))
-            let fill = try #require(card.range(of: "RecorderPanelAppearance.pausedBackground"))
+            let fill = try #require(card.range(of: name == "MiniRecorderView"
+                ? "MiniRecorderGlass(shape: cardShape" : "RecorderPanelAppearance.pausedBackground"))
             let clip = try #require(card.range(of: ".clipShape("))
             #expect(outline.lowerBound < fill.lowerBound && fill.lowerBound < clip.lowerBound)
         }

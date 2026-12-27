@@ -572,7 +572,7 @@ struct RecorderResponsivenessTests {
         let panel = MiniRecorderPanel(contentRect: .zero)
         // This live session lights the Recording Outline along the card's bottom edge.
         // RecorderCaptureOutlineTests covers that ring; a private suite turns it off
-        // here so this geometry check still samples the black card body.
+        // here so this geometry check still samples the card backing.
         let outlineSuiteName = "AgentFlowTests.MiniBottom.\(UUID().uuidString)"
         let outlineOff = try #require(UserDefaults(suiteName: outlineSuiteName))
         outlineOff.set(false, forKey: RecorderCaptureOutlinePreference.preferenceKey)
@@ -596,12 +596,14 @@ struct RecorderResponsivenessTests {
         #expect(abs(panel.frame.height - 200 * scale) <= 1)
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        // Native AppKit pixels, not inferred host geometry: the black capsule
+        // Native AppKit pixels, not inferred host geometry: the glass capsule
         // must reach the host's bottom centre after SwiftUI's asynchronous resize.
         let pixel = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2,
                                                 y: bitmap.pixelsHigh - 1)?.usingColorSpace(.deviceRGB))
-        #expect(pixel.alphaComponent > 0.95)
-        #expect(max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.1)
+        // The window server supplies the refracted view behind the card.
+        // AppKit's backing alone must reach the bottom, with the dark scrim.
+        #expect(pixel.alphaComponent >= 0.45)
+        #expect(max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.25)
         let image = try #require(bitmap.representation(using: .png, properties: [:]))
         try image.write(to: URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("MiniRecorder-bottom.png"))
