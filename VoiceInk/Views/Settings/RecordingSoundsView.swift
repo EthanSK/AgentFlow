@@ -43,6 +43,7 @@ struct RecordingSoundsView: View {
     @ObservedObject private var sounds = CustomSoundManager.shared
     @ObservedObject private var gongRoom: GongRoomExtension
     @ObservedObject private var media = MediaController.shared
+    @ObservedObject private var lengths = SoundLengths.shared
     @State private var settings = false
     @State private var starError = false
     @State private var search = ""
@@ -112,6 +113,7 @@ struct RecordingSoundsView: View {
     private func refresh() {
         gongRoom.setupIfNeeded()
         library.reload()
+        lengths.refresh()
     }
 
     private var panel: RoundedRectangle {
@@ -199,6 +201,12 @@ struct RecordingSoundsView: View {
                     .help("Go back to Gong Room or the sounds set in Audio for both.")
                     .accessibilityIdentifier("recordingSounds.resetBoth")
             }
+            Toggle("Longer sounds for longer messages", isOn: Binding(
+                get: { lengths.isOn },
+                set: { saveFailed = !lengths.setOn($0) }
+            ))
+            .help("Start sounds go by your recent recordings. Gong Room uses this for Codex sends too.")
+            .accessibilityIdentifier("recordingSounds.matchLength")
             if library.chosenCount(.start) > 0, sounds.isSoundEnabled(for: .start), media.isSystemMuteEnabled {
                 Text("Mute Audio While Recording is on in Audio, so start sounds get cut short.")
                     .settingsDescription()

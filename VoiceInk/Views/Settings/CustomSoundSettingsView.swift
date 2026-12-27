@@ -57,7 +57,7 @@ struct CustomSoundSettingsView: View {
 
             Button {
                 if type == .start {
-                    SoundManager.shared.playStartSound()
+                    SoundManager.shared.playStartSound(matchingLength: false)
                 } else {
                     SoundManager.shared.playStopSound()
                 }

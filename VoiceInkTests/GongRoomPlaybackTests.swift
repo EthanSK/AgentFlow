@@ -134,7 +134,7 @@ struct GongRoomPlaybackTests {
             contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                 .deletingLastPathComponent().appending(path: "VoiceInk/SoundManager.swift"),
             encoding: .utf8)
-        let start = try #require(source.range(of: "func playStartSound()"))
+        let start = try #require(source.range(of: "func playStartSound("))
         let stop = try #require(source.range(of: "func playStopSound("))
         let escape = try #require(source.range(of: "func playEscSound()"))
         #expect(source[start.lowerBound..<stop.lowerBound]

@@ -21,6 +21,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     private var escSound: AVAudioPlayer?
     private var customStartSound: AVAudioPlayer?
     private var customStopSound: AVAudioPlayer?
+    /// A player stops as soon as nothing holds it, so keep the one each role is playing.
+    private var fitted: [Sound: AVAudioPlayer] = [:]
 
     /// Tests pass their own queue and `ring` to follow each sound without playing it. — Claude Opus 5.6
     init(
@@ -42,7 +44,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         customStartURL: URL?,
         customStopURL: URL?,
         gongRoom: GongRoomLibrary? = nil,
-        recordingSounds: RecordingSoundPlan? = nil
+        recordingSounds: RecordingSoundPlan? = nil,
+        startLength: @escaping SoundLengths.Lookup = { nil }
     ) {
         queue.async { [weak self] in
             guard let self else { return }
@@ -52,7 +55,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             self.escSound = self.makePlayer(from: defaultEscURL, volume: 0.3)
             // Keep the usual sounds loaded with Gong Room on. They step in if it goes missing.
             self.reloadCustomSoundsOnQueue(startURL: customStartURL, stopURL: customStopURL)
-            self.recordings.prepare(recordingSounds)
+            self.recordings.prepare(recordingSounds, startLength: startLength())
             self.gongs.prepare(from: gongRoom)
         }
     }
@@ -67,12 +70,16 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         queue.async { [weak self] in self?.recordings.audition(url, selection: selection, gongCents: gongCents) }
     }
 
-    func playStartSound(gongRoom: GongRoomLibrary? = nil) {
-        play(.start, gongRoom: gongRoom)
+    func prepareStartSound(length: @escaping SoundLengths.Lookup) {
+        queue.async { [weak self] in self?.recordings.prepareStart(length: length()) }
     }
 
-    func playStopSound(gongRoom: GongRoomLibrary? = nil) {
-        play(.stop, gongRoom: gongRoom)
+    func playStartSound(gongRoom: GongRoomLibrary? = nil, length: @escaping SoundLengths.Lookup = { nil }) {
+        play(.start, gongRoom: gongRoom, length: length)
+    }
+
+    func playStopSound(gongRoom: GongRoomLibrary? = nil, length: @escaping SoundLengths.Lookup = { nil }) {
+        play(.stop, gongRoom: gongRoom, length: length)
     }
 
     func playEscSound() {
@@ -102,15 +109,17 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         customStopSound = makePlayer(from: stopURL, volume: 0.4)
     }
 
-    private func play(_ sound: Sound, gongRoom: GongRoomLibrary? = nil) {
+    private func play(_ sound: Sound, gongRoom: GongRoomLibrary? = nil,
+                      length lookup: @escaping SoundLengths.Lookup = { nil }) {
         queue.async { [weak self] in
             guard let self else { return }
 
             // AVAudioPlayer can confirm accepting playback, never audibility.
             // Never log the chosen clip, file path or recording contents.
             let role = sound.rawValue
+            let length = lookup()
             if sound != .esc {
-                switch self.recordings.play(start: sound == .start) {
+                switch self.recordings.play(start: sound == .start, length: length) {
                 case .accepted:
                     self.logger.notice("cue \(role, privacy: .public) selection accepted")
                     return
@@ -124,7 +133,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                 }
             }
             if let gongRoom {
-                switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start) {
+                switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start, length: length) {
                 case .struck(let name):
                     self.logger.notice("cue \(role, privacy: .public) gong accepted")
                     self.gongStruck(name)
@@ -148,8 +157,14 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             }
 
             for player in [custom, standard].compactMap({ $0 }) {
-                if player.currentTime != 0 { player.currentTime = 0 }
-                if self.ring(player) {
+                // Someone's own sound follows the same rule as a chosen one. If it can't be
+                // fitted, the original plays. — Claude Opus 5.6
+                let shaped = length.flatMap { self.fit(player, to: $0) }
+                if shaped == nil, player.currentTime != 0 { player.currentTime = 0 }
+                if self.ring(shaped ?? player) {
+                    // Only a sound that was accepted may cut off the last one.
+                    if shaped != nil, player.isPlaying { player.stop() }
+                    self.fitted[sound] = shaped
                     self.logger.notice("cue \(role, privacy: .public) audio setting accepted")
                     return
                 }
@@ -157,6 +172,13 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             }
             self.logger.error("cue \(role, privacy: .public) no playback started")
         }
+    }
+
+    private func fit(_ player: AVAudioPlayer, to length: SoundLength) -> AVAudioPlayer? {
+        guard let url = player.url, let wav = try? SoundShaper.wav(from: url, as: .cue, for: length),
+              let shaped = try? AVAudioPlayer(data: wav) else { return nil }
+        shaped.volume = player.volume
+        return shaped
     }
 
     private func makePlayer(from url: URL?, volume: Float) -> AVAudioPlayer? {

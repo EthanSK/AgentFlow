@@ -18,6 +18,14 @@ final class GongRoomPlayer: @unchecked Sendable {
     /// same three seconds. A stop gong has nothing to talk over and rings out. — Claude Opus 5.6
     static let startRing: TimeInterval = 2
     static let startFade: TimeInterval = 1
+    static let startLimit = startRing + startFade
+
+    /// A start gong fitted to your recordings already ends in time. This is for one that
+    /// rings in full, because matching is off or its sound couldn't be fitted. — Claude Opus 5.6
+    static func needsStartFade(_ player: AVAudioPlayer, length: SoundLength?) -> Bool {
+        // A lower pitch makes a fitted gong a little longer.
+        length == nil || player.duration > startLimit + 0.1
+    }
 
     private struct Loaded {
         let library: GongRoomLibrary
@@ -40,7 +48,8 @@ final class GongRoomPlayer: @unchecked Sendable {
 
     /// Strikes a gong that is starred right now. A gong loaded earlier only counts if
     /// it still has its star. — Claude Opus 5.6
-    func strike(from library: GongRoomLibrary, beforeSpeech: Bool, id: String? = nil) -> Outcome {
+    func strike(from library: GongRoomLibrary, beforeSpeech: Bool, id: String? = nil,
+                length: SoundLength? = nil) -> Outcome {
         dispatchPrecondition(condition: .onQueue(queue))
         do {
             let selection = try library.selection(all: id != nil)
@@ -55,14 +64,17 @@ final class GongRoomPlayer: @unchecked Sendable {
                 next = nil
             }
             let gong = try next ?? load(from: library, gongs: eligible)
-            gong.player.volume = selection.volume
-            guard ring(gong.player) else { throw CocoaError(.fileReadUnknown) }
+            // Fit the strike that was already chosen. If that fails, ring it in full rather
+            // than lose the gong. — Claude Opus 5.6
+            let player = length.flatMap { fitted(gong, in: library, beforeSpeech: beforeSpeech, length: $0) } ?? gong.player
+            player.volume = selection.volume
+            guard ring(player) else { throw CocoaError(.fileReadUnknown) }
             // A refused strike must not cut off the previous one.
             if let ringing { fade(ringing, over: 0.25) }
-            ringing = gong.player
+            ringing = player
             striker.played(gong.strike)
             logger.info("Gong struck id=\(gong.strike.gong, privacy: .public) hit=\(gong.strike.hit, privacy: .public) cents=\(gong.strike.cents, privacy: .public)")
-            if beforeSpeech { endBeforeSpeech(gong.player) }
+            if beforeSpeech, Self.needsStartFade(player, length: length) { endBeforeSpeech(player) }
             queue.async { [weak self] in self?.prepare(from: library) }
             return .struck(gong.gong.name)
         } catch {
@@ -90,6 +102,14 @@ final class GongRoomPlayer: @unchecked Sendable {
         let player = try AVAudioPlayer(data: GongTuning.retuned(wav, cents: strike.cents) ?? wav)
         player.prepareToPlay()
         return Loaded(library: library, gong: gong, strike: strike, player: player)
+    }
+
+    private func fitted(_ gong: Loaded, in library: GongRoomLibrary, beforeSpeech: Bool,
+                        length: SoundLength) -> AVAudioPlayer? {
+        let url = library.sound(for: gong.gong.strikes[gong.strike.hit])
+        guard let wav = try? SoundShaper.wav(from: url, as: .gong(most: beforeSpeech ? Self.startLimit : .infinity),
+                                             for: length) else { return nil }
+        return try? AVAudioPlayer(data: GongTuning.retuned(wav, cents: gong.strike.cents) ?? wav)
     }
 
     private func endBeforeSpeech(_ player: AVAudioPlayer) {

@@ -23,6 +23,7 @@ class SoundManager: ObservableObject {
     private func setupSounds() {
         let customSoundManager = CustomSoundManager.shared
         RecordingSoundLibrary.shared.refreshRoomIfNeeded()
+        SoundLengths.shared.refresh()
         playbackEngine.setup(
             defaultStartURL: customSoundManager.builtInSoundURL(for: .start),
             defaultStopURL: customSoundManager.builtInSoundURL(for: .stop),
@@ -30,7 +31,8 @@ class SoundManager: ObservableObject {
             customStartURL: customSoundManager.getCustomSoundURL(for: .start),
             customStopURL: customSoundManager.getCustomSoundURL(for: .stop),
             gongRoom: GongRoomExtension.shared.activeLibrary,
-            recordingSounds: RecordingSoundLibrary.shared.plan
+            recordingSounds: RecordingSoundLibrary.shared.plan,
+            startLength: SoundLengths.shared.start
         )
     }
 
@@ -44,16 +46,28 @@ class SoundManager: ObservableObject {
 
     // Gong Room only changes which start or stop sound plays. None still means none,
     // and the error sound below never becomes a gong.
-    func playStartSound() {
+    /// Test in Audio Settings plays the sound in full, like the other previews. — Claude Opus 5.6
+    func playStartSound(matchingLength: Bool = true) {
         guard CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }
-        playbackEngine.playStartSound(gongRoom: GongRoomExtension.shared.activeLibrary)
+        var length: SoundLengths.Lookup = { nil }
+        if matchingLength { length = SoundLengths.shared.start }
+        playbackEngine.playStartSound(gongRoom: GongRoomExtension.shared.activeLibrary, length: length)
     }
 
-    func playStopSound(hasCapturedAudio: Bool = true) {
+    /// `seconds` is how long this finished recording was. Leave it out to play in full. — Claude Opus 5.6
+    func playStopSound(hasCapturedAudio: Bool = true, seconds: TimeInterval = 0) {
         // Ethan's "speech end sends" keep their feedback; a typing-only finish is
         // silent. Use this finished job's capture history, never the next live mic.
         guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .stop) else { return }
-        playbackEngine.playStopSound(gongRoom: GongRoomExtension.shared.activeLibrary)
+        playbackEngine.playStopSound(gongRoom: GongRoomExtension.shared.activeLibrary,
+                                     length: SoundLengths.shared.stop(after: seconds))
+    }
+
+    /// Call once per finished recording, even when its stop sound is off or it went
+    /// straight to Codex, so the next start follows how you've been speaking. — Claude Opus 5.6
+    func recordingFinished(seconds: TimeInterval) {
+        SoundLengths.shared.remember(seconds)
+        playbackEngine.prepareStartSound(length: SoundLengths.shared.start)
     }
 
     func playEscSound() {

@@ -240,6 +240,7 @@ struct VoiceInkApp: App {
         Task {
             await migrationTask?.value
             TranscriptionAutoCleanupService.shared.startMonitoring(modelContext: mainContext)
+            await SoundLengths.shared.load(from: resolvedContainer)
         }
     }
 

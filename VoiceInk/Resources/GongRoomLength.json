@@ -1,0 +1,12 @@
+{
+  "about": "How message length sets sound length. Gong Room and Agent Flow both read this file, so change it here. scripts/message_length.py explains each number. The starting values are round guesses for a new install, not anyone's messages.",
+  "history": 2000,
+  "recent": 20,
+  "fade": 0.6,
+  "gong": {"shortest": 1.5, "share": 0.4},
+  "cue": {"shortest": 0.55, "longest": 1.8, "limit": 1.5},
+  "starting": {
+    "seconds": [2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 20, 25, 30, 35, 45, 60, 75, 90, 120, 180],
+    "words": [3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 75, 90, 110, 140, 180, 220, 300, 400, 600]
+  }
+}

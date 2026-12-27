@@ -238,7 +238,9 @@ final class RecordingSoundPlayer {
         let url: URL
         let take: URL
         let player: AVAudioPlayer
+        let length: SoundLength?
     }
+    private var startLength: SoundLength?
     private var lastTake: [URL: URL] = [:]
     private var plan: RecordingSoundPlan?
     private var loaded: [Bool: Hit] = [:]
@@ -255,10 +257,19 @@ final class RecordingSoundPlayer {
         self.ring = ring
     }
 
-    func prepare(_ next: RecordingSoundPlan?) {
+    func prepare(_ next: RecordingSoundPlan?, startLength: SoundLength? = nil) {
         plan = next
+        self.startLength = startLength
         loaded.removeAll()
         for start in [true, false] { prepareNext(start: start) }
+    }
+
+    /// A finished recording can change how long the next start should be. Fit it now, so
+    /// pressing record still plays something ready. — Claude Opus 5.6
+    func prepareStart(length: SoundLength?) {
+        guard length != startLength else { return }
+        startLength = length
+        prepareNext(start: true)
     }
 
     private func prepareNext(start: Bool) {
@@ -273,16 +284,21 @@ final class RecordingSoundPlayer {
                 if lastTake[url] == url || (lastTake[url] == nil && Bool.random()) { takes.reverse() }
             }
             for take in takes {
-                if let player = load(take, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[url]) {
-                    loaded[start] = Hit(url: url, take: take, player: player)
+                let length = start ? startLength : nil
+                if let player = load(take, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[url],
+                                     start: start, length: length) {
+                    loaded[start] = Hit(url: url, take: take, player: player, length: length)
                     return
                 }
             }
         }
     }
 
-    private func load(_ url: URL, volume: Double, varyPitch: Bool, gongCents: Int?) -> AVAudioPlayer? {
-        guard let wav = try? Data(contentsOf: url) else { return nil }
+    private func load(_ url: URL, volume: Double, varyPitch: Bool, gongCents: Int?,
+                      start: Bool = false, length: SoundLength? = nil) -> AVAudioPlayer? {
+        let shape = gongCents == nil ? SoundShaper.Shape.cue : .gong(most: start ? GongRoomPlayer.startLimit : .infinity)
+        let shaped = length.flatMap { try? SoundShaper.wav(from: url, as: shape, for: $0) }
+        guard let wav = shaped ?? (try? Data(contentsOf: url)) else { return nil }
         let cents = Int.random(in: 2...(gongCents ?? 25)) * (Bool.random() ? 1 : -1)
         let audio = varyPitch ? GongTuning.retuned(wav, cents: cents) ?? wav : wav
         guard let player = try? AVAudioPlayer(data: audio), player.duration <= (gongCents == nil ? 3.1 : 30) else { return nil }
@@ -299,13 +315,23 @@ final class RecordingSoundPlayer {
 
     enum Outcome { case unselected, silent, accepted, unavailable }
 
-    func play(start: Bool) -> Outcome {
+    func play(start: Bool, length: SoundLength? = nil) -> Outcome {
         guard let plan, !(start ? plan.start : plan.stop).isEmpty else { return .unselected }
         if plan.volume == 0 { return .silent }
         defer { prepareNext(start: start) }
-        guard let hit = loaded.removeValue(forKey: start), ring(hit.player) else { return .unavailable }
+        guard let hit = loaded.removeValue(forKey: start) else { return .unavailable }
+        // A stop only learns how long you spoke now. Fit the same sound, and if that fails
+        // play the one already loaded. Only one of them ever reaches the speaker.
+        // — Claude Opus 5.6
+        var player = hit.player
+        if hit.length != length,
+           let fitted = load(hit.take, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[hit.url],
+                             start: start, length: length) {
+            player = fitted
+        }
+        guard ring(player) else { return .unavailable }
         preview?.stop()
-        playing.updateValue(hit.player, forKey: start)?.stop()
+        playing.updateValue(player, forKey: start)?.stop()
         last[start] = hit.url
         lastTake[hit.url] = hit.take
         // Let short effects finish. Fade a long gong under the next cue
@@ -314,8 +340,8 @@ final class RecordingSoundPlayer {
             other.setVolume(0, fadeDuration: 0.25)
             queue.asyncAfter(deadline: .now() + 0.27) { [weak other] in other?.stop() }
         }
-        if start && plan.alternate[hit.url] != nil {
-            queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak self, weak player = hit.player] in
+        if start && plan.alternate[hit.url] != nil && GongRoomPlayer.needsStartFade(player, length: length) {
+            queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak self, weak player] in
                 guard let self, let player, self.playing[start] === player, player.isPlaying else { return }
                 player.setVolume(0, fadeDuration: GongRoomPlayer.startFade)
                 self.queue.asyncAfter(deadline: .now() + GongRoomPlayer.startFade) { [weak player] in player?.stop() }

@@ -909,6 +909,7 @@ class TranscriptionPipeline {
             do {
                 try modelContext.save()
                 if didInsertSessionMetric {
+                    SoundManager.shared.recordingFinished(seconds: transcription.duration)
                     NotificationCenter.default.post(name: .sessionMetricsDidChange, object: nil)
                 }
                 NotificationCenter.default.post(name: .transcriptionCompleted, object: transcription)
@@ -1016,7 +1017,7 @@ class TranscriptionPipeline {
                 return
             }
             FocusLockService.shared.clearLock()
-            SoundManager.shared.playStopSound(hasCapturedAudio: hasCapturedAudio)
+            SoundManager.shared.playStopSound(hasCapturedAudio: hasCapturedAudio, seconds: transcription.duration)
             // The compact copy is safe only after the complete archive exists.
             // On save/preview failure copy every original word instead of a broken
             // link or an empty clipboard; History always keeps the full result.

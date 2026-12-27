@@ -119,9 +119,11 @@ If you’ve marked sounds **Good start** or **Good end** in the local preview, *
 
 **Sound Effects → Gong Room** is on by default. Agent Flow sets it up offline or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) library. If you use Gong Room with Codex, starring a gong also changes which gongs play when you send a message. Selecting **Start** or **Stop** leaves those stars alone.
 
-If you haven’t picked sounds for a recording action, Agent Flow uses Gong Room for that action. A start gong fades after two seconds so you can speak. A stop gong rings out. Turn Gong Room off to fall back to your usual sounds, or select **None** in Audio Settings to silence that action. Installing Agent Flow leaves your Codex hooks alone.
+**Longer sounds for longer messages** is on by default. A quick note ends with a short sound and a long one lets the gong ring out. Agent Flow compares each recording with your last 2,000, using only how many seconds they lasted. It can’t know how long you’ll speak when you press record, so start sounds go by your last 20 recordings. Short sounds play quicker or slower at the same pitch, and gongs fade early. Previews play in full. Gong Room uses the same switch for Codex sends.
 
-The sound packs come from [Gong Room](https://github.com/EthanSK/gong-room). Refresh them with 'python3 scripts/vendor-gong-room.py --source /path/to/gong-room' and verify the result with 'python3 scripts/vendor-gong-room.py --check'. Only the catalogue and WAV audio ship in Agent Flow.
+If you haven’t picked sounds for a recording action, Agent Flow uses Gong Room for that action. A start gong is over within three seconds so you can speak. Turn Gong Room off to fall back to your usual sounds, or select **None** in Audio Settings to silence that action. Installing Agent Flow leaves your Codex hooks alone.
+
+The sound packs come from [Gong Room](https://github.com/EthanSK/gong-room). Refresh them with 'python3 scripts/vendor-gong-room.py --source /path/to/gong-room' and verify the result with 'python3 scripts/vendor-gong-room.py --check'. Use '--length' instead of '--source' to refresh only the length settings. Only the catalogue, WAV audio and length settings ship in Agent Flow.
 
 ## Ethan's setup
 

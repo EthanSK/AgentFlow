@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the offline Agent Flow extension from the public Gong Room catalogue.
 Use --source /path/to/gong-room to refresh its data, or --check to verify it.
+Use --length /path/to/gong-room to refresh only how long sounds last, without new sounds.
 No star lists, agent code or user preferences are shipped. — GPT-6.3 Astra
 """
 import argparse
@@ -11,10 +12,18 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 DEST = Path(__file__).resolve().parents[1] / "VoiceInk/Resources"
 MANIFEST = DEST / "GongRoom.json"
+LENGTH = DEST / "GongRoomLength.json"
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def vendor_length(source):
+    """Gong Room owns these numbers. Copy them so recordings match Codex sends without it installed."""
+    policy = (source / "assets/length.json").read_bytes()
+    json.loads(policy)
+    LENGTH.write_bytes(policy)
 
 
 def vendor(source):
@@ -37,6 +46,7 @@ def vendor(source):
                         output.writestr(ZipInfo(wav), original.read(wav), compress_type=ZIP_DEFLATED)
         result["packs"].append({"file": audio.name,"sha256": digest(audio.read_bytes())})
     (DEST / "GongRoomCatalogue.json").write_bytes(catalogue)
+    vendor_length(source)
     MANIFEST.write_text(json.dumps(result, indent=2) + "\n")
 
 
@@ -57,6 +67,7 @@ def check():
                 expected.remove(member)
     if expected:
         raise ValueError("Missing sounds")
+    json.loads(LENGTH.read_bytes())
     print("Gong Room sound packs verified.")
 
 
@@ -65,7 +76,10 @@ if __name__ == "__main__":
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true")
     action.add_argument("--source", type=Path)
+    action.add_argument("--length", type=Path)
     args = parser.parse_args()
     if args.source:
         vendor(args.source)
+    if args.length:
+        vendor_length(args.length)
     check()
