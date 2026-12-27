@@ -21,7 +21,7 @@ enum PrimaryMouseForeground: Equatable {
     // URL of a standalone tool. An enclosing app bundle remains distinct.
     static func isStandalone(executable: URL?, bundleURL: URL?) -> Bool {
         guard let executable, executable.isFileURL, !executable.hasDirectoryPath else { return false }
-        return bundleURL == nil || bundleURL == executable
+        return bundleURL == nil || bundleURL?.standardizedFileURL == executable.standardizedFileURL
     }
 
     @MainActor static func classify(_ app: NSRunningApplication?) -> Self {

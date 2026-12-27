@@ -1,9 +1,5 @@
 # Learnings
 
-A real background-only AppKit fixture on macOS reported no identifier
-and a bundle URL equal to its executable URL. A nil-only test missed that
-case. Check the file URL shape independently of the active-session guard.
-
 ## 2026-12-27 — Foreground tools and refused Primary downs
 
 A nil bundle identifier alone cannot distinguish an unbundled AppKit tool
@@ -13,6 +9,11 @@ activation or socket press. Unknown, login, screen saver, sleep and inactive
 sessions stay closed. The normal edge log runs after admission, so its silence
 cannot establish whether a blocked down arrived. Use the rate-limited refusal
 log for safe desktop attempts. A listening socket only proves reachability.
+
+A background-only AppKit fixture reported no identifier. Its bundle and
+executable URLs compared unequal even though both pointed at the same file.
+Compare standardized file URLs. Verify the real metadata separately from
+the active-session guard. The fixture must stay in the background.
 
 ## 2026-12-27 — Gesture colours travel with the spoken words
 

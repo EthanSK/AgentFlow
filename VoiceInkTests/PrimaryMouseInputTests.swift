@@ -234,6 +234,8 @@ struct PrimaryMouseInputTests {
         let tool = URL(fileURLWithPath: "/tmp/example-helper", isDirectory: false)
         let app = URL(fileURLWithPath: "/Applications/Example.app", isDirectory: true)
         #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: tool))
+        let sameFile = URL(fileURLWithPath: "/tmp/./example-helper", isDirectory: false)
+        #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: sameFile))
         #expect(PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: nil))
         #expect(!PrimaryMouseForeground.isStandalone(executable: tool, bundleURL: app))
         #expect(!PrimaryMouseForeground.isStandalone(executable: app, bundleURL: app))
