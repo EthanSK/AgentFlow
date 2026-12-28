@@ -27,6 +27,8 @@ private final class FakeSelectionProbe: LiveSelectionAccessibilityProbe {
     var hitTargets: [(point: CGPoint, element: Int)] = []
     var expireAfterRoleReads: Int?
     private(set) var selectionReads: [Int] = []
+    var transientFrames: Set<Int> = []
+    private(set) var frameReads: [Int: Int] = [:]
     private(set) var roleReads = 0
     private(set) var hitTests: [CGPoint] = []
     var markerRangeTexts: [String: String] = [:]
@@ -72,7 +74,11 @@ private final class FakeSelectionProbe: LiveSelectionAccessibilityProbe {
         nodes.filter { $0.value.parent == element }.map(\.key).sorted()
     }
 
-    func frame(of element: Int) -> CGRect? { nodes[element]?.frame }
+    func frame(of element: Int) -> CGRect? {
+        frameReads[element, default: 0] += 1
+        if transientFrames.contains(element), frameReads[element] != 1 { return nil }
+        return nodes[element]?.frame
+    }
 
     func formulaText(of element: Int) -> String? { nodes[element]?.formulaText }
 
@@ -1262,6 +1268,34 @@ struct LiveSelectionFallbackTests {
             #expect(result.candidate?.tier != .pointerFormula)
             #expect(result.formulaLookup == "triple-no-formula")
         }
+    }
+
+    @Test func codexTripleClickChecksChangingBlocksOnceAndStopsAtTwo() {
+        let probe = FakeSelectionProbe()
+        addTripleClickParagraph(to: probe)
+        probe.hitTargets = [(onFormula, 2)]
+        // A changing AX tree used to invalidate the lazy filter's index range.
+        // A chat container may itself have words and a formula. Never read it.
+        for id in 7...10 {
+            probe.nodes[id] = .init(parent: 2, frame: CGRect(x: 100, y: id * 80, width: 700, height: 60))
+            probe.transientFrames.insert(id)
+        }
+        let result = precisionResolve(probe, tripleClick(at: onFormula))
+        #expect(result.candidate?.tier != .pointerFormula)
+        #expect(probe.frameReads[7] == 1)
+        #expect(probe.frameReads[8] == 1)
+        #expect(probe.frameReads[9] == nil)
+        #expect(probe.frameReads[10] == nil)
+    }
+
+    @Test func codexTripleClickSkipsAnUnmeasurableContainer() {
+        let probe = FakeSelectionProbe()
+        addTripleClickParagraph(to: probe)
+        probe.nodes[7] = .init(parent: 2)
+        probe.hitTargets = [(onFormula, 2)]
+        let result = precisionResolve(probe, tripleClick(at: onFormula))
+        #expect(result.candidate?.tier != .pointerFormula)
+        #expect(result.formulaLookup == "triple-no-formula")
     }
 
     @Test func codexTripleClickLeavesLinesWithoutAFormulaAlone() {

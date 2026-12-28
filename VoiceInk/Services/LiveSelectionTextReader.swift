@@ -824,18 +824,25 @@ struct LiveSelectionAccessibilityResolver<Probe: LiveSelectionAccessibilityProbe
         let role = probe.role(of: element)
         guard role == kAXGroupRole || role == "AXHeading", probe.subrole(of: element) == nil,
               let frame = probe.frame(of: element), frame.contains(point) else { return false }
-        let children = probe.children(of: element)
-        // Lazy so a chat of hundreds of blocks stops at its second one.
-        let fullWidthBlocks = children.lazy.filter { child in
-            probe.role(of: child) == kAXGroupRole
-                && probe.subrole(of: child) != LiveSelectionReadPolicy.formulaSubrole
-                && (probe.frame(of: child)?.width ?? 0) >= frame.width * 0.9
+        // Codex can replace Accessibility nodes during a triple click. A lazy
+        // filter used by prefix(2) can read a different start index on its second
+        // pass and trap in Swift. Check each child once, stopping at two blocks.
+        var foundBlock = false
+        var hasInlineContent = false
+        for child in probe.children(of: element) {
+            guard !probe.isExpired else { return false }
+            let childRole = probe.role(of: child)
+            if childRole == kAXStaticTextRole || probe.subrole(of: child) == LiveSelectionReadPolicy.formulaSubrole {
+                hasInlineContent = true
+            } else if childRole == kAXGroupRole {
+                guard let childFrame = probe.frame(of: child) else { return false }
+                if childFrame.width >= frame.width * 0.9 {
+                    if foundBlock { return false }
+                    foundBlock = true
+                }
+            }
         }
-        guard fullWidthBlocks.prefix(2).count < 2 else { return false }
-        return children.contains { child in
-            probe.role(of: child) == kAXStaticTextRole
-                || probe.subrole(of: child) == LiveSelectionReadPolicy.formulaSubrole
-        }
+        return hasInlineContent && !probe.isExpired
     }
 
     /// Keeps this to lines with a formula: Codex's own selection works on the rest.
