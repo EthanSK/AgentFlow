@@ -275,7 +275,7 @@ struct SurfDayTests {
             }
             for x: CGFloat in [40, 333, 871] { #expect(abs(swell.level(x, 0) - swell.level(x, 1)) < 0.0001) }
 
-            // The old bottom row put a crest every 382 points at the same height.
+            // Even the classic rolling rows vary their crest height and spacing.
             var crests: [CGFloat] = [], heights: [CGFloat] = []
             for i in 1..<3000 {
                 let x = CGFloat(i) * 2
@@ -289,6 +289,27 @@ struct SurfDayTests {
             #expect((heights.max() ?? 0) - (heights.min() ?? 0) > 0.3)
         }
         #expect(Set(SurfSwell.all.map(\.period)).count == SurfSwell.all.count)
+    }
+
+    // Two points on each original curve, sampled before the sky redesign.
+    // Restore the distinctive roll without straightening the newer bank. — GPT-6.3 Astra
+    @Test func originalRollsReturnAtTheFrontAndBack() throws {
+        for (row, period, height, first, second): (SurfSwell, Double, CGFloat, CGFloat, CGFloat) in [
+            (.inside, 13.7, 16, -0.576827713, -0.050092588),
+            (.nearest, 9.1, 23, 1.170399210, -0.424539277)
+        ] {
+            #expect(row.period == period)
+            #expect(row.height == height)
+            #expect(abs(row.level(390, 0.25) - first) < 0.00001)
+            #expect(abs(row.level(635, 0.60) - second) < 0.00001)
+            let frame = row.paths(0.25, base: 810)
+            let lip = try #require(frame.crest)
+            #expect(!lip.isEmpty && frame.glow.count == 1)
+            let x = CGFloat(390)
+            let surface = row.restHeight(x) - row.height * first
+            #expect(lip.contains(CGPoint(x: x, y: surface + 0.35)))
+            #expect(!lip.contains(CGPoint(x: x, y: surface - 0.35)))
+        }
     }
 
     /// Visits the open water at moments spread over a whole loop.
@@ -375,7 +396,12 @@ struct SurfDayTests {
             #expect(CATransform3DEqualToTransform(places[0], patch.transform))
 
             let xs = places.map { $0.m41 }
-            let steps = zip(xs, xs.dropFirst()).map { $1 - $0 }
+            // Compare the same 32 seconds of motion on both rows. The original
+            // distant wave completes its entire loop in just 13.7 seconds.
+            let frameCount = xs.count - 1
+            let last = Int(32 / clip.duration * Double(frameCount))
+            let trace = (0...last).map { xs[$0 % frameCount] }
+            let steps = zip(trace, trace.dropFirst()).map { $1 - $0 }
             let turns = zip(steps, steps.dropFirst()).filter { $0 * $1 < 0 }.count
             #expect(xs.first == xs.last && turns > 6)
             #expect((xs.max() ?? 0) - (xs.min() ?? 0) > swell.height)

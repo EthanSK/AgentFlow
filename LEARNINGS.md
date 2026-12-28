@@ -2,6 +2,12 @@
 
 ---
 **Date** 2026-12-28
+**Trigger** The original rolling crests at the front and back were lost when the surface lighting changed.
+**Fix** Keep the two profiles from `a9b17c80` on the existing wave and foam clocks. Let the new shoreline set the local height and the current sky set the light.
+**Check** Compare foam reversals over equal elapsed time. A 13.7 second loop can move more often per second than a 35 second loop even with fewer turns in one cycle. Check the rendered edges during the day, at sunset and at night.
+
+---
+**Date** 2026-12-28
 **Trigger** A dark rectangle crossed the wave behind the sidebar and ended below Settings.
 **Cause** AppSidebar applied a masked gradient to the entire list and extended it 49 points into the open water.
 **Fix** Keep contrast local to the letters. Preserve selected and hovered row treatments. Check the empty gutter against the same backdrop outside the list in both appearances and inspect real surf behind the text.
