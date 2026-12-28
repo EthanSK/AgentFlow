@@ -16,7 +16,7 @@ struct GongRoomPlaybackTests {
         var last: GongStrike?
         var lastOnGong: [String: GongStrike] = [:]
         for _ in 0..<300 {
-            let strike = try #require(striker.next(from: gongs, using: &generator))
+            let strike = try #require(striker.next(from: gongs, varyPitch: true, using: &generator))
             #expect(strike.gong != last?.gong)
             #expect((2...12).contains(abs(strike.cents)))
             if let previous = lastOnGong[strike.gong] {
@@ -31,6 +31,7 @@ struct GongRoomPlaybackTests {
         // One star still alternates its two recordings.
         let only = Array(gongs.prefix(1))
         let first = try #require(striker.next(from: only, using: &generator))
+        #expect(first.cents == 0)
         striker.played(first)
         #expect(striker.next(from: only, using: &generator)?.hit == 1 - first.hit)
     }
@@ -163,7 +164,8 @@ struct GongRoomPlaybackTests {
         var picks = library.selection
         picks.usePicks(from: library.clips)
         picks.volume = 0.4
-        picks.varyPitch = false
+        #expect(!picks.varyPitch)
+        picks.varyPitch = true
         #expect(library.apply(picks))
         #expect(changes == 1)
         let restored = RecordingSoundLibrary(folder: folder, defaults: defaults) {}
@@ -275,7 +277,20 @@ struct GongRoomPlaybackTests {
         #expect(try room.library.selection().gongs.map(\.id) == ["B"])
         let gong = try #require(library.clips.first { $0.id == "gong_A" })
         try library.star(gong, on: true)
+        #expect(try room.library.selection().gongs.map(\.id) == ["B"])
+        try library.setSend(gong, on: true)
         #expect(try room.library.selection().gongs.map(\.id) == ["A", "B"])
+        try library.star(gong, on: false)
+        library.reload()
+        let unstarred = try #require(library.clips.first { $0.id == "gong_A" })
+        #expect(!unstarred.favourite && unstarred.codexSend == true)
+        try library.setSend(unstarred, on: false)
+        try library.setSend(unstarred, on: true)
+        let selected = try #require(library.clips.first { $0.id == "gong_A" })
+        #expect(selected.favourite)
+        try library.setSend(selected, on: false)
+        #expect(library.clips.first { $0.id == "gong_A" }?.favourite == true)
+        #expect(try room.library.selection().gongs.map(\.id) == ["B"])
         #expect(library.selection == selection)
     }
 
@@ -295,6 +310,7 @@ struct GongRoomPlaybackTests {
         var picks = library.selection
         picks.usePicks(from: library.clips)
         #expect(picks.stop == ["gong_C"])
+        #expect(library.clips.first { $0.id == "gong_C" }?.favourite == true)
         #expect(library.selection.stop.isEmpty)
         #expect(try !room.library.selection().hasStars)
     }

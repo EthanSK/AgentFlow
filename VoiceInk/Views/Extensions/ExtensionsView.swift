@@ -47,7 +47,7 @@ struct GongRoomSettings: View {
                 Text("Gong Room")
                     .font(.system(size: 19, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
-                Text("Play a starred gong when Start or Stop has no sounds selected.")
+                Text("Play a gong when Start or Stop has no sounds selected.")
                     .settingsDescription()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,7 +66,7 @@ struct GongRoomSettings: View {
     private func gongRows(playing: Int, total: Int, hasStars: Bool) -> some View {
         LabeledContent("Gongs") {
             HStack(spacing: 10) {
-                Text(hasStars ? "\(playing) of \(total) starred" : "\(playing) until you star your own")
+                Text(hasStars ? "\(playing) of \(total) selected" : "\(playing) until you choose your own")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
@@ -77,10 +77,10 @@ struct GongRoomSettings: View {
             Text(verbatim: gongRoom.lastGong ?? String(localized: "None yet"))
         }
 
-        Text("Gong stars are shared with Gong Room and Codex. Selecting Start or Stop only changes Agent Flow.")
+        Text("Gong Room uses the gongs you choose for Codex send. Start and Stop only change Agent Flow.")
             .settingsDescription()
         if gongRoom.enabled && playing == 0 {
-            Text("There are no starred gongs to play.").settingsDescription()
+            Text("Choose a gong for Codex send to hear it here.").settingsDescription()
         }
         DisclosureGroup("About Gong Room") {
             HStack {

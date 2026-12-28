@@ -124,7 +124,7 @@ struct GongStrike: Equatable, Sendable {
 }
 
 /// Picks strikes the way Gong Room does for Codex sends: a different gong each
-/// time, its other variation when it comes round again, and a small pitch change.
+/// time, its other variation when it comes round again, and an optional pitch change.
 /// — Claude Opus 5.6
 struct GongStriker {
     private var last: GongStrike?
@@ -137,12 +137,14 @@ struct GongStriker {
         lastOnGong[strike.gong] = strike
     }
 
-    func next(from gongs: [GongRoomLibrary.Gong],
+    func next(from gongs: [GongRoomLibrary.Gong], varyPitch: Bool = false,
               using generator: inout some RandomNumberGenerator) -> GongStrike? {
         let others = gongs.filter { $0.id != last?.gong }
         guard let gong = (others.isEmpty ? gongs : others).randomElement(using: &generator) else { return nil }
         let previous = lastOnGong[gong.id]
         let hit = previous.map { 1 - $0.hit } ?? Int.random(in: 0...1, using: &generator)
+        // “Vary pitch” is optional even for the fallback gongs. A and B are separate recordings.
+        guard varyPitch else { return GongStrike(gong: gong.id, hit: hit, cents: 0) }
         let apart = min(6, Double(gong.cents) / 2)
         let drifts = (-gong.cents...gong.cents).filter { cents in
             guard abs(cents) >= 2 else { return false }
