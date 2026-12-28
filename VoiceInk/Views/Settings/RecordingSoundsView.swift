@@ -50,6 +50,8 @@ struct RecordingSoundsView: View {
     @State private var filter = Filter.all
     @State private var volume: Double
     @State private var saveFailed = false
+    @State private var loadedOrder: [String: Int] = [:]
+    @State private var keptVisible: Set<String> = []
 
     init(library: RecordingSoundLibrary = .shared, gongRoom: GongRoomExtension = .shared) {
         self.library = library
@@ -98,7 +100,13 @@ struct RecordingSoundsView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .onAppear(perform: refresh)
+        .onAppear {
+            refresh()
+            loadedOrder = Dictionary(uniqueKeysWithValues: library.clips.enumerated().map { ($1.id, $0) })
+            keptVisible = []
+        }
+        .onChange(of: filter) { _, _ in keptVisible = [] }
+        .onChange(of: search) { _, _ in keptVisible = [] }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
         .onChange(of: gongRoom.library) { _, _ in library.reload() }
         .alert("Couldn’t save the star. Try again.", isPresented: $starError) { Button("OK") {} }
@@ -287,10 +295,23 @@ struct RecordingSoundsView: View {
             .accessibilityElement(children: .combine)
             roleToggle(.start, clip)
             roleToggle(.stop, clip)
+            if let sending = clip.codexSend {
+                Toggle("Codex send", isOn: Binding(get: { sending }, set: { value in
+                    do {
+                        try library.setSend(clip, on: value)
+                        gongRoom.refresh()
+                        saveFailed = false
+                    } catch { saveFailed = true }
+                }))
+                .toggleStyle(.checkbox)
+                .font(.system(size: 12, weight: .semibold))
+                .accessibilityLabel("Use \(clip.name) for Codex send")
+                .accessibilityIdentifier("recordingSounds.send.\(clip.id)")
+            }
             Button {
                 do {
+                    if filter == .starred { keptVisible.insert(clip.id) }
                     try library.star(clip, on: !clip.favourite)
-                    if clip.gongID != nil { gongRoom.refresh() }
                 } catch { starError = true }
             } label: {
                 Image(systemName: clip.favourite ? "star.fill" : "star")
@@ -299,7 +320,7 @@ struct RecordingSoundsView: View {
                     .frame(width: 27, height: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(clip.gongID == nil ? "Favourite this sound" : "Gong stars also change which gongs play on Codex send.")
+            .help("Favourite this sound")
             .accessibilityLabel(clip.favourite ? "Unstar \(clip.name)" : "Star \(clip.name)")
             .accessibilityIdentifier("recordingSounds.star.\(clip.id)")
         }
@@ -313,7 +334,8 @@ struct RecordingSoundsView: View {
         return Toggle(isOn: Binding(
             get: { library.selection[keyPath: role.chosen].contains(clip.id) },
             set: { value in
-                if value && !clip.favourite && clip.gongID == nil {
+                if filter == .chosen { keptVisible.insert(clip.id) }
+                if value && !clip.favourite {
                     do { try library.star(clip, on: true) }
                     catch { starError = true; return }
                 }
@@ -344,7 +366,7 @@ struct RecordingSoundsView: View {
 
     private func details(_ clip: RecordingClip) -> String {
         if clip.gongID != nil {
-            return [clip.source, clip.favourite ? "Codex send" : nil].compactMap { $0 }.joined(separator: " · ")
+            return clip.source
         }
         let duration = String(localized: "\(clip.milliseconds) ms")
         var parts = [clip.source, duration]
@@ -355,13 +377,14 @@ struct RecordingSoundsView: View {
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// Keeps the library's order, which already puts favourites first. — Claude Opus 5.6
+    /// Keep an accidental deselection in reach until the next load. — GPT-6.3 Astra
     private var visible: [RecordingClip] {
         let words = search.split(whereSeparator: \.isWhitespace)
         return library.clips.filter { clip in
             let text = clip.name + " " + details(clip)
-            return matches(clip, filter) && words.allSatisfy { text.localizedStandardContains($0) }
-        }
+            return (keptVisible.contains(clip.id) || matches(clip, filter))
+                && words.allSatisfy { text.localizedStandardContains($0) }
+        }.sorted { (loadedOrder[$0.id] ?? Int.max) < (loadedOrder[$1.id] ?? Int.max) }
     }
 
     private var filters: [Filter] {

@@ -38,6 +38,7 @@ final class GongRoomPlayer: @unchecked Sendable {
     private let ring: (AVAudioPlayer) -> Bool
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "GongRoomPlayer")
     private var striker = GongStriker()
+    var varyPitch = false
     private var loaded: Loaded?
     private var ringing: AVAudioPlayer?
     var ringingDuration: TimeInterval? { ringing?.duration }
@@ -94,7 +95,7 @@ final class GongRoomPlayer: @unchecked Sendable {
 
     private func load(from library: GongRoomLibrary, gongs: [GongRoomLibrary.Gong]) throws -> Loaded {
         var generator = SystemRandomNumberGenerator()
-        guard let strike = striker.next(from: gongs, using: &generator),
+        guard let strike = striker.next(from: gongs, varyPitch: varyPitch, using: &generator),
               let gong = gongs.first(where: { $0.id == strike.gong }) else {
             throw CocoaError(.fileReadCorruptFile)
         }

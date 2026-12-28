@@ -1,6 +1,13 @@
 # Learnings
 
 ---
+**Date:** 2026-12-28
+**Trigger:** Choosing any use in Sound Effects should star a sound and leave the row in place for undo.
+**Root cause:** The merged library treated a gong's favourite as the send switch and sorted again after every edit.
+**Fix:** Gong Room owns the send rotation. Recording ratings own favourites. Legacy use labels imply a favourite until a deliberate unstar. Preserve display order for one visit. Pitch variation is opt-in and independent of alternating recordings.
+**Guard:** GongRoomPlaybackTests checks separate sends, manual unstars, legacy labels and pitch defaults.
+
+---
 **Date:** 2026-12-28T00:50:30Z
 **Trigger:** Adding message-length sound matching and installing build 676
 **Symptom:** An isolated Swift package passed while the pinned full app compiler rejected SoundShaper helper calls, and development builds needed bounded sound-only diagnostics.

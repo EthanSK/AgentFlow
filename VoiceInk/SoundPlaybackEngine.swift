@@ -56,6 +56,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             // Keep the usual sounds loaded with Gong Room on. They step in if it goes missing.
             self.reloadCustomSoundsOnQueue(startURL: customStartURL, stopURL: customStopURL)
             self.recordings.prepare(recordingSounds, startLength: startLength())
+            self.gongs.varyPitch = recordingSounds?.varyPitch ?? false
             self.gongs.prepare(from: gongRoom)
         }
     }

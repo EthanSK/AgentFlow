@@ -14,6 +14,7 @@ struct RecordingClip: Codable, Hashable, Identifiable, Sendable {
     var goodEnd: Bool
     let isNew: Bool
     var codex: Bool? = nil
+    var codexSend: Bool? = nil
 
     var gongID: String? { id.hasPrefix("gong_") ? String(id.dropFirst(5)) : nil }
 
@@ -29,7 +30,7 @@ struct RecordingClip: Codable, Hashable, Identifiable, Sendable {
 struct RecordingSoundSelection: Codable, Equatable, Sendable {
     var start: Set<String> = []
     var stop: Set<String> = []
-    var varyPitch = true
+    var varyPitch = false
     var volume = 0.65
 
     mutating func usePicks(from clips: [RecordingClip]) {
@@ -145,7 +146,8 @@ final class RecordingSoundLibrary: ObservableObject {
                 let duration = min(60, max(0, gong.strikes[0].duration ?? 0))
                 combined.append(RecordingClip(id: id, name: gong.name, source: source,
                     milliseconds: Int(duration * 1000), favourite: chosen.hasStars && shared.contains(gong.id),
-                    goodStart: false, goodEnd: false, isNew: false))
+                    goodStart: false, goodEnd: false, isNew: false,
+                    codexSend: chosen.hasStars && shared.contains(gong.id)))
             }
         }
         do {
@@ -155,6 +157,10 @@ final class RecordingSoundLibrary: ObservableObject {
                 if combined[index].gongID == nil {
                     combined[index].favourite = marks.contains("star")
                     combined[index].codex = marks.contains("codex")
+                } else {
+                    // Older gongs only stored their uses. A deliberate unstar takes precedence.
+                    let used = combined[index].codexSend == true || !marks.isDisjoint(with: ["start", "end"])
+                    combined[index].favourite = marks.contains("star") || (used && !marks.contains("unstarred"))
                 }
                 combined[index].goodStart = marks.contains("start")
                 combined[index].goodEnd = marks.contains("end")
@@ -169,28 +175,45 @@ final class RecordingSoundLibrary: ObservableObject {
         if clips != ordered { clips = ordered }
     }
 
-    /// Each personal rating updates one ID under the same lock as the local preview.
-    /// Only an explicit gong star changes the shared Codex send rotation. — GPT-6.3 Astra
-    func star(_ clip: RecordingClip, on: Bool) throws {
-        if let id = clip.gongID {
-            guard let room else { throw CocoaError(.fileNoSuchFile) }
+    /// Only “Codex send” edits the shared Gong Room rotation. Choosing any use
+    /// adds a favourite. Removing a use leaves the favourite alone. — GPT-6.3 Astra
+    func setSend(_ clip: RecordingClip, on: Bool) throws {
+        guard let id = clip.gongID, let room else { throw CocoaError(.fileNoSuchFile) }
+        try editRating(clip) { tags in
+            if on { tags.remove("unstarred") }
+            if !tags.contains("unstarred") && (on || clip.codexSend == true) { tags.insert("star") }
             try room.setStar(id, to: on)
-        } else {
-            let fd = open(folder.appending(path: ".ratings.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
-            guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
-            defer { close(fd) }
-            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteUnknown) }
-            var values = try ratings()
-            var tags = values[clip.id] ?? []
-            if values[clip.id] == nil {
-                if clip.goodStart { tags.insert("start") }
-                if clip.goodEnd { tags.insert("end") }
-                if clip.codex == true { tags.insert("codex") }
-            }
-            if on { tags.insert("star") } else { tags.remove("star") }
-            values[clip.id] = tags
-            try JSONEncoder().encode(values).write(to: ratingsFile, options: .atomic)
         }
+    }
+
+    func star(_ clip: RecordingClip, on: Bool) throws {
+        try editRating(clip) { tags in
+            if on {
+                tags.insert("star")
+                tags.remove("unstarred")
+            } else {
+                tags.remove("star")
+                if clip.gongID != nil { tags.insert("unstarred") }
+            }
+        }
+    }
+
+    private func editRating(_ clip: RecordingClip, change: (inout Set<String>) throws -> Void) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fd = open(folder.appending(path: ".ratings.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        var values = try ratings()
+        var tags = values[clip.id] ?? []
+        if values[clip.id] == nil {
+            if clip.goodStart { tags.insert("start") }
+            if clip.goodEnd { tags.insert("end") }
+            if clip.codex == true { tags.insert("codex") }
+        }
+        try change(&tags)
+        values[clip.id] = tags
+        try JSONEncoder().encode(values).write(to: ratingsFile, options: .atomic)
         reload()
     }
 
