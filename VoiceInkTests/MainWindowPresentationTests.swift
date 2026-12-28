@@ -25,11 +25,20 @@ struct MainWindowPresentationTests {
             // The appearance test never requests playback or touches the real sound library.
             try Data(count: 44).write(to: folder.appending(path: id + ".wav"))
             return RecordingClip(id: id, name: name, source: "Percussion", milliseconds: 88 + index * 51,
-                                 favourite: index < 6, goodStart: index < 3, goodEnd: (3...5).contains(index),
+                                 favourite: index == 0, goodStart: index < 3, goodEnd: (3...5).contains(index),
                                  isNew: false)
         }
         try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
-        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, notify: {})
+        let catalogue = GongRoomLibrary(folder: folder, sounds: folder)
+        let assets = folder.appending(path: "assets")
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        let gong: [String: Any] = ["id": "A", "name": "Bell Across the Valley", "cents": 10,
+                                   "strikes": [["file": "first"], ["file": "second"]]]
+        try JSONSerialization.data(withJSONObject: ["volume": 0.35, "tracks": [gong]])
+            .write(to: assets.appending(path: "rotation.json"))
+        try JSONEncoder().encode(["A"]).write(to: assets.appending(path: "stars.json"))
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { catalogue }, notify: {})
+        #expect(library.clips.contains { $0.gongID == "A" && $0.codexSend == true })
         var selection = RecordingSoundSelection()
         selection.usePicks(from: clips)
         #expect(library.apply(selection))

@@ -60,6 +60,9 @@ final class RecordingSoundLibrary: ObservableObject {
     private var room: GongRoomLibrary?
     private var baseClips: [RecordingClip] = []
     private var lastPreview: [URL: URL] = [:]
+    @Published private(set) var comparison: (id: String, strike: GongPreviewStrike)?
+    @Published var previewFailed = false
+    private var comparisonID: UUID?
     private static let key = "AgentFlowRecordingSoundSelection"
     private let defaults: UserDefaults
     private let folder: URL
@@ -247,16 +250,48 @@ final class RecordingSoundLibrary: ObservableObject {
 
     func preview(_ clip: RecordingClip) {
         guard clips.contains(clip) else { return }
+        stopComparison()
         let first = file(clip)
         let url = lastPreview[first] == first ? (alternate[first] ?? first) : first
         lastPreview[first] = url
         SoundManager.shared.previewRecordingSound(url, selection: selection, gongCents: cents[first])
     }
+
+    /// “Play all variations on each row” compares the two original strikes. Leave the
+    /// next single preview and the recording and send rotations alone. — GPT-6.3 Astra
+    func compare(_ clip: RecordingClip) {
+        if comparison?.id == clip.id { stopComparison(); return }
+        let first = file(clip)
+        guard clips.contains(clip), let second = alternate[first], let limit = cents[first] else { return }
+        let token = UUID()
+        comparisonID = token
+        comparison = (clip.id, .first)
+        SoundManager.shared.compareStrikes(first, second, volume: selection.volume, cents: limit) { [weak self] event in
+            guard let self, self.comparisonID == token else { return }
+            switch event {
+            case .second: self.comparison = (clip.id, .second)
+            case .finished, .failed:
+                self.comparisonID = nil
+                self.comparison = nil
+                if event == .failed { self.previewFailed = true }
+            }
+        }
+    }
+
+    func stopComparison() {
+        guard comparisonID != nil else { return }
+        comparisonID = nil
+        comparison = nil
+        SoundManager.shared.stopSoundPreview()
+    }
 }
+
+enum GongPreviewStrike { case first, second }
+enum GongPreviewEvent: Sendable { case second, finished, failed }
 
 /// Only touched on the existing playback queue. Prepare one player for each
 /// role ahead of time so a microphone start never waits for disk or decoding.
-final class RecordingSoundPlayer {
+final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
     private struct Hit {
         let url: URL
         let take: URL
@@ -272,6 +307,8 @@ final class RecordingSoundPlayer {
     // for the next recording. Give each its own voice, bounded to one per role.
     private var playing: [Bool: AVAudioPlayer] = [:]
     private var preview: AVAudioPlayer?
+    private var nextPreview: AVAudioPlayer?
+    private var onComparison: ((GongPreviewEvent) -> Void)?
     private let queue: DispatchQueue
     private let ring: (AVAudioPlayer) -> Bool
 
@@ -331,9 +368,54 @@ final class RecordingSoundPlayer {
     }
 
     func audition(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?) {
-        preview?.stop()
+        stopPreview()
         preview = load(url, volume: selection.volume, varyPitch: selection.varyPitch, gongCents: gongCents)
         if let preview { _ = ring(preview) }
+    }
+
+    func compare(_ first: URL, _ second: URL, volume: Double, cents: Int,
+                 change: @escaping (GongPreviewEvent) -> Void) {
+        stopPreview()
+        guard let a = load(first, volume: volume, varyPitch: false, gongCents: cents),
+              let b = load(second, volume: volume, varyPitch: false, gongCents: cents) else {
+            change(.failed)
+            return
+        }
+        onComparison = change
+        nextPreview = b
+        preview = a
+        a.delegate = self
+        if !ring(a) { stopPreview(.failed) }
+    }
+
+    func stopPreview(_ event: GongPreviewEvent = .finished) {
+        preview?.delegate = nil
+        preview?.stop()
+        preview = nil
+        nextPreview = nil
+        let notify = onComparison
+        onComparison = nil
+        notify?(event)
+    }
+
+    /// Wait for the actual end of A. A late callback from a stopped or replaced
+    /// preview must never start B over another sound. — GPT-6.3 Astra
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.preview === player, self.onComparison != nil else { return }
+            guard flag else { self.stopPreview(.failed); return }
+            guard let next = self.nextPreview else { self.stopPreview(); return }
+            player.delegate = nil
+            self.nextPreview = nil
+            self.preview = next
+            next.delegate = self
+            guard self.ring(next) else { self.stopPreview(.failed); return }
+            self.onComparison?(.second)
+        }
+    }
+
+    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        audioPlayerDidFinishPlaying(player, successfully: false)
     }
 
     enum Outcome { case unselected, silent, accepted, unavailable }
@@ -355,7 +437,6 @@ final class RecordingSoundPlayer {
             player = fitted
         }
         guard ring(player) else { return .unavailable }
-        preview?.stop()
         playing.updateValue(player, forKey: start)?.stop()
         last[start] = hit.url
         lastTake[hit.url] = hit.take

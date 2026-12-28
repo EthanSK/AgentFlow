@@ -102,6 +102,61 @@ struct SoundLengthTests {
         }
     }
 
+    @Test func playBothWaitsForAThenPlaysBOnceInFull() throws {
+        let files = try Files()
+        defer { files.remove() }
+        let queue = DispatchQueue(label: "Strike preview")
+        var heard: [AVAudioPlayer] = []
+        var events: [GongPreviewEvent] = []
+        let player = RecordingSoundPlayer(queue: queue) { heard.append($0); return true }
+        queue.sync {
+            player.compare(files.gong, files.chime, volume: 0.42, cents: 10) { events.append($0) }
+        }
+        #expect(heard.count == 1)
+        let a = try #require(heard.first)
+        #expect(abs(a.duration - 4) < 0.001)
+        a.delegate?.audioPlayerDidFinishPlaying?(a, successfully: true)
+        queue.sync {}
+        #expect(heard.count == 2)
+        #expect(events == [.second])
+        let b = try #require(heard.last)
+        #expect(abs(b.duration - 0.4) < 0.001)
+        #expect(heard.allSatisfy { abs($0.volume - 0.42) < 0.001 })
+        player.audioPlayerDidFinishPlaying(a, successfully: true)
+        b.delegate?.audioPlayerDidFinishPlaying?(b, successfully: true)
+        queue.sync {}
+        #expect(heard.count == 2)
+        #expect(events == [.second, .finished])
+    }
+
+    @Test func replacedStoppedAndFailedPreviewsCannotRestart() throws {
+        let files = try Files()
+        defer { files.remove() }
+        let queue = DispatchQueue(label: "Interrupt preview")
+        var heard: [AVAudioPlayer] = []
+        var events: [GongPreviewEvent] = []
+        let player = RecordingSoundPlayer(queue: queue) { heard.append($0); return heard.count < 4 }
+        func compare() {
+            player.compare(files.gong, files.chime, volume: 0.5, cents: 10) { events.append($0) }
+        }
+        queue.sync {
+            compare()
+            player.audition(files.chime, selection: .init(), gongCents: nil)
+            compare()
+            player.stopPreview()
+            compare()
+        }
+        for previous in heard { player.audioPlayerDidFinishPlaying(previous, successfully: true) }
+        queue.sync {}
+        #expect(heard.count == 4)
+        #expect(events == [.finished, .finished, .failed])
+        try FileManager.default.removeItem(at: files.chime)
+        queue.sync { compare() }
+        #expect(heard.count == 4)
+        #expect(events.last == .failed)
+        #expect(events.count == 4)
+    }
+
     @Test func turningItOffPlaysTheOriginals() throws {
         let files = try Files()
         defer { files.remove() }

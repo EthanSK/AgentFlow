@@ -2,6 +2,13 @@
 
 ---
 **Date:** 2026-12-28
+**Trigger:** Comparing both strikes from one Sound Effects row.
+**Root cause:** A normal preview advances that gong’s next strike. Calling it twice also replaces the current player before it finishes.
+**Fix:** Read the pair from the catalogue, play the unshortened originals in order and advance only on the current player's successful completion. Cancel on another preview, recording cue or leaving Sound Effects. Keep single-preview and recording choices independent.
+**Guard:** SoundLengthTests covers order, full length, volume, interruptions, stale completions, missing files and refused playback. MainWindowPresentationTests includes a gong row alongside single sounds.
+
+---
+**Date:** 2026-12-28
 **Trigger:** Choosing any use in Sound Effects should star a sound and leave the row in place for undo.
 **Root cause:** The merged library treated a gong's favourite as the send switch and sorted again after every edit.
 **Fix:** Gong Room owns the send rotation. Recording ratings own favourites. Legacy use labels imply a favourite until a deliberate unstar. Preserve display order for one visit. Pitch variation is opt-in and independent of alternating recordings.

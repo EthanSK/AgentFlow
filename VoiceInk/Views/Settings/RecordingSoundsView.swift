@@ -110,12 +110,16 @@ struct RecordingSoundsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
         .onChange(of: gongRoom.library) { _, _ in library.reload() }
         .alert("Couldn’t save the star. Try again.", isPresented: $starError) { Button("OK") {} }
+        .alert("Couldn’t play both strikes.", isPresented: $library.previewFailed) { Button("OK") {} }
         .task(id: volume) {
             // Save once the slider rests, not on every step of a drag.
             try? await Task.sleep(for: .milliseconds(200))
             if !Task.isCancelled { saveVolume() }
         }
-        .onDisappear(perform: saveVolume)
+        .onDisappear {
+            library.stopComparison()
+            saveVolume()
+        }
     }
 
     private func refresh() {
@@ -278,7 +282,7 @@ struct RecordingSoundsView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help("Play \(clip.name)")
+            .help(clip.gongID == nil ? "Play \(clip.name)" : "Play one strike of \(clip.name). Click again for the other.")
             .accessibilityLabel("Preview \(clip.name)")
             .accessibilityIdentifier("recordingSounds.preview.\(clip.id)")
             VStack(alignment: .leading, spacing: 3) {
@@ -293,6 +297,7 @@ struct RecordingSoundsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(details(clip))
             .accessibilityElement(children: .combine)
+            if clip.gongID != nil { comparisonButton(clip) }
             roleToggle(.start, clip)
             roleToggle(.stop, clip)
             if let sending = clip.codexSend {
@@ -325,6 +330,30 @@ struct RecordingSoundsView: View {
             .accessibilityIdentifier("recordingSounds.star.\(clip.id)")
         }
         .padding(.vertical, 3)
+    }
+
+    private func comparisonButton(_ clip: RecordingClip) -> some View {
+        let current = library.comparison
+        let playing = current?.id == clip.id
+        let strike = current?.strike == .second ? "B" : "A"
+        return Button { library.compare(clip) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: playing ? "stop.fill" : "play.fill")
+                    .font(.system(size: 10))
+                Text(playing ? "Stop · \(strike)" : "Play both")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .lineLimit(1)
+            .foregroundStyle(AppTheme.Surf.lagoon)
+            .frame(width: 92, height: 30)
+            .background(AppTheme.Selection.fill, in: Capsule())
+            .overlay { Capsule().strokeBorder(AppTheme.Border.card) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(playing ? "Stop the preview." : "Play both strikes in full, A then B, at their original pitch.")
+        .accessibilityLabel(playing ? "Stop \(clip.name), playing strike \(strike)" : "Play both strikes of \(clip.name)")
+        .accessibilityIdentifier("recordingSounds.both.\(clip.id)")
     }
 
     private func roleToggle(_ role: CustomSoundManager.SoundType, _ clip: RecordingClip) -> some View {

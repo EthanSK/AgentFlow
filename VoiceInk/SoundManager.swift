@@ -40,6 +40,15 @@ class SoundManager: ObservableObject {
         playbackEngine.previewRecordingSound(url, selection: selection, gongCents: gongCents)
     }
 
+    func compareStrikes(_ first: URL, _ second: URL, volume: Double, cents: Int,
+                        change: @escaping @MainActor @Sendable (GongPreviewEvent) -> Void) {
+        playbackEngine.compareStrikes(first, second, volume: volume, cents: cents) { event in
+            DispatchQueue.main.async { change(event) }
+        }
+    }
+
+    func stopSoundPreview() { playbackEngine.stopSoundPreview() }
+
     @objc private func reloadCustomSounds() {
         setupSounds()
     }

@@ -71,6 +71,17 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         queue.async { [weak self] in self?.recordings.audition(url, selection: selection, gongCents: gongCents) }
     }
 
+    func compareStrikes(_ first: URL, _ second: URL, volume: Double, cents: Int,
+                        change: @escaping @Sendable (GongPreviewEvent) -> Void) {
+        queue.async { [weak self] in
+            self?.recordings.compare(first, second, volume: volume, cents: cents, change: change)
+        }
+    }
+
+    func stopSoundPreview() {
+        queue.async { [weak self] in self?.recordings.stopPreview() }
+    }
+
     func prepareStartSound(length: @escaping SoundLengths.Lookup) {
         queue.async { [weak self] in self?.recordings.prepareStart(length: length()) }
     }
@@ -92,6 +103,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     func strikeGong(from gongRoom: GongRoomLibrary, id: String? = nil) {
         queue.async { [weak self] in
             guard let self else { return }
+            self.recordings.stopPreview()
             if case .struck(let name) = self.gongs.strike(from: gongRoom, beforeSpeech: false, id: id) {
                 self.gongStruck(name)
             }
@@ -117,6 +129,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
 
             // AVAudioPlayer can confirm accepting playback, never audibility.
             // Never log the chosen clip, file path or recording contents.
+            self.recordings.stopPreview()
             let role = sound.rawValue
             let length = lookup()
             if sound != .esc {
