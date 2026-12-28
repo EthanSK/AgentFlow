@@ -415,7 +415,8 @@ final class AstraSurf {
         let offing = horizon.offing, seabed: CGFloat = 664
         roll(offing, .horizon, base: seabed, face: (0x1758A0, 0.42, .sea(0.36)))
         roll(offing, .outside, base: seabed, face: (0x1758A0, 0.38, .sea(0.5)), crest: (0xF4FFFA, 0.5, .sky))
-        roll(offing, .inside, base: seabed, face: (0x1758A0, 0.48, .sea(0.7)), crest: (0xF4FFFA, 0.51, .sky))
+        roll(offing, .inside, base: seabed, face: (0x1758A0, 0.54, .sea(0.7)),
+             glow: (0x8AFFEC, 0.39, .water), crest: (0xFDFFEF, 0.80, .foam))
         strew(offing, on: .inside, across: 110...790, count: 7, size: 0.4, depth: 3...8, alpha: 0.6)
         art.addSublayer(ride)
         drawWave()
@@ -425,14 +426,13 @@ final class AstraSurf {
         // the surfer. They share the tide, so they never float off the water.
         ride.addSublayer(horizon.glade)
         ride.addSublayer(horizon.weather.surface)
-        // The last water before the viewer rolls by itself. The tide stretches every
-        // wave from y 720, so it hardly moves anything this low. Light comes through
-        // the top of each crest instead of being drawn along the whole edge: matching
-        // outlined scallops here were what made the bottom look stamped on.
+        // Keep the banked shoulder and its drifting foam behind the returning
+        // foreground curl. Both share the tide, but their crests pass each other.
         roll(ride, .near, base: 790, face: (0x08205F, 0.16, .water), glow: (0x46DCE0, 0.21, .water),
              crest: (0xF8FFF0, 0.63, .foam))
         strew(ride, on: .near, across: 10...940, count: 8, size: 0.86, depth: 5...13, alpha: 0.38)
-        roll(ride, .nearest, base: 790, face: (0x061A5A, 0.18, .water), crest: (0xCFFFF4, 0.5, .sky))
+        roll(ride, .nearest, base: 810, face: (0x081B67, 0.48, .water),
+             glow: (0x8AFFEC, 0.42, .water), crest: (0xFDFFEF, 0.84, .foam))
         // Most of the weather falls behind the surfer, so she stays easy to
         // follow. Only a few close drops and flakes cross in front of her.
         art.addSublayer(horizon.weather.middle)

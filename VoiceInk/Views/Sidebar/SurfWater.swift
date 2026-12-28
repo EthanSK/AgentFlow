@@ -177,7 +177,11 @@ struct SurfSwell {
     let seed: Int
     private let crest: CGFloat
     private let glow: CGFloat
-    private let trains: [Train]
+    private enum Motion {
+        case crossing([Train])
+        case rolling(spacing: CGFloat)
+    }
+    private let motion: Motion
     private let banking: CGFloat
     /// The light on a crest is thicker in some places than others.
     private let columns: [(x: CGFloat, torn: CGFloat)]
@@ -191,7 +195,8 @@ struct SurfSwell {
     /// rhythm there, so distant ones also cross more slowly. `span` is the water that
     /// can be seen; nothing is worth drawing behind the breaking waves.
     init(baseline: CGFloat, height: CGFloat, stretch: CGFloat, period: Double, crest: CGFloat = 0,
-         glow: CGFloat = 0, step: CGFloat, seed: Int, banking: CGFloat = 0, span: ClosedRange<CGFloat> = -70...1020) {
+         glow: CGFloat = 0, step: CGFloat, seed: Int, banking: CGFloat = 0,
+         rollingSpacing: CGFloat? = nil, span: ClosedRange<CGFloat> = -70...1020) {
         self.baseline = baseline
         self.height = height
         self.period = period
@@ -202,9 +207,13 @@ struct SurfSwell {
         let sets: [(length: CGFloat, turns: CGFloat, share: CGFloat)] = [
             (620, 5, 0.42), (365, 7, 0.22), (480, -6, 0.22), (205, 9, 0.14)
         ]
-        trains = sets.enumerated().map { index, set in
-            Train(length: set.length * stretch, turns: set.turns, share: set.share,
-                  start: surfNoise(seed + index, 151))
+        if let rollingSpacing {
+            motion = .rolling(spacing: rollingSpacing)
+        } else {
+            motion = .crossing(sets.enumerated().map { index, set in
+                Train(length: set.length * stretch, turns: set.turns, share: set.share,
+                      start: surfNoise(seed + index, 151))
+            })
         }
         let count = Int(((span.upperBound - span.lowerBound) / step).rounded(.up))
         columns = (-1...(count + 1)).map { index in
@@ -213,8 +222,27 @@ struct SurfSwell {
         }
     }
 
-    /// Height of the water, up, from −0.76 to 1.24. Crests are narrower than troughs.
+    // Ethan’s “old waves at the front and back”. Use the original rolling
+    // profile from a9b17c80 with today's bank, foam and light. The small
+    // crossing wave overtakes the larger one once per loop. — GPT-6.3 Astra
+    private func roll(_ x: CGFloat, _ phase: CGFloat, spacing: CGFloat) -> (lift: CGFloat, pull: CGFloat) {
+        let wave = x / spacing * 2 * .pi
+        let angle = 2 * CGFloat.pi * phase
+        let turn = wave + angle * 3 + 0.42 * sin(0.61 * wave + angle)
+        let energy = 0.79 + 0.21 * cos(0.37 * wave + angle * 2)
+        let ripple = wave * 1.46 + angle * 4
+        let shape = sin(turn) + 0.28 * cos(2 * turn + 0.55)
+        return (-(energy * shape + 0.25 * sin(ripple)),
+                -(energy * cos(turn) + 0.25 * cos(ripple)) / 1.25)
+    }
+
+    /// Upward displacement in units of wave height.
     func level(_ x: CGFloat, _ phase: CGFloat) -> CGFloat {
+        let trains: [Train]
+        switch motion {
+        case .rolling(let spacing): return roll(x, phase, spacing: spacing).lift
+        case .crossing(let set): trains = set
+        }
         var lift: CGFloat = 0
         for train in trains {
             let swing = train.swing(x, phase)
@@ -226,6 +254,11 @@ struct SurfSwell {
     /// How far the water here has been pulled to one side, from −1 to 1. It goes
     /// round rather than along: forward with each crest and back with the trough.
     func pull(_ x: CGFloat, _ phase: CGFloat) -> CGFloat {
+        let trains: [Train]
+        switch motion {
+        case .rolling(let spacing): return roll(x, phase, spacing: spacing).pull
+        case .crossing(let set): trains = set
+        }
         var shift: CGFloat = 0
         for train in trains { shift -= train.share * sin(train.swing(x, phase)) }
         return shift
@@ -282,6 +315,25 @@ struct SurfSwell {
         face.addLine(to: CGPoint(x: face.currentPoint.x, y: base))
         face.addLine(to: CGPoint(x: top[1].x, y: base))
         face.closeSubpath()
+        if case .rolling = motion {
+            // A slim continuous lip and a few short wakes, as on the original
+            // wave. Taper them around the bank without another animation clock.
+            let lip = top.indices.map { i in
+                let width = crest * (0.35 + 0.65 * surfEase(lifts[i], -0.6, 0.85))
+                return CGPoint(x: top[i].x, y: top[i].y + width)
+            }
+            let foam = CGMutablePath()
+            foam.addPath(Self.band(top, lip))
+            let wake = top.indices.map { i in
+                CGPoint(x: top[i].x, y: top[i].y + height * 0.32 + 2)
+            }
+            let trail = wake.indices.map { i in
+                let sparkle = surfEase(lifts[i] * columns[i].torn, 0.42, 1.28)
+                return CGPoint(x: wake[i].x, y: wake[i].y + 1.2 * sparkle)
+            }
+            foam.addPath(Self.band(wake, trail))
+            return Frame(face: face, glow: [lit(glow, from: -0.6, to: 0.9)], crest: foam)
+        }
         // Broken, receding reflections follow the *same* moving surface.
         // Several small ribbons can share a layer and its existing path clock.
         func brokenLight() -> CGPath {
@@ -340,15 +392,15 @@ extension SurfSwell {
     static let outside = SurfSwell(baseline: 593, height: 5.6, stretch: 0.33, period: 38, crest: 1.7, step: 8,
                                    seed: 21, span: offshore)
     /// The last swell before the wave she is riding, and the one that carries the far edge.
-    static let inside = SurfSwell(baseline: 607, height: 11, stretch: 0.52, period: 35, crest: 2.8, step: 10,
-                                  seed: 31, span: offshore)
+    static let inside = SurfSwell(baseline: 613, height: 16, stretch: 0.52, period: 13.7, crest: 1.8, glow: 5.3,
+                                  step: 10, seed: 31, rollingSpacing: 286, span: offshore)
     /// Across the bottom of the window. Its deepest trough stays just in view, so there
     /// is always an edge there to watch.
     static let near = SurfSwell(baseline: 744, height: 18, stretch: 1, period: 32, crest: 2.6, glow: 22, step: 14,
                                 seed: 40, banking: 0.26)
     /// Closest of all. Only its crests rise into the window.
-    static let nearest = SurfSwell(baseline: 763, height: 10, stretch: 1.3, period: 37, crest: 2.2, step: 16,
-                                   seed: 50, banking: 0.12)
+    static let nearest = SurfSwell(baseline: 761, height: 23, stretch: 1.3, period: 9.1, crest: 2, glow: 7.6,
+                                   step: 14, seed: 50, banking: 0.12, rollingSpacing: 382)
 
     static let all = [horizon, outside, inside, near, nearest]
 
