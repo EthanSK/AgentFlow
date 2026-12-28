@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-28T00:50:30Z
+**Trigger:** Adding message-length sound matching and installing build 676
+**Symptom:** An isolated Swift package passed while the pinned full app compiler rejected SoundShaper helper calls, and development builds needed bounded sound-only diagnostics.
+**Root cause:** Local variables shadowed static helpers under the release compiler; the existing log owner had no expiring sound metadata window.
+**Fix:** Qualified static helpers with Self and extended LogExporter with an installer-armed deadline, bounded private sound records, wake and expiry clearing, and Stop and clear.
+**Commit:** 187d45bdeecb3776a94f0a425566dbad72717de5
+**Guard:** Run the pinned Mini native build as well as isolated tests. ExtraSoundDiagnosticsTests cover fixed expiry, relaunch, stale build, cancellation and the metadata limit. Installed build 676 exposes the shared toggle and active deadline through native Accessibility.
+---
+
+
+---
 **Date:** 2026-12-28T00:03:12Z
 **Trigger:** Ethan requested past-message telemetry so long messages get long gong sounds, including Agent Flow start and stop sounds.
 **Symptom:** A short recording and a long recording played the same-length sound; saved word counts can include attached context.
