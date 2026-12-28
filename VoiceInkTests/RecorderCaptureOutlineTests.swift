@@ -248,12 +248,23 @@ struct RecorderCaptureOutlineTests {
     @Test @MainActor func floatingRecorderKeepsADarkTranslucentBackingInBothSizes() {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         for expanded in [false, true] {
-            let shade = MiniRecorderGlass(shape: shape, expanded: expanded).shade
-            // A half-black wash looks grey over a light page. A solid one hides
-            // it completely. Keep the editor at least as dark as the controls.
-            #expect(shade.top >= 0.85)
+            let backing = MiniRecorderGlass(shape: shape, expanded: expanded)
+            let shade = backing.shade
+            // A half-black wash turns grey on white. Heavy tint obscures symbols.
+            #expect(shade.top >= 0.80)
             #expect(shade.bottom >= shade.top)
-            #expect(shade.bottom <= 0.92)
+            #expect(shade.bottom <= 0.83)
+            // Keep the centre free from diffusion, even in the expanded editor.
+            for width: CGFloat in [240, 432, 900] {
+                let bounds = CGRect(x: 0, y: 0, width: width, height: expanded ? 240 : 62)
+                let edge = backing.glassEdge.path(in: bounds)
+                #expect(edge.contains(CGPoint(x: 3, y: bounds.midY)))
+                #expect(edge.contains(CGPoint(x: bounds.midX, y: 3)))
+                #expect(!edge.contains(CGPoint(x: 0, y: 0)))
+                #expect(!edge.contains(CGPoint(x: bounds.midX, y: bounds.midY)))
+                #expect(!edge.contains(CGPoint(x: 12, y: bounds.midY)))
+                #expect(!edge.contains(CGPoint(x: bounds.midX, y: bounds.maxY - 12)))
+            }
             let pause = MiniRecorderGlass(shape: shape, paused: true, expanded: expanded).shade
             #expect(pause.top == 0.82 && pause.bottom == pause.top)
         }

@@ -1,9 +1,9 @@
 // Bottom-anchored recorder card; every monitor observes the same live session.
 import SwiftUI
 
-/// Ethan wants to see what is behind the floating recorder. Put the native
-/// material *inside* the existing rainbow, under the controls. A glass border
-/// around an opaque card leaves the entire editor black. — GPT-6.3 Astra
+/// Ethan wants to make out symbols behind the black floating recorder.
+/// Full-panel glass diffuses even large glyphs. Leave the centre transparent
+/// under the black tint and keep the glass just inside the rainbow.
 struct MiniRecorderGlass: View {
     let shape: RoundedRectangle
     var paused = false
@@ -11,12 +11,13 @@ struct MiniRecorderGlass: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
-    // Ethan’s “black still with the translucency”. Keep some of the
-    // backdrop visible even under the expanded editor. Pause keeps its
-    // own orange cue. Only the backing changes, never the outline or text.
+    var glassEdge: some Shape {
+        shape.subtracting(shape.inset(by: 5))
+    }
+
     var shade: (top: Double, bottom: Double) {
         if paused { return (0.82, 0.82) }
-        return (0.88, expanded ? 0.90 : 0.88)
+        return (0.81, expanded ? 0.82 : 0.81)
     }
 
     var body: some View {
@@ -26,9 +27,15 @@ struct MiniRecorderGlass: View {
                 ink
             } else {
                 if #available(macOS 26.0, *) {
-                    Color.clear.glassEffect(.clear, in: shape)
-                } else {
+                    if paused {
+                        Color.clear.glassEffect(.clear, in: shape)
+                    } else {
+                        Color.clear.glassEffect(.clear, in: glassEdge)
+                    }
+                } else if paused {
                     shape.fill(.ultraThinMaterial)
+                } else {
+                    glassEdge.fill(.ultraThinMaterial)
                 }
                 LinearGradient(colors: [ink.opacity(shade.top), ink.opacity(shade.bottom)],
                                startPoint: .top, endPoint: .bottom)

@@ -54,8 +54,17 @@ controls above the glass and reserve space for Draw to Text temporarily.
 Never save toolbar clearance as a user drag or lower every recorder behind
 other floating windows. A half-black backing looks grey over light pages.
 Check the floating recorder over both white and dark windows in compact
-and expanded states. The page should remain faintly visible through the
-black backing, with a distinct orange cue for Pause.
+and expanded states. Ethan wants to make out symbols behind
+the black backing. A heavy tint or full-panel glass hides them. Test crisp
+symbol silhouettes across the centre and keep Liquid Glass inside the
+rainbow at the edges. Preserve the orange Pause cue and opaque accessibility
+fallbacks. Keep the backing passive, without sampling other apps.
+
+A Codex triple click can outlive the Accessibility elements it first
+reads. Never use a lazy collection with a changing Accessibility predicate
+for the paragraph check. Swift may calculate inconsistent bounds when it
+looks up the same index twice. Test disappearing frames and stop as soon
+as the second full-width block rules out a single paragraph.
 
 In the surf scene, check the trough and both edges in motion at sunset.
 The moving foam and the painted bank need the same slope. Compare the
