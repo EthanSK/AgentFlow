@@ -50,6 +50,7 @@ struct RecordingSoundsView: View {
     @State private var filter = Filter.all
     @State private var volume: Double
     @State private var saveFailed = false
+    @State private var matchingEdit: Double?
     @State private var loadedOrder: [String: Int] = [:]
     @State private var keptVisible: Set<String> = []
 
@@ -134,7 +135,9 @@ struct RecordingSoundsView: View {
 
     private var header: some View {
         AppScreenHeader(title: ViewType.extensions.title) {
-            if hasPicks {
+            if library.sharedPicks {
+                matchControl
+            } else if hasPicks {
                 Button("Use My Picks", action: usePicks)
                     .disabled(picks == library.selection)
                     .help("Use your Good start and Good end picks. Each replaces that recording selection if it has picks.")
@@ -152,6 +155,31 @@ struct RecordingSoundsView: View {
                     .frame(width: 395)
                 }
         }
+    }
+
+    private var matchControl: some View {
+        let amount = matchingEdit ?? Double(library.matching)
+        return HStack(spacing: 6) {
+            Text("Match loudness")
+            Slider(value: Binding(get: { matchingEdit ?? Double(library.matching) }, set: { matchingEdit = $0 }),
+                   in: 0...100, step: 1, onEditingChanged: { editing in
+                if !editing, let value = matchingEdit { saveMatching(Int(value)) }
+            }) { Text("Match loudness") }
+                .labelsHidden()
+                .frame(width: 92)
+                .simultaneousGesture(TapGesture(count: 2).onEnded { saveMatching(100) })
+                .accessibilityIdentifier("recordingSounds.matchLoudness")
+            Text("\(Int(amount))%").monospacedDigit().frame(width: 42)
+        }
+        .font(.system(size: 12))
+        .disabled(library.savingMatch)
+        .help("0% keeps the original levels. 100% evens them out.")
+    }
+
+    private func saveMatching(_ amount: Int) {
+        matchingEdit = nil
+        guard amount != library.matching else { return }
+        Task { saveFailed = !(await library.setMatching(amount)) }
     }
 
     private func roleCard(_ role: CustomSoundManager.SoundType) -> some View {
@@ -364,7 +392,7 @@ struct RecordingSoundsView: View {
             get: { library.selection[keyPath: role.chosen].contains(clip.id) },
             set: { value in
                 if filter == .chosen { keptVisible.insert(clip.id) }
-                if value && !clip.favourite {
+                if value && !clip.favourite && !library.sharedPicks {
                     do { try library.star(clip, on: true) }
                     catch { starError = true; return }
                 }
@@ -399,8 +427,8 @@ struct RecordingSoundsView: View {
         }
         let duration = String(localized: "\(clip.milliseconds) ms")
         var parts = [clip.source, duration]
-        if clip.goodStart { parts.append(String(localized: "Good start")) }
-        if clip.goodEnd { parts.append(String(localized: "Good end")) }
+        if !library.sharedPicks && clip.goodStart { parts.append(String(localized: "Good start")) }
+        if !library.sharedPicks && clip.goodEnd { parts.append(String(localized: "Good end")) }
         if clip.codex == true { parts.append(String(localized: "Codex message")) }
         if clip.isNew { parts.append(String(localized: "New")) }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")

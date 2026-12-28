@@ -115,9 +115,9 @@ For Codex CLI or Claude Code, the terminal or editor hosting it owns the input, 
 
 Open **Sound Effects** to preview a sound. Tick **Start** or **Stop** to add it to the sounds that play when recording starts or stops. Agent Flow saves each change and picks a sound at random. Select **New** to try recent additions to your local library.
 
-If you’ve marked sounds **Good start** or **Good end** in the local preview, **Use My Picks** applies your labels. It leaves a recording selection alone if it has no picks. Your own recordings and labels stay on your Mac.
+With a linked local picker, **Good start** and **Good end** change the recording sounds straight away. You can change them in either window. Both share **Vary pitch** and **Match loudness**. Preview volume stays separate. If you use a standalone library, **Use My Picks** still imports your labels and leaves a recording selection alone if it has no picks. Your own recordings and labels stay on your Mac.
 
-**Sound Effects → Gong Room** is on by default. Agent Flow sets it up offline or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) library. If you use Gong Room with Codex, starring a gong also changes which gongs play when you send a message. Selecting **Start** or **Stop** leaves those stars alone.
+**Sound Effects → Gong Room** is on by default. Agent Flow sets it up offline or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) library. If you use Gong Room with Codex, tick **Codex send** to play a gong when you send a message. Changing favourites, **Start** or **Stop** leaves the send choices alone.
 
 **Longer sounds for longer messages** is on by default. A quick note ends with a short sound and a long one lets the gong ring out. Agent Flow compares each recording with your last 2,000, using only how many seconds they lasted. It can’t know how long you’ll speak when you press record, so start sounds go by your last 20 recordings. Short sounds play quicker or slower at the same pitch, and gongs fade early. Previews play in full. Gong Room uses the same switch for Codex sends.
 

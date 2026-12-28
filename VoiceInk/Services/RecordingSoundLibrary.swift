@@ -2,8 +2,7 @@ import Foundation
 import Combine
 @preconcurrency import AVFoundation
 
-/// Imported stars and “Good start” / “Good end” are suggestions. Only the picker
-/// changes what plays. A library refresh must never undo manual Start or Stop edits.
+/// Good start and Good end are live choices for linked pickers, suggestions for standalone imports. — GPT-6.3 Astra
 struct RecordingClip: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -50,6 +49,49 @@ struct RecordingSoundPlan: Equatable, Sendable {
     var cents: [URL: Int] = [:]
 }
 
+/// A directory source survives atomic replacement of any individual pick file. — GPT-6.3 Astra
+private final class SoundDirectoryWatch {
+    private let source: DispatchSourceFileSystemObject
+
+    init?(_ folder: URL, changed: @escaping @MainActor @Sendable () -> Void) {
+        let descriptor = open(folder.path, O_EVTONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard descriptor >= 0 else { return nil }
+        source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+        source.setEventHandler { Task { @MainActor in changed() } }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+    }
+
+    deinit { source.cancel() }
+}
+
+/// Use the picker’s existing same-origin endpoint and reject redirects. — GPT-6.3 Astra
+private final class SoundMatchingRequest: NSObject, URLSessionTaskDelegate {
+    static func save(_ amount: Int) async throws {
+        let origin = "http://127.0.0.1:49969"
+        guard let url = URL(string: origin + "/api/match") else { throw URLError(.badURL) }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["amount": amount])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: request, delegate: SoundMatchingRequest())
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              try JSONDecoder().decode([String: Int].self, from: data)["amount"] == amount
+        else { throw URLError(.badServerResponse) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 @MainActor
 final class RecordingSoundLibrary: ObservableObject {
     static let shared = RecordingSoundLibrary(gongSource: { GongRoomExtension.shared.library })
@@ -58,6 +100,14 @@ final class RecordingSoundLibrary: ObservableObject {
     private var alternate: [URL: URL] = [:]
     private var cents: [URL: Int] = [:]
     private var room: GongRoomLibrary?
+    private var watches: [SoundDirectoryWatch] = []
+    private var observedPaths: [URL] = []
+    private var versions: [UInt64] = []
+    private var rendered: Data?
+    private let writeMatch: (Int) async throws -> Void
+    @Published private(set) var sharedPicks = false
+    @Published private(set) var matching = 100
+    @Published private(set) var savingMatch = false
     private var baseClips: [RecordingClip] = []
     private var lastPreview: [URL: URL] = [:]
     @Published private(set) var comparison: (id: String, strike: GongPreviewStrike)?
@@ -73,10 +123,12 @@ final class RecordingSoundLibrary: ObservableObject {
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "AgentFlow/Recording Sounds"),
          defaults: UserDefaults = .standard,
+         writeMatch: @escaping (Int) async throws -> Void = SoundMatchingRequest.save,
          gongSource: @escaping () -> GongRoomLibrary? = { nil },
          notify: @escaping () -> Void = {
              NotificationCenter.default.post(name: Notification.Name("CustomSoundsChanged"), object: nil)
          }) {
+        self.writeMatch = writeMatch
         self.gongSource = gongSource
         self.folder = folder
         self.defaults = defaults
@@ -87,6 +139,130 @@ final class RecordingSoundLibrary: ObservableObject {
             selection = saved
         }
         loadCatalog()
+    }
+
+    /// Only a local picker paired with this library opts in. Imported labels on
+    /// other Macs remain suggestions until someone chooses Use My Picks. — GPT-6.3 Astra
+    private func connectPicker() {
+        guard !sharedPicks,
+              (try? Data(contentsOf: folder.appending(path: ".shared-picks-v1"))) == Data("1\n".utf8)
+        else { return }
+        sharedPicks = true
+    }
+
+    private var pitchFile: URL? { room?.sounds.appending(path: ".send-pitch.json") }
+    private var matchFile: URL? { room?.sounds.appending(path: ".match.json") }
+    private var renderedFile: URL { folder.appending(path: ".matched.json") }
+
+    private func sharedSelection(_ labels: [String: Set<String>]) throws -> RecordingSoundSelection {
+        var result = selection
+        result.start = Set(labels.compactMap { $0.value.contains("start") ? $0.key : nil })
+        result.stop = Set(labels.compactMap { $0.value.contains("end") ? $0.key : nil })
+        if let pitchFile {
+            result.varyPitch = false
+            if FileManager.default.fileExists(atPath: pitchFile.path) {
+                let info = try pitchFile.resourceValues(forKeys: [.isSymbolicLinkKey, .fileSizeKey])
+                guard info.isSymbolicLink == false, (1...64).contains(info.fileSize ?? 0) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                result.varyPitch = (try? JSONDecoder().decode(Bool.self, from: Data(contentsOf: pitchFile))) ?? false
+            }
+        }
+        return result
+    }
+
+    /// The web picker atomically replaces files. Watch their parent directories,
+    /// so a second edit still reaches playback with Settings closed. — GPT-6.3 Astra
+    private func observePicker() {
+        guard sharedPicks else { return }
+        let assets = room?.folder.appending(path: "assets")
+        let paths = [ratingsFile, pitchFile, matchFile, renderedFile, assets?.appending(path: "stars.json")].compactMap { $0 }
+        guard paths != observedPaths else { return }
+        observedPaths = paths
+        watches = Set(paths.map { $0.deletingLastPathComponent() }).compactMap { directory in
+            SoundDirectoryWatch(directory) { [weak self] in self?.pickerChanged() }
+        }
+        versions = fileVersions()
+    }
+
+    private func fileVersions() -> [UInt64] {
+        observedPaths.map { path in
+            var info = stat()
+            return lstat(path.path, &info) == 0 ? UInt64(info.st_ino) : 0
+        }
+    }
+
+    private func pickerChanged() {
+        let next = fileVersions()
+        guard next != versions else { return }
+        versions = next
+        reload()
+    }
+
+    /// A completed loudness render changes samples without changing their URLs.
+    /// Rebuild the preloaded players only after the writer finishes. — GPT-6.3 Astra
+    private func refreshMatching() {
+        guard sharedPicks, let matchFile else { return }
+        let amount = (try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: matchFile)))?["amount"] ?? 100
+        if (0...100).contains(amount), matching != amount { matching = amount }
+        if let data = try? Data(contentsOf: renderedFile),
+           let receipt = try? JSONDecoder().decode(RenderReceipt.self, from: data),
+           receipt.amount == matching, rendered != data {
+            rendered = data
+        }
+    }
+
+    private struct RenderReceipt: Decodable { let amount: Int }
+
+    /// Match loudness already has a local renderer. Send it just the percentage,
+    /// never a sound, path or recording. Confirm against the saved setting. — GPT-6.3 Astra
+    func setMatching(_ amount: Int) async -> Bool {
+        guard sharedPicks, (0...100).contains(amount), !savingMatch else { return false }
+        savingMatch = true
+        defer { savingMatch = false }
+        do {
+            try await writeMatch(amount)
+            reload()
+            return matching == amount
+        } catch { return false }
+    }
+
+    private func editSharedPicks(_ value: RecordingSoundSelection) throws {
+        let start = selection.start.symmetricDifference(value.start)
+        let end = selection.stop.symmetricDifference(value.stop)
+        let changed = start.union(end)
+        let pitchChanged = value.varyPitch != selection.varyPitch
+        guard !changed.isEmpty || pitchChanged else { return }
+        // Each UI operation changes either roles or pitch. Don't partially
+        // commit a combined edit across the two independently owned files.
+        guard !pitchChanged || changed.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+        try withRatingsLock {
+            if pitchChanged {
+                guard let pitchFile else { throw CocoaError(.fileNoSuchFile) }
+                try JSONEncoder().encode(value.varyPitch).write(to: pitchFile, options: .atomic)
+                return
+            }
+            // Merge the touched roles under the web writer's lock. A delayed
+            // click must not undo an edit on another row. — GPT-6.3 Astra
+            var labels = try ratings()
+            for id in changed {
+                var tags = labels[id] ?? []
+                if start.contains(id) {
+                    if value.start.contains(id) { tags.insert("start") } else { tags.remove("start") }
+                }
+                if end.contains(id) {
+                    if value.stop.contains(id) { tags.insert("end") } else { tags.remove("end") }
+                }
+                if (start.contains(id) && value.start.contains(id)) || (end.contains(id) && value.stop.contains(id)) {
+                    tags.remove("unstarred")
+                    tags.insert("star")
+                } else if !tags.contains("unstarred"), id.hasPrefix("gong_") {
+                    tags.insert("star")
+                }
+                labels[id] = tags
+            }
+            try JSONEncoder().encode(labels).write(to: ratingsFile, options: .atomic)
+        }
     }
 
     private func file(_ clip: RecordingClip) -> URL {
@@ -124,7 +300,13 @@ final class RecordingSoundLibrary: ObservableObject {
     private var ratingsFile: URL { folder.appending(path: "ratings.json") }
 
     private func ratings() throws -> [String: Set<String>] {
-        guard FileManager.default.fileExists(atPath: ratingsFile.path) else { return [:] }
+        if !FileManager.default.fileExists(atPath: ratingsFile.path) {
+            if sharedPicks { throw CocoaError(.fileNoSuchFile) }
+            return [:]
+        }
+        guard try ratingsFile.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         return try JSONDecoder().decode([String: Set<String>].self, from: Data(contentsOf: ratingsFile))
     }
 
@@ -136,6 +318,9 @@ final class RecordingSoundLibrary: ObservableObject {
         cents = [:]
         var combined = loadShortSounds()
         room = gongSource()
+        connectPicker()
+        observePicker()
+        refreshMatching()
         if let room, let all = try? room.selection(all: true), let chosen = try? room.selection() {
             let shared = Set(chosen.gongs.map(\.id))
             for gong in all.gongs {
@@ -155,7 +340,20 @@ final class RecordingSoundLibrary: ObservableObject {
         }
         do {
             let labels = try ratings()
+            if sharedPicks {
+                let active = try sharedSelection(labels)
+                if selection != active {
+                    selection = active
+                    // Recovery snapshot for older versions. Only the shared files
+                    // decide which sounds play while paired. — GPT-6.3 Astra
+                    if let data = try? JSONEncoder().encode(active) { defaults.set(data, forKey: Self.key) }
+                }
+            }
             for index in combined.indices {
+                if sharedPicks {
+                    combined[index].goodStart = false
+                    combined[index].goodEnd = false
+                }
                 guard let marks = labels[combined[index].id] else { continue }
                 if combined[index].gongID == nil {
                     combined[index].favourite = marks.contains("star")
@@ -201,22 +399,28 @@ final class RecordingSoundLibrary: ObservableObject {
         }
     }
 
-    private func editRating(_ clip: RecordingClip, change: (inout Set<String>) throws -> Void) throws {
+    private func withRatingsLock(_ action: () throws -> Void) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let fd = open(folder.appending(path: ".ratings.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(fd) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteUnknown) }
-        var values = try ratings()
-        var tags = values[clip.id] ?? []
-        if values[clip.id] == nil {
-            if clip.goodStart { tags.insert("start") }
-            if clip.goodEnd { tags.insert("end") }
-            if clip.codex == true { tags.insert("codex") }
+        try action()
+    }
+
+    private func editRating(_ clip: RecordingClip, change: (inout Set<String>) throws -> Void) throws {
+        try withRatingsLock {
+            var values = try ratings()
+            var tags = values[clip.id] ?? []
+            if values[clip.id] == nil {
+                if clip.goodStart { tags.insert("start") }
+                if clip.goodEnd { tags.insert("end") }
+                if clip.codex == true { tags.insert("codex") }
+            }
+            try change(&tags)
+            values[clip.id] = tags
+            try JSONEncoder().encode(values).write(to: ratingsFile, options: .atomic)
         }
-        try change(&tags)
-        values[clip.id] = tags
-        try JSONEncoder().encode(values).write(to: ratingsFile, options: .atomic)
         reload()
     }
 
@@ -226,8 +430,9 @@ final class RecordingSoundLibrary: ObservableObject {
 
     func reload() {
         let old = plan
+        let previousRender = rendered
         loadCatalog()
-        if old != plan { notify() }
+        if old != plan || previousRender != rendered { notify() }
     }
 
     var plan: RecordingSoundPlan {
@@ -240,6 +445,22 @@ final class RecordingSoundLibrary: ObservableObject {
     func apply(_ value: RecordingSoundSelection) -> Bool {
         guard (0...1).contains(value.volume),
               let data = try? JSONEncoder().encode(value) else { return false }
+        if sharedPicks {
+            do { try editSharedPicks(value) }
+            catch { reload(); return false }
+            let previousVolume = selection.volume
+            selection.volume = value.volume
+            loadCatalog()
+            guard let snapshot = try? JSONEncoder().encode(selection) else { return false }
+            defaults.set(snapshot, forKey: Self.key)
+            if defaults.data(forKey: Self.key) != snapshot {
+                selection.volume = previousVolume
+                notify()
+                return false
+            }
+            notify()
+            return true
+        }
         defaults.set(data, forKey: Self.key)
         guard defaults.data(forKey: Self.key) == data else { return false }
         selection = value

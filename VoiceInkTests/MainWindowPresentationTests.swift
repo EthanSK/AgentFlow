@@ -42,6 +42,13 @@ struct MainWindowPresentationTests {
         var selection = RecordingSoundSelection()
         selection.usePicks(from: clips)
         #expect(library.apply(selection))
+        try Data("1\n".utf8).write(to: folder.appending(path: ".shared-picks-v1"))
+        let marks = Dictionary(uniqueKeysWithValues: clips.map { clip in
+            (clip.id, clip.goodStart ? ["start"] : clip.goodEnd ? ["end"] : [])
+        })
+        try JSONEncoder().encode(marks).write(to: folder.appending(path: "ratings.json"))
+        library.reload()
+        #expect(library.sharedPicks && library.selection == selection)
         for scheme in [ColorScheme.light, .dark] {
             let view = HStack(spacing: 0) {
                 AppSidebar(navigation: PageNavigation(initial: .extensions))

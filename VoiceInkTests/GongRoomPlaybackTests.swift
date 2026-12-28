@@ -315,6 +315,93 @@ struct GongRoomPlaybackTests {
         #expect(try !room.library.selection().hasStars)
     }
 
+    @MainActor @Test(.timeLimit(.minutes(1)))
+    func linkedPicksFollowTwoWebEditsWithoutOpeningSettings() async throws {
+        let room = try Room()
+        let folder = room.library.folder
+        let suite = "SharedSoundTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        let file = folder.appending(path: "ratings.json")
+        let pitch = room.library.sounds.appending(path: ".send-pitch.json")
+        try Data("1\n".utf8).write(to: folder.appending(path: ".shared-picks-v1"))
+        try Data(#"{"gong_A":["start","star"]}"#.utf8).write(to: file)
+        let (changes, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {
+            continuation.yield(())
+        }
+        #expect(library.sharedPicks)
+        #expect(library.selection.start == ["gong_A"])
+        var next = changes.makeAsyncIterator()
+        try Data(#"{"gong_A":["star"],"gong_B":["end"]}"#.utf8).write(to: file, options: .atomic)
+        _ = await next.next()
+        #expect(library.plan.start.isEmpty)
+        #expect(library.plan.stop.first?.lastPathComponent == "B-1.wav")
+        try Data(#"{"gong_A":["star"],"gong_B":[]}"#.utf8).write(to: file, options: .atomic)
+        _ = await next.next()
+        #expect(library.plan.stop.isEmpty)
+        try Data("true".utf8).write(to: pitch, options: .atomic)
+        _ = await next.next()
+        #expect(library.plan.varyPitch)
+        try room.star(["C"])
+        library.reload()
+        #expect(library.clips.first { $0.id == "gong_C" }?.codexSend == true)
+        #expect(library.selection.stop.isEmpty)
+    }
+
+    @MainActor @Test func linkedPicksMergeOneRoleAndKeepIndependentVolume() async throws {
+        let room = try Room()
+        let folder = room.library.folder
+        let suite = "SharedSoundTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        let file = folder.appending(path: "ratings.json")
+        let pitch = room.library.sounds.appending(path: ".send-pitch.json")
+        let match = room.library.sounds.appending(path: ".match.json")
+        let receipt = folder.appending(path: ".matched.json")
+        try Data("1\n".utf8).write(to: folder.appending(path: ".shared-picks-v1"))
+        try Data(#"{"gong_A":["start","star"]}"#.utf8).write(to: file)
+        try room.star(["C"])
+        var changes = 0
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, writeMatch: { amount in
+            if amount == 10 { throw CocoaError(.fileWriteUnknown) }
+            try JSONEncoder().encode(["amount": amount]).write(to: match, options: .atomic)
+            try JSONEncoder().encode(["amount": amount]).write(to: receipt, options: .atomic)
+        }, gongSource: { room.library }, notify: { changes += 1 })
+        var edit = library.selection
+        edit.stop = ["gong_B"]
+        try Data(#"{"gong_A":["start","star"],"gong_B":["start","custom"],"unknown":["other"]}"#.utf8)
+            .write(to: file, options: .atomic)
+        #expect(library.apply(edit))
+        #expect(library.selection.start == ["gong_A", "gong_B"])
+        #expect(library.selection.stop == ["gong_B"])
+        let saved = try JSONDecoder().decode([String: Set<String>].self, from: Data(contentsOf: file))
+        #expect(saved["unknown"] == ["other"])
+        #expect(saved["gong_B"] == ["start", "end", "star", "custom"])
+        edit = library.selection
+        edit.varyPitch = true
+        edit.volume = 0.37
+        #expect(library.apply(edit))
+        #expect(try JSONDecoder().decode(Bool.self, from: Data(contentsOf: pitch)))
+        #expect(try room.library.selection().gongs.map(\.id) == ["C"])
+        let before = changes
+        let matched = await library.setMatching(0)
+        #expect(matched && library.matching == 0)
+        #expect(changes == before + 1)
+        let refused = await library.setMatching(10)
+        #expect(!refused && library.matching == 0)
+        let restored = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {}
+        #expect(restored.selection == edit)
+        #expect(restored.matching == 0)
+        try Data("{".utf8).write(to: file, options: .atomic)
+        restored.reload()
+        #expect(restored.selection == edit)
+        edit.stop.removeAll()
+        #expect(!restored.apply(edit))
+        #expect(try Data(contentsOf: file) == Data("{".utf8))
+    }
+
     @Test func extensionsIsAPrimarySidebarDestination() {
         #expect(ViewType.sidebarItems.contains(.extensions))
         #expect(ViewType.sidebarItems.filter { $0 == .extensions }.count == 1)

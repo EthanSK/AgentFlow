@@ -1,6 +1,13 @@
 # Learnings
 
 ---
+**Date** 2026-12-28
+**Trigger** The local sound picker changed after the last manual import.
+**Cause** The web labels and active Start and Stop were independent snapshots.
+**Fix** A paired picker opts in with `.shared-picks-v1` in Recording Sounds. Its ratings own both recording roles, including an empty selection. Merge deltas under the ratings lock and watch parent directories for atomic replacements. Gong Room owns pitch, sends and matched audio. Keep preview volume independent and preserve standalone imports.
+**Guard** GongRoomPlaybackTests exercises live replacements without opening Settings, simultaneous edits, resets, malformed storage, pitch, loudness and recovery. MainWindowPresentationTests checks both appearances.
+
+---
 **Date:** 2026-12-28
 **Trigger:** Comparing both strikes from one Sound Effects row.
 **Root cause:** A normal preview advances that gong’s next strike. Calling it twice also replaces the current player before it finishes.
