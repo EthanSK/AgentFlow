@@ -1,5 +1,16 @@
 # Learnings
 
+---
+**Date:** 2026-12-28T00:03:12Z
+**Trigger:** Ethan requested past-message telemetry so long messages get long gong sounds, including Agent Flow start and stop sounds.
+**Symptom:** A short recording and a long recording played the same-length sound; saved word counts can include attached context.
+**Root cause:** Playback used each original clip in full, and a recording start cannot know the duration of future speech.
+**Fix:** Rank completed audio durations against recent recordings; estimate starts from recent median durations. SoundLength and SoundShaper share Gong Room length.json through the generated offline policy. Gongs fade early; short cues retain their pitch and attacks; previews remain full-length.
+**Commit:** 0f261ed0
+**Guard:** SoundLengthTests decodes the samples actually passed to playback, covers malformed policy, stereo cancellation, preview behavior and original-audio fallback. Gong Room has 79 passing silent checks for authored-word filtering, bounded counts, fades and cold/warm routing. Native full-app qualification remains a separate release gate.
+---
+
+
 ## 2026-12-27 — Foreground tools and refused Primary downs
 
 A nil bundle identifier alone cannot distinguish an unbundled AppKit tool
