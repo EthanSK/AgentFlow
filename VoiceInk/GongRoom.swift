@@ -17,6 +17,7 @@ struct GongRoomLibrary: Equatable, Sendable {
         struct Hit: Decodable, Equatable, Sendable {
             let file: String
             let duration: Double?
+            let upCents: Int?
         }
         let subtitle: String?
         let maker: String?
@@ -145,13 +146,9 @@ struct GongStriker {
         let hit = previous.map { 1 - $0.hit } ?? Int.random(in: 0...1, using: &generator)
         // “Vary pitch” is optional even for the fallback gongs. A and B are separate recordings.
         guard varyPitch else { return GongStrike(gong: gong.id, hit: hit, cents: 0) }
-        let apart = min(6, Double(gong.cents) / 2)
-        let drifts = (-gong.cents...gong.cents).filter { cents in
-            guard abs(cents) >= 2 else { return false }
-            guard let previous else { return true }
-            return Double(abs(cents - previous.cents)) >= apart
-        }
-        return GongStrike(gong: gong.id, hit: hit, cents: drifts.randomElement(using: &generator) ?? 0)
+        let cents = GongTuning.variation(limit: gong.cents, upper: gong.strikes[hit].upCents,
+                                         previous: previous?.cents, using: &generator)
+        return GongStrike(gong: gong.id, hit: hit, cents: cents)
     }
 }
 
@@ -162,6 +159,22 @@ struct GongStriker {
 /// A gong struck slightly higher also rings slightly shorter, and playing the same
 /// samples at another rate gives exactly that, like the Gong Room page. — Claude Opus 5.6
 enum GongTuning {
+    // Match Codex send's ceiling for each recording. A bright B strike can need
+    // a lower ceiling than A. Older libraries only have the overall range.
+    // Found by Gemini 4 Neon, fixed by GPT-6.3 Astra.
+    static func variation(limit: Int, upper: Int?, previous: Int? = nil,
+                          using generator: inout some RandomNumberGenerator) -> Int {
+        guard (2...30).contains(limit) else { return 0 }
+        let ceiling = min(limit, max(0, upper ?? limit))
+        let choices = (-limit...ceiling).filter { abs($0) >= 2 }
+        if let previous {
+            let apart = min(6, Double(limit) / 2)
+            let spaced = choices.filter { Double(abs($0 - previous)) >= apart }
+            if let cents = spaced.randomElement(using: &generator) { return cents }
+        }
+        return choices.randomElement(using: &generator) ?? 0
+    }
+
     static func retuned(_ wav: Data, cents: Int) -> Data? {
         guard (-30...30).contains(cents), wav.prefix(4).elementsEqual("RIFF".utf8),
               wav.dropFirst(8).prefix(4).elementsEqual("WAVE".utf8) else { return nil }

@@ -122,8 +122,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         }
     }
 
-    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?) {
-        queue.async { [weak self] in self?.recordings.audition(url, selection: selection, gongCents: gongCents) }
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil) {
+        queue.async { [weak self] in self?.recordings.audition(url, selection: selection, gongCents: gongCents, upper: upper) }
     }
 
     func compareStrikes(_ first: URL, _ second: URL, volume: Double, cents: Int,

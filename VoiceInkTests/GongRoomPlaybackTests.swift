@@ -36,6 +36,34 @@ struct GongRoomPlaybackTests {
         #expect(striker.next(from: only, using: &generator)?.hit == 1 - first.hit)
     }
 
+    @Test func brightStrikesNeverGoUpAndSharedRolesAlternate() throws {
+        let room = try Room()
+        defer { room.remove() }
+        var generator = SystemRandomNumberGenerator()
+        let gong = try JSONDecoder().decode(GongRoomLibrary.Gong.self, from: Data(
+            #"{"id":"A","name":"High","cents":10,"strikes":[{"file":"A-1","upCents":0},{"file":"A-2","upCents":1}]}"#.utf8))
+        var striker = GongStriker()
+        for _ in 0..<40 {
+            let next = try #require(striker.next(from: [gong], varyPitch: true, using: &generator))
+            #expect((-10 ... -2).contains(next.cents))
+            striker.played(next)
+        }
+        var second = Room.wav()
+        second[64] ^= 0x3f
+        try second.write(to: room.custom)
+        let plan = RecordingSoundPlan(start: [room.usual], stop: [room.usual], volume: 0.65,
+                                      varyPitch: false, alternate: [room.usual: room.custom],
+                                      cents: [room.usual: 10])
+        let speaker = Speaker(room, plan: plan)
+        for _ in 0..<5 {
+            speaker.engine.playStartSound()
+            speaker.engine.playStopSound()
+        }
+        let samples = speaker.settle().samples
+        #expect(samples.count == 10)
+        for (a, b) in zip(samples, samples.dropFirst()) { #expect(a != b) }
+    }
+
     @Test func retuningChangesThePitchAndKeepsTheRecording() throws {
         let wav = Room.wav()
         for cents in [-30, -2, 0, 7, 30] {

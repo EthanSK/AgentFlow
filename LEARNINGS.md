@@ -5,6 +5,7 @@
 **Trigger** Starting again immediately after Won’t paste could leave its replay ringing. A loudness reset during a render could be dropped.
 **Cause** Only another replay retired that player. The slider returned to the saved level before the render finished and refused subsequent edits.
 **Fix** Retire the replay on the next accepted playback across sound sources. Keep the latest requested amount visible and serialize renders through one writer.
+**Pitch and variation** Honour each strike’s optional upCents when pitch is enabled. Check both preloaded roles when the same gong is selected for Start and End. Only a played strike counts.
 **Guard** GongRoomPlaybackTests checks player lifetime across Stop and a new Start, and a reset to the original amount while an earlier render is suspended.
 
 ---

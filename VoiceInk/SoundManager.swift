@@ -36,8 +36,8 @@ class SoundManager: ObservableObject {
         )
     }
 
-    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?) {
-        playbackEngine.previewRecordingSound(url, selection: selection, gongCents: gongCents)
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil) {
+        playbackEngine.previewRecordingSound(url, selection: selection, gongCents: gongCents, upper: upper)
     }
 
     func compareStrikes(_ first: URL, _ second: URL, volume: Double, cents: Int,

@@ -47,6 +47,7 @@ struct RecordingSoundPlan: Equatable, Sendable {
     let varyPitch: Bool
     var alternate: [URL: URL] = [:]
     var cents: [URL: Int] = [:]
+    var upper: [URL: Int] = [:]
 }
 
 /// A directory source survives atomic replacement of any individual pick file. — GPT-6.3 Astra
@@ -99,6 +100,7 @@ final class RecordingSoundLibrary: ObservableObject {
     private var paths: [String: URL] = [:]
     private var alternate: [URL: URL] = [:]
     private var cents: [URL: Int] = [:]
+    private var upper: [URL: Int] = [:]
     private var room: GongRoomLibrary?
     private var watches: [SoundDirectoryWatch] = []
     private var observedPaths: [URL] = []
@@ -177,7 +179,8 @@ final class RecordingSoundLibrary: ObservableObject {
     private func observePicker() {
         guard sharedPicks else { return }
         let assets = room?.folder.appending(path: "assets")
-        let paths = [ratingsFile, pitchFile, matchFile, renderedFile, assets?.appending(path: "stars.json")].compactMap { $0 }
+        let paths = [ratingsFile, pitchFile, matchFile, renderedFile,
+                     assets?.appending(path: "stars.json"), assets?.appending(path: "rotation.json")].compactMap { $0 }
         guard paths != observedPaths else { return }
         observedPaths = paths
         watches = Set(paths.map { $0.deletingLastPathComponent() }).compactMap { directory in
@@ -331,6 +334,7 @@ final class RecordingSoundLibrary: ObservableObject {
         paths = [:]
         alternate = [:]
         cents = [:]
+        upper = [:]
         var combined = loadShortSounds()
         room = gongSource()
         connectPicker()
@@ -345,6 +349,8 @@ final class RecordingSoundLibrary: ObservableObject {
                 paths[id] = first
                 alternate[first] = second
                 cents[first] = gong.cents
+                upper[first] = gong.strikes[0].upCents
+                upper[second] = gong.strikes[1].upCents
                 let source = ["Gong Room", gong.maker, gong.subtitle].compactMap { $0 }.joined(separator: " · ")
                 let duration = min(60, max(0, gong.strikes[0].duration ?? 0))
                 combined.append(RecordingClip(id: id, name: gong.name, source: source,
@@ -454,7 +460,7 @@ final class RecordingSoundLibrary: ObservableObject {
         RecordingSoundPlan(start: clips.filter { selection.start.contains($0.id) }.map(file),
                            stop: clips.filter { selection.stop.contains($0.id) }.map(file),
                            volume: selection.volume, varyPitch: selection.varyPitch,
-                           alternate: alternate, cents: cents)
+                           alternate: alternate, cents: cents, upper: upper)
     }
 
     func apply(_ value: RecordingSoundSelection) -> Bool {
@@ -490,7 +496,7 @@ final class RecordingSoundLibrary: ObservableObject {
         let first = file(clip)
         let url = lastPreview[first] == first ? (alternate[first] ?? first) : first
         lastPreview[first] = url
-        SoundManager.shared.previewRecordingSound(url, selection: selection, gongCents: cents[first])
+        SoundManager.shared.previewRecordingSound(url, selection: selection, gongCents: cents[first], upper: upper[url])
     }
 
     /// “Play all variations on each row” compares the two original strikes. Leave the
@@ -582,6 +588,7 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
             for take in takes {
                 let length = start ? startLength : nil
                 if let player = load(take, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[url],
+                                     upper: plan.upper[take],
                                      start: start, length: length) {
                     loaded[start] = Hit(url: url, take: take, player: player, length: length)
                     return
@@ -590,22 +597,26 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func load(_ url: URL, volume: Double, varyPitch: Bool, gongCents: Int?,
+    private func load(_ url: URL, volume: Double, varyPitch: Bool, gongCents: Int?, upper: Int? = nil,
                       start: Bool = false, length: SoundLength? = nil) -> AVAudioPlayer? {
         let shape = gongCents == nil ? SoundShaper.Shape.cue : .gong(most: start ? GongRoomPlayer.startLimit : .infinity)
         let shaped = length.flatMap { try? SoundShaper.wav(from: url, as: shape, for: $0) }
         guard let wav = shaped ?? (try? Data(contentsOf: url)) else { return nil }
-        let cents = Int.random(in: 2...(gongCents ?? 25)) * (Bool.random() ? 1 : -1)
-        let audio = varyPitch ? GongTuning.retuned(wav, cents: cents) ?? wav : wav
+        var audio = wav
+        if varyPitch {
+            var generator = SystemRandomNumberGenerator()
+            let cents = GongTuning.variation(limit: gongCents ?? 25, upper: upper, using: &generator)
+            audio = GongTuning.retuned(wav, cents: cents) ?? wav
+        }
         guard let player = try? AVAudioPlayer(data: audio), player.duration <= (gongCents == nil ? 3.1 : 30) else { return nil }
         player.volume = Float(volume)
         player.prepareToPlay()
         return player
     }
 
-    func audition(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?) {
+    func audition(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil) {
         stopPreview()
-        preview = load(url, volume: selection.volume, varyPitch: selection.varyPitch, gongCents: gongCents)
+        preview = load(url, volume: selection.volume, varyPitch: selection.varyPitch, gongCents: gongCents, upper: upper)
         if let preview { _ = ring(preview) }
     }
 
@@ -680,6 +691,7 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         var player = hit.player
         if hit.length != length,
            let fitted = load(hit.take, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[hit.url],
+                             upper: plan.upper[hit.take],
                              start: start, length: length) {
             player = fitted
         }
@@ -687,6 +699,11 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         playing.updateValue(player, forKey: start)?.stop()
         last[start] = hit.url
         lastTake[hit.url] = hit.take
+        // Start and End can share one gong. Both voices preload before either
+        // plays, so invalidate a duplicate take only after the first is accepted.
+        if plan.alternate[hit.url] != nil, loaded[!start]?.take == hit.take {
+            prepareNext(start: !start)
+        }
         fadeLongSound(start: !start)
         if start {
             openingNeedsFade = plan.alternate[hit.url] != nil && GongRoomPlayer.needsStartFade(player, length: length)
