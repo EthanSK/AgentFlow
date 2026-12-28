@@ -212,7 +212,7 @@ struct RecordingStopSafetyTests {
         let enable = try #require(recorder.range(of: "    func enableMicrophoneCapture()"))
         let pauseCapture = try #require(recorder.range(of: "    func pauseRecording()"))
         let enableBody = recorder[enable.upperBound..<pauseCapture.lowerBound]
-        let typingGuard = try #require(enableBody.range(of: "guard keyboardStartAwaitingCapture"))
+        let typingGuard = try #require(enableBody.range(of: "guard let url = keyboardStartAwaitingCapture"))
         let firstEnable = try #require(enableBody.range(of: "recordingActivity.beginVideoPause("))
         let otherMedia = try #require(enableBody.range(of: "playbackController.beginRecordingPause()"))
         #expect(typingGuard.lowerBound < firstEnable.lowerBound)

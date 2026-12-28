@@ -24,6 +24,43 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     /// A player stops as soon as nothing holds it, so keep the one each role is playing.
     private var fitted: [Sound: AVAudioPlayer] = [:]
 
+    /// Only the already rendered sound effect, never mic audio. A late Won't paste can
+    /// belong to a different recording from the latest Start. — GPT-6.3 Astra
+    private struct Opening {
+        let recording: URL
+        let audio: Data
+        let volume: Float
+        let fade: Bool
+    }
+    private var openings: [Opening] = []
+    private var replaying: AVAudioPlayer?
+
+    private func remember(_ player: AVAudioPlayer?, for recording: URL?, fade: Bool = false) {
+        guard let recording, let player, let audio = player.data, audio.count <= 4_000_000 else { return }
+        openings.removeAll { $0.recording == recording }
+        if openings.count == 8 { openings.removeFirst() }
+        openings.append(Opening(recording: recording, audio: audio, volume: player.volume, fade: fade))
+    }
+
+    private func repeatOpening(for recording: URL) -> Bool {
+        guard let index = openings.firstIndex(where: { $0.recording == recording }) else { return false }
+        let opening = openings.remove(at: index)
+        guard let player = try? AVAudioPlayer(data: opening.audio) else { return false }
+        player.volume = opening.volume
+        guard ring(player) else { return false }
+        replaying?.stop()
+        replaying = player
+        if opening.fade {
+            queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak player] in
+                player?.setVolume(0, fadeDuration: GongRoomPlayer.startFade)
+            }
+            queue.asyncAfter(deadline: .now() + GongRoomPlayer.startLimit) { [weak player] in player?.stop() }
+        }
+        logger.notice("cue start replay accepted for clipboard-only completion")
+        diagnose(.start, length: nil, outcome: "opening replay accepted", seconds: player.duration)
+        return true
+    }
+
     /// Tests pass their own queue and `ring` to follow each sound without playing it. — Claude Opus 5.6
     init(
         queue: DispatchQueue = DispatchQueue(label: "com.prakashjoshipax.voiceink.soundPlayback", qos: .userInitiated),
@@ -55,6 +92,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             self.escSound = self.makePlayer(from: defaultEscURL, volume: 0.3)
             // Keep the usual sounds loaded with Gong Room on. They step in if it goes missing.
             self.reloadCustomSoundsOnQueue(startURL: customStartURL, stopURL: customStopURL)
+            // Never replay an old choice or volume after a settings change.
+            self.openings.removeAll()
             self.recordings.prepare(recordingSounds, startLength: startLength())
             self.gongs.varyPitch = recordingSounds?.varyPitch ?? false
             self.gongs.prepare(from: gongRoom)
@@ -86,8 +125,14 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         queue.async { [weak self] in self?.recordings.prepareStart(length: length()) }
     }
 
-    func playStartSound(gongRoom: GongRoomLibrary? = nil, length: @escaping SoundLengths.Lookup = { nil }) {
-        play(.start, gongRoom: gongRoom, length: length)
+    func playStartSound(gongRoom: GongRoomLibrary? = nil, recording: URL? = nil,
+                        length: @escaping SoundLengths.Lookup = { nil }) {
+        play(.start, gongRoom: gongRoom, opening: recording, length: length)
+    }
+
+    func playWontPasteSound(for recording: URL, gongRoom: GongRoomLibrary? = nil,
+                            length: @escaping SoundLengths.Lookup = { nil }) {
+        play(.start, gongRoom: gongRoom, replay: recording, length: length)
     }
 
     func playStopSound(gongRoom: GongRoomLibrary? = nil, length: @escaping SoundLengths.Lookup = { nil }) {
@@ -123,6 +168,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     }
 
     private func play(_ sound: Sound, gongRoom: GongRoomLibrary? = nil,
+                      opening: URL? = nil, replay: URL? = nil,
                       length lookup: @escaping SoundLengths.Lookup = { nil }) {
         queue.async { [weak self] in
             guard let self else { return }
@@ -130,11 +176,16 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             // AVAudioPlayer can confirm accepting playback, never audibility.
             // Never log the chosen clip, file path or recording contents.
             self.recordings.stopPreview()
+            // Missing or invalidated opening (including a file-based custom sound):
+            // honour the current Start configuration, never substitute Stop.
+            if let replay, self.repeatOpening(for: replay) { return }
             let role = sound.rawValue
             let length = lookup()
             if sound != .esc {
                 switch self.recordings.play(start: sound == .start, length: length) {
                 case .accepted:
+                    self.remember(self.recordings.openingPlayer, for: opening,
+                                  fade: self.recordings.openingNeedsFade)
                     self.logger.notice("cue \(role, privacy: .public) selection accepted")
                     self.diagnose(sound, length: length, outcome: "selection accepted",
                                   seconds: self.recordings.playingDuration(start: sound == .start))
@@ -152,6 +203,9 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             if let gongRoom {
                 switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start, length: length) {
                 case .struck(let name):
+                    if let opening, let player = self.gongs.ringing {
+                        self.remember(player, for: opening, fade: GongRoomPlayer.needsStartFade(player, length: length))
+                    }
                     self.logger.notice("cue \(role, privacy: .public) gong accepted")
                     self.gongStruck(name)
                     self.diagnose(sound, length: length, outcome: "gong accepted", seconds: self.gongs.ringingDuration)
@@ -184,6 +238,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                     // Only a sound that was accepted may cut off the last one.
                     if shaped != nil, player.isPlaying { player.stop() }
                     self.fitted[sound] = shaped
+                    self.remember(shaped, for: opening)
                     self.logger.notice("cue \(role, privacy: .public) audio setting accepted")
                     self.diagnose(sound, length: length, outcome: "audio setting accepted",
                                   seconds: (shaped ?? player).duration)

@@ -56,11 +56,18 @@ class SoundManager: ObservableObject {
     // Gong Room only changes which start or stop sound plays. None still means none,
     // and the error sound below never becomes a gong.
     /// Test in Audio Settings plays the sound in full, like the other previews. — Claude Opus 5.6
-    func playStartSound(matchingLength: Bool = true) {
+    func playStartSound(for recording: URL? = nil, matchingLength: Bool = true) {
         guard CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }
         var length: SoundLengths.Lookup = { nil }
         if matchingLength { length = SoundLengths.shared.start }
-        playbackEngine.playStartSound(gongRoom: GongRoomExtension.shared.activeLibrary, length: length)
+        playbackEngine.playStartSound(gongRoom: GongRoomExtension.shared.activeLibrary, recording: recording, length: length)
+    }
+
+    /// “Won't paste” repeats this recording's Start cue. Typed-only finishes stay silent. — GPT-6.3 Astra
+    func playWontPasteSound(for recording: URL, hasCapturedAudio: Bool) {
+        guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }
+        playbackEngine.playWontPasteSound(for: recording, gongRoom: GongRoomExtension.shared.activeLibrary,
+                                         length: SoundLengths.shared.start)
     }
 
     /// `seconds` is how long this finished recording was. Leave it out to play in full. — Claude Opus 5.6

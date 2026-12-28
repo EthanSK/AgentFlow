@@ -707,12 +707,12 @@ struct ChatGPTVoiceCaptureMuteCoordinatorTests {
             "coreAudioRecorder.startRecording(toOutputFile: url, deviceID: deviceID)"
         ))
         let startSound = try #require(recorder.range(of:
-            "SoundManager.shared.playStartSound()"
+            "SoundManager.shared.playStartSound(for: url)"
         ))
         #expect(startPreparation.lowerBound < hardwareStart.lowerBound)
         #expect(startPreparation.lowerBound < startSound.lowerBound)
         #expect(startSound.lowerBound < hardwareStart.lowerBound)
-        #expect(!recorderUIManager.contains("SoundManager.shared.playStartSound()"))
+        #expect(!recorderUIManager.contains("SoundManager.shared.playStartSound(for: url)"))
 
         let resumeFunction = try #require(recorder.range(of:
             "    func resumeRecording() async throws {"

@@ -142,6 +142,7 @@ struct GongRoomPlaybackTests {
             .contains("guard CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }"))
         #expect(source[stop.lowerBound..<escape.lowerBound]
             .contains("guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .stop) else { return }"))
+        #expect(source.contains("guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .start)"))
         #expect(source[escape.lowerBound...].contains("playbackEngine.playEscSound()"))
     }
 
@@ -195,6 +196,38 @@ struct GongRoomPlaybackTests {
         #expect(played.gongs.count == 1)
         #expect(played.volumes == [0.5, 0.35, 0.3])
         #expect(played.sounds == [nil, nil, "escape.wav"])
+    }
+
+    @Test func wontPasteRepeatsItsOwnStartEvenAfterAnotherRecording() throws {
+        let room = try Room()
+        defer { room.remove() }
+        var other = Room.wav()
+        other[64] ^= 0x3f
+        try other.write(to: room.custom)
+        var stop = Room.wav()
+        stop[64] ^= 0x7f
+        try stop.write(to: room.escape)
+        let plan = RecordingSoundPlan(start: [room.usual, room.custom], stop: [room.escape],
+                                      volume: 0.65, varyPitch: false)
+        let speaker = Speaker(room, plan: plan)
+        let first = room.library.folder.appending(path: "first.wav")
+        let second = room.library.folder.appending(path: "second.wav")
+        speaker.engine.playStartSound(recording: first)
+        speaker.engine.playStartSound(recording: second)
+        speaker.engine.playWontPasteSound(for: first)
+        speaker.engine.playWontPasteSound(for: second)
+        speaker.engine.playStopSound()
+        speaker.engine.playWontPasteSound(for: first) // Consumed. Fall back to Start.
+        let played = speaker.settle()
+        try #require(played.samples.count == 6)
+        let a = try #require(played.samples[0])
+        let b = try #require(played.samples[1])
+        #expect(a != b)
+        #expect(played.samples[2] == a)
+        #expect(played.samples[3] == b)
+        #expect(played.samples[4] == stop)
+        #expect(played.samples[5] == a || played.samples[5] == b)
+        #expect(played.volumes.allSatisfy { $0 == 0.65 })
     }
 
     @Test func silentOrBrokenPicksHaveDifferentFallbacks() throws {
@@ -413,6 +446,7 @@ private final class Speaker: @unchecked Sendable {
     struct Played {
         var sounds: [String?] = []
         var volumes: [Float] = []
+        var samples: [Data?] = []
         var gongs: [String] = []
     }
 
@@ -426,6 +460,7 @@ private final class Speaker: @unchecked Sendable {
             ring: { [unowned self] player in
                 played.sounds.append(player.url?.lastPathComponent)
                 played.volumes.append(player.volume)
+                played.samples.append(player.data)
                 return reject == nil || player.url != reject
             },
             gongStruck: { [unowned self] name in played.gongs.append(name) }

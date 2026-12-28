@@ -641,6 +641,8 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
 
     enum Outcome { case unselected, silent, accepted, unavailable }
 
+    private(set) var openingNeedsFade = false
+    var openingPlayer: AVAudioPlayer? { playing[true] }
     func playingDuration(start: Bool) -> TimeInterval? { playing[start]?.duration }
 
     func play(start: Bool, length: SoundLength? = nil) -> Outcome {
@@ -667,7 +669,10 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
             other.setVolume(0, fadeDuration: 0.25)
             queue.asyncAfter(deadline: .now() + 0.27) { [weak other] in other?.stop() }
         }
-        if start && plan.alternate[hit.url] != nil && GongRoomPlayer.needsStartFade(player, length: length) {
+        if start {
+            openingNeedsFade = plan.alternate[hit.url] != nil && GongRoomPlayer.needsStartFade(player, length: length)
+        }
+        if start && openingNeedsFade {
             queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak self, weak player] in
                 guard let self, let player, self.playing[start] === player, player.isPlaying else { return }
                 player.setVolume(0, fadeDuration: GongRoomPlayer.startFade)

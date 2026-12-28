@@ -101,7 +101,7 @@ class Recorder: NSObject, ObservableObject {
     let recordingActivity = RecordingActivityNotifier()
     private var videoPlaybackCaptureOwner: UUID?
     private var captureActivityStarted = false
-    private var keyboardStartAwaitingCapture = false
+    private var keyboardStartAwaitingCapture: URL?
 
     /// Audio chunk callback for streaming. Can be updated while recording;
     /// changes are forwarded to the live CoreAudioRecorder.
@@ -381,7 +381,7 @@ class Recorder: NSObject, ObservableObject {
                     } catch { continuation.resume(throwing: error) }
                 }
             }
-            keyboardStartAwaitingCapture = true
+            keyboardStartAwaitingCapture = url
             inputDeviceState.confirmDevice(deviceManager.recordingInputDeviceSnapshot(for: deviceID),
                 for: inputSelectionCaptureID)
             // No chime, output mute, media lease or YouTube notification before
@@ -439,7 +439,7 @@ class Recorder: NSObject, ObservableObject {
                     await startupMediaPauseTask?.value
                 },
                 mediaSettled: {
-                    SoundManager.shared.playStartSound()
+                    SoundManager.shared.playStartSound(for: url)
                 },
                 startHardware: {
                     // Offload hardware start to avoid shortcut lag.
@@ -497,7 +497,7 @@ class Recorder: NSObject, ObservableObject {
     /// Explicit first microphone enable for a keyboard-started session. Only this
     /// first capture owns a new media episode; ordinary resume remains untouched.
     func enableMicrophoneCapture() async throws {
-        guard keyboardStartAwaitingCapture else { try await resumeRecording(); return }
+        guard let url = keyboardStartAwaitingCapture else { try await resumeRecording(); return }
         beginVoiceMuteCapture()
         let videoPlaybackOwner = videoPlaybackCaptureOwner
         if let videoPlaybackOwner { recordingActivity.beginVideoPause(for: videoPlaybackOwner) }
@@ -513,9 +513,9 @@ class Recorder: NSObject, ObservableObject {
             playbackController.finishRecordingPause(lease, playbackDisposition: .restoreOwnedPlayback)
             throw error
         }
-        keyboardStartAwaitingCapture = false
+        keyboardStartAwaitingCapture = nil
         captureActivityStarted = true
-        SoundManager.shared.playStartSound()
+        SoundManager.shared.playStartSound(for: url)
         recordingActivity.captureStarted()
     }
 
@@ -659,7 +659,7 @@ class Recorder: NSObject, ObservableObject {
         recordingMediaPauseLease = nil
         let shouldFinishCaptureActivity = captureActivityStarted
         captureActivityStarted = false
-        keyboardStartAwaitingCapture = false
+        keyboardStartAwaitingCapture = nil
 
         // Capture current recorder to stop it on the serial hardware queue.
         let currentRecorder = self.recorder

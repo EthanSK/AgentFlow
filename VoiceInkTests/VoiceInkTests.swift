@@ -2745,11 +2745,12 @@ struct VoiceInkTests {
             "copyCompletedText(clipboardText)"
         ))
         #expect(clipboardOnlyBranch.contains(
-            "SoundManager.shared.playStopSound(hasCapturedAudio: hasCapturedAudio, seconds: transcription.duration)"
+            "SoundManager.shared.playWontPasteSound(for: audioURL, hasCapturedAudio: hasCapturedAudio)"
         ))
         #expect(!clipboardOnlyBranch.contains(
             "NotificationManager.shared.showNotification"
         ))
+        #expect(!clipboardOnlyBranch.contains("playStopSound"))
         #expect(!clipboardOnlyBranch.contains("playEscSound"))
     }
 

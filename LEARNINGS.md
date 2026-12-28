@@ -2,6 +2,13 @@
 
 ---
 **Date** 2026-12-28
+**Trigger** A Won’t paste completion sounded like a normal recording end.
+**Cause** Clipboard-only completion requested Stop even though it deliberately skipped paste and send.
+**Fix** Replay the accepted Start effect for that recording on the sound queue. Use the current Start choice if the cache was cleared. Keep typing without audio silent.
+**Guard** Compare rendered samples across two overlapping jobs in GongRoomPlaybackTests. Keep the clipboard-only branch before automatic delivery.
+
+---
+**Date** 2026-12-28
 **Trigger** The local sound picker changed after the last manual import.
 **Cause** The web labels and active Start and Stop were independent snapshots.
 **Fix** A paired picker opts in with `.shared-picks-v1` in Recording Sounds. Its ratings own both recording roles, including an empty selection. Merge deltas under the ratings lock and watch parent directories for atomic replacements. Gong Room owns pitch, sends and matched audio. Keep preview volume independent and preserve standalone imports.

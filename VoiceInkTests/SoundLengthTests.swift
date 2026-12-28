@@ -313,7 +313,8 @@ struct SoundLengthTests {
                 #expect(line.contains("seconds:"), "\(name): \(line)")
             }
         }
-        #expect(stops == 7)
+        // Won't paste replays the opening sample, so only normal stops fit the recording. — GPT-6.3 Astra
+        #expect(stops == 6)
     }
 
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
