@@ -13,6 +13,7 @@
 **Trigger** The original rolling crests at the front and back were lost when the surface lighting changed.
 **Fix** Keep the two profiles from `a9b17c80` on the existing wave and foam clocks. Let the new shoreline set the local height and the current sky set the light.
 **Check** Compare foam reversals over equal elapsed time. A 13.7 second loop can move more often per second than a 35 second loop even with fewer turns in one cycle. Check the rendered edges during the day, at sunset and at night.
+**Distance** Ethan liked “the one up front” and wanted only the one further back smaller or lower. Adjust the inside swell and its foam together. Compare the same phase across daylight, sunset and night, keeping the front crest and timing intact.
 
 ---
 **Date** 2026-12-28

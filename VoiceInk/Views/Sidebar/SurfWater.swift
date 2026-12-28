@@ -391,8 +391,9 @@ extension SurfSwell {
     /// Low enough that no crest climbs behind the hull of a boat further out.
     static let outside = SurfSwell(baseline: 593, height: 5.6, stretch: 0.33, period: 38, crest: 1.7, step: 8,
                                    seed: 21, span: offshore)
-    /// The last swell before the wave she is riding, and the one that carries the far edge.
-    static let inside = SurfSwell(baseline: 613, height: 16, stretch: 0.52, period: 13.7, crest: 1.8, glow: 5.3,
+    /// Keep the roll of “the one further back” lower and smaller. Its foam follows
+    /// this same surface, independently of the wave up front. — GPT-6.3 Astra
+    static let inside = SurfSwell(baseline: 617, height: 8.5, stretch: 0.52, period: 13.7, crest: 1.35, glow: 3.4,
                                   step: 10, seed: 31, rollingSpacing: 286, span: offshore)
     /// Across the bottom of the window. Its deepest trough stays just in view, so there
     /// is always an edge there to watch.

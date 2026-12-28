@@ -295,7 +295,7 @@ struct SurfDayTests {
     // Restore the distinctive roll without straightening the newer bank. — GPT-6.3 Astra
     @Test func originalRollsReturnAtTheFrontAndBack() throws {
         for (row, period, height, first, second): (SurfSwell, Double, CGFloat, CGFloat, CGFloat) in [
-            (.inside, 13.7, 16, -0.576827713, -0.050092588),
+            (.inside, 13.7, 8.5, -0.576827713, -0.050092588),
             (.nearest, 9.1, 23, 1.170399210, -0.424539277)
         ] {
             #expect(row.period == period)
@@ -310,6 +310,15 @@ struct SurfDayTests {
             #expect(lip.contains(CGPoint(x: x, y: surface + 0.35)))
             #expect(!lip.contains(CGPoint(x: x, y: surface - 0.35)))
         }
+    }
+
+    @Test func distantRollStaysLowAcrossItsWholeLoop() throws {
+        // Keep the distant crest out of the outer breakers, even at its highest.
+        let highest = try #require(SurfSwell.phases.map {
+            SurfSwell.inside.paths($0, base: 664).face.boundingBoxOfPath.minY
+        }.min())
+        #expect(highest >= 603)
+        #expect(SurfSwell.nearest.baseline == 761)
     }
 
     /// Visits the open water at moments spread over a whole loop.
