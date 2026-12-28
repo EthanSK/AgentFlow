@@ -34,7 +34,10 @@ A clear panel behind black paint still looks solid. Check the native glass
 against two different backgrounds in separate windows. Keep the outline and
 controls above the glass and reserve space for Draw to Text temporarily.
 Never save toolbar clearance as a user drag or lower every recorder behind
-other floating windows.
+other floating windows. A half-black backing looks grey over light pages.
+Check the floating recorder over both white and dark windows in compact
+and expanded states. The page should remain faintly visible through the
+black backing, with a distinct orange cue for Pause.
 
 In the surf scene, check the trough and both edges in motion at sunset.
 The moving foam and the painted bank need the same slope. Compare the

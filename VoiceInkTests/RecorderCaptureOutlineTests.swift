@@ -245,6 +245,20 @@ struct RecorderCaptureOutlineTests {
         }
     }
 
+    @Test @MainActor func floatingRecorderKeepsADarkTranslucentBackingInBothSizes() {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        for expanded in [false, true] {
+            let shade = MiniRecorderGlass(shape: shape, expanded: expanded).shade
+            // A half-black wash looks grey over a light page. A solid one hides
+            // it completely. Keep the editor at least as dark as the controls.
+            #expect(shade.top >= 0.85)
+            #expect(shade.bottom >= shade.top)
+            #expect(shade.bottom <= 0.92)
+            let pause = MiniRecorderGlass(shape: shape, paused: true, expanded: expanded).shade
+            #expect(pause.top == 0.82 && pause.bottom == pause.top)
+        }
+    }
+
     @Test @MainActor func miniAndNotchLightEmptyTypingAndCaptureOnlyWhenEnabled() async throws {
         // Private suites keep this independent of the installed app's real choice.
         let suitePrefix = "AgentFlowTests.RecordingOutline.\(UUID().uuidString)"
@@ -345,7 +359,7 @@ struct RecorderCaptureOutlineTests {
                         topOfNotch.read(bitmap, hostSize: hostSize, x: 300...800, y: 0.2...1.4)
                     }
                     let label = "\(style) switch=\(switchOn) \(name)"
-                    // The floating card now uses clear glass with at least half-strength
+                    // The floating card uses clear glass with a dark translucent
                     // shading. An empty sample must still fail for either layout.
                     let coverage = style == "mini" ? edge.coveredFraction : edge.opaqueFraction
                     #expect(edge.sampled > 0 && coverage > 0.9, "\(label)")
@@ -949,7 +963,7 @@ private struct EdgeBandReading {
             for column in stride(from: firstColumn, through: lastColumn, by: 2) {
                 guard let color = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { continue }
                 sampled += 1
-                if color.alphaComponent >= 0.45 { covered += 1 }
+                if color.alphaComponent >= 0.80 { covered += 1 }
                 if color.alphaComponent > 0.9 { opaque += 1 }
                 let red = Double(color.redComponent)
                 let green = Double(color.greenComponent)

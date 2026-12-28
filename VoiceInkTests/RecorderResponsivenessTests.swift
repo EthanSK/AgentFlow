@@ -602,7 +602,7 @@ struct RecorderResponsivenessTests {
                                                 y: bitmap.pixelsHigh - 1)?.usingColorSpace(.deviceRGB))
         // The window server supplies the refracted view behind the card.
         // AppKit's backing alone must reach the bottom, with the dark scrim.
-        #expect(pixel.alphaComponent >= 0.45)
+        #expect(pixel.alphaComponent >= 0.80)
         #expect(max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.25)
         let image = try #require(bitmap.representation(using: .png, properties: [:]))
         try image.write(to: URL(fileURLWithPath: NSTemporaryDirectory())

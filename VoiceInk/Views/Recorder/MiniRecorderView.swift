@@ -11,6 +11,14 @@ struct MiniRecorderGlass: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
+    // Ethan’s “black still with the translucency”. Keep some of the
+    // backdrop visible even under the expanded editor. Pause keeps its
+    // own orange cue. Only the backing changes, never the outline or text.
+    var shade: (top: Double, bottom: Double) {
+        if paused { return (0.82, 0.82) }
+        return (0.88, expanded ? 0.90 : 0.88)
+    }
+
     var body: some View {
         let ink = paused ? RecorderPanelAppearance.pausedBackground : Color.black
         ZStack {
@@ -22,10 +30,7 @@ struct MiniRecorderGlass: View {
                 } else {
                     shape.fill(.ultraThinMaterial)
                 }
-                // A bright window behind the card must not wash out the meter
-                // or editor. Only darken the backing, never fade the content.
-                let shade = paused ? 0.82 : 0.50
-                LinearGradient(colors: [ink.opacity(shade), ink.opacity(expanded ? max(0.62, shade) : shade)],
+                LinearGradient(colors: [ink.opacity(shade.top), ink.opacity(shade.bottom)],
                                startPoint: .top, endPoint: .bottom)
             }
         }
