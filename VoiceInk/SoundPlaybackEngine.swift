@@ -33,7 +33,13 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         let fade: Bool
     }
     private var openings: [Opening] = []
-    private var replaying: AVAudioPlayer?
+    // A Won't paste replay yields to the next accepted sound, including a preview
+    // or a fallback. A refused play must never cut it off. Only used on queue.
+    // Found by Claude Opus 5.6 and Fable 5.2, fixed by GPT-6.3 Astra.
+    private final class Replay {
+        var player: AVAudioPlayer?
+    }
+    private let replay = Replay()
 
     private func remember(_ player: AVAudioPlayer?, for recording: URL?, fade: Bool = false) {
         guard let recording, let player, let audio = player.data, audio.count <= 4_000_000 else { return }
@@ -48,8 +54,12 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         guard let player = try? AVAudioPlayer(data: opening.audio) else { return false }
         player.volume = opening.volume
         guard ring(player) else { return false }
-        replaying?.stop()
-        replaying = player
+        replay.player = player
+        if let start = recordings.openingPlayer, start.isPlaying, start.data == opening.audio {
+            start.stop()
+        }
+        recordings.fadeLongSound(start: false)
+        gongs.fadeForReplay()
         if opening.fade {
             queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak player] in
                 player?.setVolume(0, fadeDuration: GongRoomPlayer.startFade)
@@ -68,10 +78,16 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         gongStruck: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.queue = queue
-        self.ring = ring
+        let play: (AVAudioPlayer) -> Bool = { [replay] player in
+            guard ring(player) else { return false }
+            replay.player?.stop()
+            replay.player = nil
+            return true
+        }
+        self.ring = play
         self.gongStruck = gongStruck
-        recordings = RecordingSoundPlayer(queue: queue, ring: ring)
-        gongs = GongRoomPlayer(queue: queue, ring: ring)
+        recordings = RecordingSoundPlayer(queue: queue, ring: play)
+        gongs = GongRoomPlayer(queue: queue, ring: play)
     }
 
     func setup(

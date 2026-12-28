@@ -2,6 +2,13 @@
 
 ---
 **Date** 2026-12-28
+**Trigger** Starting again immediately after Won’t paste could leave its replay ringing. A loudness reset during a render could be dropped.
+**Cause** Only another replay retired that player. The slider returned to the saved level before the render finished and refused subsequent edits.
+**Fix** Retire the replay on the next accepted playback across sound sources. Keep the latest requested amount visible and serialize renders through one writer.
+**Guard** GongRoomPlaybackTests checks player lifetime across Stop and a new Start, and a reset to the original amount while an earlier render is suspended.
+
+---
+**Date** 2026-12-28
 **Trigger** A dark rectangle crossed the wave behind the sidebar and ended below Settings.
 **Cause** AppSidebar applied a masked gradient to the entire list and extended it 49 points into the open water.
 **Fix** Keep contrast local to the letters. Preserve selected and hovered row treatments. Check the empty gutter against the same backdrop outside the list in both appearances and inspect real surf behind the text.

@@ -107,7 +107,8 @@ final class RecordingSoundLibrary: ObservableObject {
     private let writeMatch: (Int) async throws -> Void
     @Published private(set) var sharedPicks = false
     @Published private(set) var matching = 100
-    @Published private(set) var savingMatch = false
+    @Published private(set) var pendingMatch: Int?
+    private var matchWriter: Task<Bool, Never>?
     private var baseClips: [RecordingClip] = []
     private var lastPreview: [URL: URL] = [:]
     @Published private(set) var comparison: (id: String, strike: GongPreviewStrike)?
@@ -216,15 +217,29 @@ final class RecordingSoundLibrary: ObservableObject {
 
     /// Match loudness already has a local renderer. Send it just the percentage,
     /// never a sound, path or recording. Confirm against the saved setting. — GPT-6.3 Astra
-    func setMatching(_ amount: Int) async -> Bool {
-        guard sharedPicks, (0...100).contains(amount), !savingMatch else { return false }
-        savingMatch = true
-        defer { savingMatch = false }
-        do {
-            try await writeMatch(amount)
-            reload()
-            return matching == amount
-        } catch { return false }
+    func setMatching(_ amount: Int) -> Task<Bool, Never> {
+        guard sharedPicks, (0...100).contains(amount) else { return Task { false } }
+        // Keep the slider at the requested level during a render. A double-click
+        // reset or later drag can supersede that write, even back to the old value.
+        // Found by Claude Opus 5.6, fixed by GPT-6.3 Astra.
+        pendingMatch = amount
+        if let matchWriter { return matchWriter }
+        let writer = Task<Bool, Never> { @MainActor [self] in
+            defer { pendingMatch = nil; matchWriter = nil }
+            while let requested = pendingMatch {
+                do {
+                    try await writeMatch(requested)
+                    reload()
+                    if requested == pendingMatch { return matching == requested }
+                } catch {
+                    reload()
+                    if requested == pendingMatch { return false }
+                }
+            }
+            return false
+        }
+        matchWriter = writer
+        return writer
     }
 
     private func editSharedPicks(_ value: RecordingSoundSelection) throws {
@@ -645,6 +660,15 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
     var openingPlayer: AVAudioPlayer? { playing[true] }
     func playingDuration(start: Bool) -> TimeInterval? { playing[start]?.duration }
 
+    func fadeLongSound(start: Bool) {
+        // Let short effects finish. Fade a long gong under the next cue
+        // instead of letting its tail carry through the next dictation.
+        if let other = playing[start], other.duration > 3.1, other.isPlaying {
+            other.setVolume(0, fadeDuration: 0.25)
+            queue.asyncAfter(deadline: .now() + 0.27) { [weak other] in other?.stop() }
+        }
+    }
+
     func play(start: Bool, length: SoundLength? = nil) -> Outcome {
         guard let plan, !(start ? plan.start : plan.stop).isEmpty else { return .unselected }
         if plan.volume == 0 { return .silent }
@@ -663,12 +687,7 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         playing.updateValue(player, forKey: start)?.stop()
         last[start] = hit.url
         lastTake[hit.url] = hit.take
-        // Let short effects finish. Fade a long gong under the next cue
-        // instead of letting its tail carry through the next dictation.
-        if let other = playing[!start], other.duration > 3.1, other.isPlaying {
-            other.setVolume(0, fadeDuration: 0.25)
-            queue.asyncAfter(deadline: .now() + 0.27) { [weak other] in other?.stop() }
-        }
+        fadeLongSound(start: !start)
         if start {
             openingNeedsFade = plan.alternate[hit.url] != nil && GongRoomPlayer.needsStartFade(player, length: length)
         }

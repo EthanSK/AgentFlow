@@ -158,10 +158,10 @@ struct RecordingSoundsView: View {
     }
 
     private var matchControl: some View {
-        let amount = matchingEdit ?? Double(library.matching)
+        let amount = matchingEdit ?? Double(library.pendingMatch ?? library.matching)
         return HStack(spacing: 6) {
             Text("Match loudness")
-            Slider(value: Binding(get: { matchingEdit ?? Double(library.matching) }, set: { matchingEdit = $0 }),
+            Slider(value: Binding(get: { amount }, set: { matchingEdit = $0 }),
                    in: 0...100, step: 1, onEditingChanged: { editing in
                 if !editing, let value = matchingEdit { saveMatching(Int(value)) }
             }) { Text("Match loudness") }
@@ -172,14 +172,14 @@ struct RecordingSoundsView: View {
             Text("\(Int(amount))%").monospacedDigit().frame(width: 42)
         }
         .font(.system(size: 12))
-        .disabled(library.savingMatch)
         .help("0% keeps the original levels. 100% evens them out.")
     }
 
     private func saveMatching(_ amount: Int) {
         matchingEdit = nil
-        guard amount != library.matching else { return }
-        Task { saveFailed = !(await library.setMatching(amount)) }
+        guard amount != (library.pendingMatch ?? library.matching) else { return }
+        let writer = library.setMatching(amount)
+        Task { saveFailed = !(await writer.value) }
     }
 
     private func roleCard(_ role: CustomSoundManager.SoundType) -> some View {

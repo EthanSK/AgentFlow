@@ -216,7 +216,12 @@ struct GongRoomPlaybackTests {
         speaker.engine.playStartSound(recording: second)
         speaker.engine.playWontPasteSound(for: first)
         speaker.engine.playWontPasteSound(for: second)
+        _ = speaker.settle()
+        weak var replay = speaker.latestPlayer
+        #expect(replay != nil)
         speaker.engine.playStopSound()
+        _ = speaker.settle()
+        #expect(replay == nil)
         speaker.engine.playWontPasteSound(for: first) // Consumed. Fall back to Start.
         let played = speaker.settle()
         try #require(played.samples.count == 6)
@@ -228,6 +233,14 @@ struct GongRoomPlaybackTests {
         #expect(played.samples[4] == stop)
         #expect(played.samples[5] == a || played.samples[5] == b)
         #expect(played.volumes.allSatisfy { $0 == 0.65 })
+        speaker.engine.playStartSound(recording: second)
+        speaker.engine.playWontPasteSound(for: second)
+        _ = speaker.settle()
+        weak var beforeRestart = speaker.latestPlayer
+        #expect(beforeRestart != nil)
+        speaker.engine.playStartSound(recording: first)
+        _ = speaker.settle()
+        #expect(beforeRestart == nil)
     }
 
     @Test func silentOrBrokenPicksHaveDifferentFallbacks() throws {
@@ -383,6 +396,39 @@ struct GongRoomPlaybackTests {
         #expect(library.selection.stop.isEmpty)
     }
 
+    @MainActor @Test func resetWhileMatchingIsSavingUsesTheLatestAmount() async throws {
+        let room = try Room()
+        let folder = room.library.folder
+        let suite = "SharedSoundTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        try Data("1\n".utf8).write(to: folder.appending(path: ".shared-picks-v1"))
+        try Data("{}".utf8).write(to: folder.appending(path: "ratings.json"))
+        let match = room.library.sounds.appending(path: ".match.json")
+        var writes: [Int] = []
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (release, resume) = AsyncStream<Void>.makeStream()
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, writeMatch: { amount in
+            writes.append(amount)
+            if amount == 30 {
+                signal.yield(())
+                for await _ in release { break }
+            }
+            try JSONEncoder().encode(["amount": amount]).write(to: match, options: .atomic)
+        }, gongSource: { room.library }, notify: {})
+        let first = library.setMatching(30)
+        for await _ in started { break }
+        #expect(library.pendingMatch == 30)
+        _ = library.setMatching(60)
+        let reset = library.setMatching(100)
+        #expect(library.pendingMatch == 100)
+        resume.yield(())
+        let saved = await reset.value
+        _ = await first.value
+        #expect(saved && writes == [30, 100])
+        #expect(library.matching == 100 && library.pendingMatch == nil)
+    }
+
     @MainActor @Test func linkedPicksMergeOneRoleAndKeepIndependentVolume() async throws {
         let room = try Room()
         let folder = room.library.folder
@@ -419,10 +465,10 @@ struct GongRoomPlaybackTests {
         #expect(try JSONDecoder().decode(Bool.self, from: Data(contentsOf: pitch)))
         #expect(try room.library.selection().gongs.map(\.id) == ["C"])
         let before = changes
-        let matched = await library.setMatching(0)
+        let matched = await library.setMatching(0).value
         #expect(matched && library.matching == 0)
         #expect(changes == before + 1)
-        let refused = await library.setMatching(10)
+        let refused = await library.setMatching(10).value
         #expect(!refused && library.matching == 0)
         let restored = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {}
         #expect(restored.selection == edit)
@@ -452,12 +498,15 @@ private final class Speaker: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "GongRoomPlaybackTests")
     private var played = Played()
+    private weak var lastPlayer: AVAudioPlayer?
+    var latestPlayer: AVAudioPlayer? { queue.sync { lastPlayer } }
     private(set) var engine: SoundPlaybackEngine!
 
     init(_ room: Room, customStart: URL? = nil, plan: RecordingSoundPlan? = nil, reject: URL? = nil) {
         engine = SoundPlaybackEngine(
             queue: queue,
             ring: { [unowned self] player in
+                lastPlayer = player
                 played.sounds.append(player.url?.lastPathComponent)
                 played.volumes.append(player.volume)
                 played.samples.append(player.data)

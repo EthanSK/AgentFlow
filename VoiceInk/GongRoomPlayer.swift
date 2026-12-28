@@ -121,6 +121,10 @@ final class GongRoomPlayer: @unchecked Sendable {
         }
     }
 
+    func fadeForReplay() {
+        if let ringing, ringing.isPlaying { fade(ringing, over: 0.25) }
+    }
+
     private func fade(_ player: AVAudioPlayer, over seconds: TimeInterval) {
         if ringing === player { ringing = nil }
         player.setVolume(0, fadeDuration: seconds)
