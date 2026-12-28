@@ -2,6 +2,12 @@
 
 ---
 **Date** 2026-12-28
+**Trigger** A dark rectangle crossed the wave behind the sidebar and ended below Settings.
+**Cause** AppSidebar applied a masked gradient to the entire list and extended it 49 points into the open water.
+**Fix** Keep contrast local to the letters. Preserve selected and hovered row treatments. Check the empty gutter against the same backdrop outside the list in both appearances and inspect real surf behind the text.
+
+---
+**Date** 2026-12-28
 **Trigger** A Won’t paste completion sounded like a normal recording end.
 **Cause** Clipboard-only completion requested Stop even though it deliberately skipped paste and send.
 **Fix** Replay the accepted Start effect for that recording on the sound queue. Use the current Start choice if the cache was cleared. Keep typing without audio silent.

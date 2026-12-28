@@ -1,5 +1,9 @@
 # VoiceInk++ failed approaches and regression ledger
 
+## 2026-12-28 — Shade the full sidebar for passing white spray
+
+A list-wide fade left a visible rectangle over the moving wave, particularly below Settings. Keep any contrast treatment local to the labels. Only restore a separate sidebar backdrop if explicitly requested.
+
 ## 2026-12-22 — Rely on build flags or mode defaults for privacy
 
 The signed distribution also defines `LOCAL_BUILD`, so selecting preferences for that flag put keys outside Keychain. Changing only starter modes would leave old configurations and retries able to supply unrelated context. Keep the credential store independent of build flags and remove collection at the source. Preserve old values on conflict or denied reads and verify every value before clearing it. See `7a95170c`, `ProviderKeychainTests` and `importedEmailCannotRestoreAmbientContext`.

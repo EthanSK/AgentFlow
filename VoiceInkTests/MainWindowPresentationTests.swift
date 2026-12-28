@@ -100,6 +100,31 @@ struct MainWindowPresentationTests {
         }
     }
 
+    @MainActor @Test func sidebarLeavesTheWaterUntintedBesideTheButtons() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let view = AppSidebar(navigation: PageNavigation(initial: .history))
+                .frame(width: MainWindowLayout.logicalWidth, height: MainWindowLayout.logicalMinimumHeight,
+                       alignment: .leading)
+                .background(Color(red: 0.15, green: 0.67, blue: 0.91))
+                .environment(\.colorScheme, scheme)
+            try withWindow(view) { window in
+                let host = try #require(window.contentView)
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                // Compare the empty gutter with the same water outside the list.
+                // Sample both ends of the former gradient at any display scale. — GPT-6.3 Astra
+                for y in [3, 5, 7].map({ bitmap.pixelsHigh * $0 / 10 }) {
+                    let gutter = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 200, y: y)?.usingColorSpace(.sRGB))
+                    let water = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB))
+                    #expect(water.blueComponent - water.redComponent > 0.5)
+                    #expect(abs(gutter.redComponent - water.redComponent) < 0.02)
+                    #expect(abs(gutter.greenComponent - water.greenComponent) < 0.02)
+                    #expect(abs(gutter.blueComponent - water.blueComponent) < 0.02)
+                }
+            }
+        }
+    }
+
     @Test func startupPlacementNeedsThreeDisplaysAndOnePhysicalLaptopScreen() {
         let laptop = MainWindowDisplay(visibleFrame: NSRect(x: -1728, y: 0, width: 1728, height: 1050), isBuiltIn: true)
         let external = MainWindowDisplay(visibleFrame: NSRect(x: 0, y: 0, width: 3440, height: 1400), isBuiltIn: false)

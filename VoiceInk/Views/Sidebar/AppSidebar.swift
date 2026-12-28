@@ -21,23 +21,6 @@ struct AppSidebar: View {
             pageControls
                 .padding(.top, Self.headerHeight)
             sidebarSection(ViewType.sidebarItems)
-                .background {
-                    // White spray can cross the labels in
-                    // dark mode. Fade away before the open water. — GPT-6.3 Astra
-                    LinearGradient(stops: [
-                        .init(color: AppTheme.Surface.window.opacity(0.86), location: 0),
-                        .init(color: AppTheme.Surface.window.opacity(0.79), location: 0.56),
-                        .init(color: .clear, location: 1)
-                    ], startPoint: .leading, endPoint: .trailing)
-                    .mask(LinearGradient(stops: [
-                        .init(color: .white.opacity(0.25), location: 0),
-                        .init(color: .white, location: 0.59),
-                        .init(color: .white, location: 0.92),
-                        .init(color: .clear, location: 1)
-                    ], startPoint: .top, endPoint: .bottom))
-                    .padding(.bottom, -49)
-                    .allowsHitTesting(false)
-                }
 
             // Ethan’s double-click shortcut belongs only to the empty water below
             // Settings. Let the rows, title and page keep their own gestures. — GPT-6.3 Astra
@@ -241,6 +224,7 @@ private struct SidebarItemButton: View {
     let viewType: ViewType
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -255,6 +239,10 @@ private struct SidebarItemButton: View {
                 Text(viewType.title)
                     .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
+                    // Keep the water clear between buttons. Only the letters need
+                    // contrast when spray crosses them. — GPT-6.3 Astra
+                    .shadow(color: isSelected ? .clear : (colorScheme == .dark ? Color.black : .white).opacity(0.8),
+                            radius: 1, y: 0.5)
 
                 Spacer(minLength: 0)
 
