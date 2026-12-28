@@ -184,6 +184,21 @@ Relaunch with `open -g`, never `open -j` or `open -gj`: hiding the application a
 hides its recorder panels. Verify the exact launched process is not hidden;
 background launch and global application hiding are different states.
 
+### Temporary diagnostics on development installs
+
+The local installer can request the shared three-hour diagnostics window by writing
+`Development Diagnostics/request.json` inside this app's Application Support folder,
+after the cooperative quit and before launching the new build. It contains only
+`build` (the incoming build as a string) and `expiresAt` (an absolute Unix timestamp).
+Keep this request private and preserve an existing deadline for that same build.
+Ordinary launches and public installs do not create or renew it.
+
+`LogExporter` owns collection, export and cleanup. It retains at most 256 local sound
+timing/outcome records, without words, audio, paths or destinations. Settings →
+Diagnostics shows the deadline and **Stop and clear**. Expiry, an overdue wake or
+launch, cancellation and a different build clear the temporary files. The message
+length calibration is separate and keeps its normal bounded history.
+
 ### Spoken notice when an Agent Flow update is waiting
 
 For an authorized, ready local update, check the exact running process and build with Agent Flow's own readiness and cooperative quit mechanisms. A missing or unknown reply, active capture or unfinished typing, transcription or delivery keeps the candidate staged. The capture-only speech probe cannot establish all-session readiness. Retain the five-second notice and recheck immediately before replacement.

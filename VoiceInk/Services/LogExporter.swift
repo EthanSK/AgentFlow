@@ -1,8 +1,34 @@
 import Foundation
 import OSLog
+import AppKit
+import Combine
 
-final class LogExporter {
+@MainActor
+final class LogExporter: ObservableObject {
     static let shared = LogExporter()
+
+    @Published private(set) var extraUntil: Date?
+    @Published private(set) var extraCount = 0
+    @Published private(set) var extraClearFailed = false
+    private let defaults: UserDefaults
+    private let extraFolder: URL
+    private let extraBuild: String
+    private let now: () -> Date
+    private var extraTimer: Task<Void, Never>?
+    private var wakeObserver: NSObjectProtocol?
+    private let wakeCenter: NotificationCenter
+    private var soundEvents: [SoundEvent] = []
+
+    /// The local installer requests one fixed window per build; relaunch never renews it.
+    /// Only sound timing and playback outcomes are retained. — GPT-6.1 Sol
+    private struct ExtraWindow: Codable { let build: String; let expiresAt: TimeInterval }
+    private struct SoundEvent: Codable {
+        let at: Date
+        let role: String
+        let place: Double?
+        let outcome: String
+        let seconds: Double?
+    }
 
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "LogExporter")
     private let subsystem = "com.prakashjoshipax.voiceink"
@@ -11,9 +37,22 @@ final class LogExporter {
 
     private(set) var sessionStartDates: [Date] = []
 
-    private init() {
+    init(defaults: UserDefaults = .standard,
+         extraFolder: URL? = nil,
+         build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+         now: @escaping () -> Date = Date.init,
+         observeWake: Bool = true) {
+        // A standalone test host must never clear the installed app's private window.
+        // Found and fixed by GPT-6.1 Sol.
+        self.extraFolder = extraFolder ?? (Bundle.main.bundleIdentifier == "com.ethansk.VoiceInkPlusPlus"
+            ? URL.applicationSupportDirectory.appending(path: "com.ethansk.VoiceInkPlusPlus/Development Diagnostics")
+            : FileManager.default.temporaryDirectory.appending(path: "AgentFlow-test-diagnostics-\(ProcessInfo.processInfo.processIdentifier)"))
+        self.defaults = defaults
+        self.extraBuild = build
+        self.now = now
+        self.wakeCenter = NSWorkspace.shared.notificationCenter
         var loadedDates: [Date] = []
-        if let data = UserDefaults.standard.data(forKey: sessionsKey),
+        if let data = defaults.data(forKey: sessionsKey),
            let dates = try? JSONDecoder().decode([Date].self, from: data) {
             loadedDates = dates
         }
@@ -23,18 +62,100 @@ final class LogExporter {
         saveSessions()
 
         logger.notice("🎙️ LogExporter initialized, \(self.sessionStartDates.count, privacy: .public) session(s) tracked")
+        refreshExtraDiagnostics()
+        if observeWake {
+            wakeObserver = wakeCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.refreshExtraDiagnostics() }
+            }
+        }
+    }
+
+    deinit {
+        extraTimer?.cancel()
+        if let wakeObserver { wakeCenter.removeObserver(wakeObserver) }
+    }
+
+    /// Reads the installer's private request, expires overdue data, and keeps the original
+    /// deadline through sleep and relaunch. Public installs without a request stay off.
+    /// — GPT-6.1 Sol
+    func refreshExtraDiagnostics() {
+        extraTimer?.cancel()
+        let request = extraFolder.appending(path: "request.json")
+        guard let raw = try? Data(contentsOf: request),
+              let window = try? JSONDecoder().decode(ExtraWindow.self, from: raw),
+              window.build == extraBuild,
+              window.expiresAt.isFinite,
+              window.expiresAt > now().timeIntervalSince1970,
+              window.expiresAt <= now().addingTimeInterval(7 * 24 * 60 * 60).timeIntervalSince1970 else {
+            stopExtraDiagnostics()
+            return
+        }
+        extraUntil = Date(timeIntervalSince1970: window.expiresAt)
+        soundEvents = (try? Data(contentsOf: extraFolder.appending(path: "sounds.json")))
+            .flatMap { try? JSONDecoder().decode([SoundEvent].self, from: $0) } ?? []
+        soundEvents = Array(soundEvents.suffix(256))
+        extraCount = soundEvents.count
+        let remaining = window.expiresAt - now().timeIntervalSince1970
+        extraTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, remaining))) }
+            catch { return }
+            self?.refreshExtraDiagnostics()
+        }
+    }
+
+    /// Records no words, audio, paths or destinations, and never runs on the audio queue.
+    /// A full window retains only its newest 256 outcomes. — GPT-6.1 Sol
+    func recordSound(role: String, place: Double?, outcome: String, seconds: Double?) {
+        guard let extraUntil else { return }
+        guard now() < extraUntil else { stopExtraDiagnostics(); return }
+        soundEvents.append(SoundEvent(at: now(), role: role, place: place, outcome: outcome, seconds: seconds))
+        soundEvents = Array(soundEvents.suffix(256))
+        do {
+            try FileManager.default.createDirectory(at: extraFolder, withIntermediateDirectories: true,
+                                                   attributes: [.posixPermissions: 0o700])
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: extraFolder.path)
+            let file = extraFolder.appending(path: "sounds.json")
+            try JSONEncoder().encode(soundEvents).write(to: file, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            extraCount = soundEvents.count
+        } catch {
+            stopExtraDiagnostics()
+            logger.error("Extra sound diagnostics could not be saved")
+        }
+    }
+
+    /// Stops the development window and clears only its two owned files. — GPT-6.1 Sol
+    func stopExtraDiagnostics() {
+        extraTimer?.cancel()
+        extraTimer = nil
+        extraUntil = nil
+        extraCount = 0
+        soundEvents.removeAll()
+        for name in ["request.json", "sounds.json"] {
+            try? FileManager.default.removeItem(at: extraFolder.appending(path: name))
+        }
+        extraClearFailed = ["request.json", "sounds.json"].contains {
+            FileManager.default.fileExists(atPath: extraFolder.appending(path: $0).path)
+        }
     }
 
     private func saveSessions() {
         if let data = try? JSONEncoder().encode(sessionStartDates) {
-            UserDefaults.standard.set(data, forKey: sessionsKey)
+            defaults.set(data, forKey: sessionsKey)
         }
     }
 
     func exportLogs() async throws -> URL {
+        if extraUntil != nil, now() >= extraUntil! { stopExtraDiagnostics() }
         logger.notice("🎙️ Starting log export")
 
-        let logs = try await fetchLogs()
+        var logs = try await fetchLogs()
+        if !soundEvents.isEmpty,
+           let data = try? JSONEncoder().encode(soundEvents), let text = String(data: data, encoding: .utf8) {
+            logs += ["", "=== Temporary sound diagnostics ===", text]
+        }
         let fileURL = try saveLogsToFile(logs)
 
         logger.notice("🎙️ Log export completed: \(fileURL.path, privacy: .public)")

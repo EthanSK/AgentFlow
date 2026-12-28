@@ -122,9 +122,12 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                 switch self.recordings.play(start: sound == .start, length: length) {
                 case .accepted:
                     self.logger.notice("cue \(role, privacy: .public) selection accepted")
+                    self.diagnose(sound, length: length, outcome: "selection accepted",
+                                  seconds: self.recordings.playingDuration(start: sound == .start))
                     return
                 case .silent:
                     self.logger.info("cue \(role, privacy: .public) volume zero")
+                    self.diagnose(sound, length: length, outcome: "volume zero")
                     return
                 case .unavailable:
                     self.logger.error("cue \(role, privacy: .public) selection unavailable, trying fallback")
@@ -137,8 +140,10 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                 case .struck(let name):
                     self.logger.notice("cue \(role, privacy: .public) gong accepted")
                     self.gongStruck(name)
+                    self.diagnose(sound, length: length, outcome: "gong accepted", seconds: self.gongs.ringingDuration)
                     return
                 case .silent:
+                    self.diagnose(sound, length: length, outcome: "gong silent")
                     return
                 case .unavailable:
                     break
@@ -166,11 +171,23 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                     if shaped != nil, player.isPlaying { player.stop() }
                     self.fitted[sound] = shaped
                     self.logger.notice("cue \(role, privacy: .public) audio setting accepted")
+                    self.diagnose(sound, length: length, outcome: "audio setting accepted",
+                                  seconds: (shaped ?? player).duration)
                     return
                 }
                 self.logger.error("cue \(role, privacy: .public) player declined")
             }
             self.logger.error("cue \(role, privacy: .public) no playback started")
+            self.diagnose(sound, length: length, outcome: "unavailable")
+        }
+    }
+
+    /// Optional local diagnostics follow acceptance and never block starting the sound.
+    /// LogExporter owns their deadline, storage and clearing. — GPT-6.1 Sol
+    private func diagnose(_ sound: Sound, length: SoundLength?, outcome: String, seconds: Double? = nil) {
+        let role = sound.rawValue, place = length?.place
+        Task { @MainActor in
+            LogExporter.shared.recordSound(role: role, place: place, outcome: outcome, seconds: seconds)
         }
     }
 

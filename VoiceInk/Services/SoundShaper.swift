@@ -63,7 +63,7 @@ enum SoundShaper {
         // originals. Shorter blends sounded rougher and longer ones changed the length less.
         let blend = Int(rate * 0.014), reach = Int(rate * 0.012)
         guard factor > 0, factor != 1, blend >= 8, count > 4 * blend else { return sound }
-        let attacks = sound.flatMap { attacks(in: $0, block: blend / 2) }.sorted()
+        let attackFrames = sound.flatMap { Self.attacks(in: $0, block: blend / 2) }.sorted()
 
         var output = sound.map { _ in [Float]() }
         var from = 0
@@ -74,13 +74,13 @@ enum SoundShaper {
             if abs(behind) > reach, from + 2 * blend < count {
                 // Going past the ideal place leaves a longer run of untouched samples before
                 // the next splice.
-                let clear = clear(from, blend, attacks, count)
+                let bounds = Self.clear(from, blend, attackFrames, count)
                 let lower, upper: Int
                 if behind > 0 {
-                    lower = max(ideal - reach, from - 5 * reach / 2, clear.lowerBound)
+                    lower = max(ideal - reach, from - 5 * reach / 2, bounds.lowerBound)
                     upper = min(lower + 3 * reach / 2, from - reach / 2)
                 } else {
-                    upper = min(ideal + reach, from + 5 * reach / 2, clear.upperBound)
+                    upper = min(ideal + reach, from + 5 * reach / 2, bounds.upperBound)
                     lower = max(upper - 3 * reach / 2, from + reach / 2)
                 }
                 if lower < upper, let to = bestMatch(for: from, in: lower...upper, guide, blend) {

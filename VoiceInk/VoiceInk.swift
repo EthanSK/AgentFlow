@@ -242,6 +242,7 @@ struct VoiceInkApp: App {
             TranscriptionAutoCleanupService.shared.startMonitoring(modelContext: mainContext)
             await SoundLengths.shared.load(from: resolvedContainer)
         }
+        _ = LogExporter.shared
     }
 
     // MARK: - Container Creation Helpers

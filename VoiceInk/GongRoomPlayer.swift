@@ -40,6 +40,7 @@ final class GongRoomPlayer: @unchecked Sendable {
     private var striker = GongStriker()
     private var loaded: Loaded?
     private var ringing: AVAudioPlayer?
+    var ringingDuration: TimeInterval? { ringing?.duration }
 
     init(queue: DispatchQueue, ring: @escaping (AVAudioPlayer) -> Bool) {
         self.queue = queue

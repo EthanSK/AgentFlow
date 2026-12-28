@@ -315,6 +315,8 @@ final class RecordingSoundPlayer {
 
     enum Outcome { case unselected, silent, accepted, unavailable }
 
+    func playingDuration(start: Bool) -> TimeInterval? { playing[start]?.duration }
+
     func play(start: Bool, length: SoundLength? = nil) -> Outcome {
         guard let plan, !(start ? plan.start : plan.stop).isEmpty else { return .unselected }
         if plan.volume == 0 { return .silent }
