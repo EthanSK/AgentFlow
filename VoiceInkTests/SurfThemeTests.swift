@@ -594,22 +594,21 @@ struct SurfThemeTests {
                            highContrast: false, unobstructed: true)
             window.setExposed(true)
             let scene = try #require(view.layer)
-            let waves = moving(scene, "rollingWave"), foam = moving(scene, "afloat")
+            // The original scene has two independently rolling sets. Each face,
+            // crest and pair of foam lines follows the same 96 steps to its seam.
+            let waves = moving(scene, "rollingWave")
+            #expect(waves.map { $0.clip.duration }.sorted() == [9.1, 9.1, 9.1, 9.1, 13.7, 13.7, 13.7, 13.7])
 
             func picture(after seconds: Double) throws -> NSBitmapImageRep {
-                func frame(_ clip: CAKeyframeAnimation) -> Int {
-                    Int(seconds / clip.duration * Double(SurfSwell.frames))
-                }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 defer { CATransaction.commit() }
                 for (layer, clip) in waves {
                     let paths = try #require(clip.values as? [CGPath])
-                    (layer as? CAShapeLayer)?.path = paths[frame(clip)]
-                }
-                for (layer, clip) in foam {
-                    let places = try #require(clip.values as? [NSValue])
-                    layer.transform = places[frame(clip)].caTransform3DValue
+                    try #require(paths.count == 97)
+                    #expect(paths.first == paths.last)
+                    let frame = Int(seconds / clip.duration * Double(paths.count - 1))
+                    (layer as? CAShapeLayer)?.path = paths[frame]
                 }
                 let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 950, pixelsHigh: 768,
                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -648,54 +647,6 @@ struct SurfThemeTests {
             #expect(bottom > 0.03)
             // The title, the sky and the wave behind them are left alone.
             #expect(above == 0)
-        }
-    }
-
-    @Test func theNearShoulderBreaksAndDrawsBackWithoutSlidingTheTrough() throws {
-        try withScene { window, view in
-            let scene = try #require(view.layer)
-            let wash = try #require(moving(scene, "wash").first?.clip)
-            let values = try #require(wash.values as? [NSValue])
-            let frames = values.map { CATransform3DGetAffineTransform($0.caTransform3DValue) }
-            #expect(wash.duration == SurfSwell.near.period)
-            #expect(frames.first == frames.last)
-            let trough = CGPoint(x: 290, y: 732)
-            let lip = CGPoint(x: 820, y: 545)
-            let crest = frames.map { lip.applying($0) }
-            #expect(crest.contains { $0.x < lip.x - 9 })
-            #expect(crest.contains { $0.x > lip.x + 9 })
-            #expect(crest.contains { $0.y < lip.y - 7 })
-            #expect(frames.allSatisfy { abs(trough.applying($0).x - trough.x) < 0.01 })
-            #expect(frames.allSatisfy { abs(trough.applying($0).y - trough.y) < 0.01 })
-            window.setExposed(false)
-            #expect(moving(scene, "wash").isEmpty)
-        }
-    }
-
-    @Test func theNearSwellKeepsItsEdgeInsideEveryWindow() throws {
-        try withScene { _, view in
-            let scene = try #require(view.layer)
-            let art = try #require(scene.sublayers?.first)
-            let tide = try #require(moving(scene, "sets").first?.clip.values as? [NSValue])
-            // Crests reach 1.24 of a swell's height and troughs 0.76.
-            let near = SurfSwell.near
-            // The near edge follows the bank. Check its lowest point, even at high tide.
-            let bank = try #require((0...950).map { near.restHeight(CGFloat($0)) }.max())
-            let trough = bank + 0.76 * near.height
-            let lows = tide.map { value -> CGFloat in
-                let lift = value.caTransform3DValue
-                return lift.m42 + lift.m22 * trough
-            }
-            let lowest = try #require(lows.max())
-            for size in [NSSize(width: 760, height: 584), NSSize(width: 950, height: 730),
-                         NSSize(width: 1800, height: 700), NSSize(width: 900, height: 1300)] {
-                view.setFrameSize(size)
-                view.needsLayout = true
-                view.layoutSubtreeIfNeeded()
-                let top = art.position.y, scale = art.affineTransform().d
-                #expect(top + scale * lowest < size.height)
-                #expect(top + scale * SurfSwell.horizon.baseline > size.height * 0.2)
-            }
         }
     }
 
@@ -763,7 +714,7 @@ struct SurfThemeTests {
             path.applyWithBlock { result.append($0.pointee.type) }
             return result
         }
-        for key in [\BreakerFrame.sheet, \.foam, \.lace, \.spray, \.streaks, \.wash] {
+        for key in [\BreakerFrame.sheet, \.foam, \.spray, \.streaks, \.wash] {
             let first = frames[0][keyPath: key]
             let expected = elements(first)
             #expect(first == frames[BreakerFrame.samples][keyPath: key])

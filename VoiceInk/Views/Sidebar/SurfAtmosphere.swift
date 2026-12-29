@@ -134,7 +134,7 @@ extension SurfHour {
                         sea: greySea, land: greyLand, lamp: greyLamp,
                         water: press(water, swell, 0.86, to: 0.3 + 0.2 * air.gloom),
                         foam: press(foam, chalk, 0.8, to: 0.26 + 0.12 * air.gloom),
-                        mist: press(mist, pale, 0.8, to: 0.34), rise: rise)
+                        mist: press(mist, pale, 0.8, to: 0.34))
     }
 }
 

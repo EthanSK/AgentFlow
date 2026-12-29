@@ -68,7 +68,7 @@ struct SurfWeatherRenderingTests {
             renderer.setLighting(try midnight(), animated: false)
             renderer.setWeather(nil, animated: false)
             #expect(find("clouds.night", in: renderer.root) == nil)
-            for name in ["clouds.day", "clouds.dawn", "clouds.dusk", "clouds.ember", "wisps", "weather.clouds"] {
+            for name in ["clouds.day", "clouds.dawn", "clouds.dusk", "wisps", "weather.clouds"] {
                 // Every cloud in the sky, not only the first one of its kind.
                 let layers = all(name, in: renderer.root)
                 #expect(!layers.isEmpty && layers.allSatisfy { $0.opacity == 0 })

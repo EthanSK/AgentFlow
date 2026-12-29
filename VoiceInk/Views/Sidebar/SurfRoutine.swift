@@ -63,9 +63,6 @@ struct SurfRoutine: Equatable {
         let sunrise: Date
         let bedtime: Date
         let nextSunrise: Date
-        // The calendar day this sunrise belongs to. Its evening keeps one sky
-        // past midnight and through to the following dawn.
-        let day: Int
         // Leave the last part of the evening for sunset, twilight and moonrise.
         var sunset: Date { sunrise.addingTimeInterval(bedtime.timeIntervalSince(sunrise) * 0.78) }
 
@@ -81,8 +78,7 @@ struct SurfRoutine: Equatable {
             } else {
                 angle = (progress(bedtime, nextSunrise) - 2) * .pi / 2
             }
-            return SurfDaylight.cycle(angle: angle, halfDay: .pi / 2, elevation: 43 * cos(angle),
-                                      day: date < bedtime ? day : day + 1, date: date)
+            return SurfDaylight.cycle(angle: angle, halfDay: .pi / 2, elevation: 43 * cos(angle))
         }
     }
 
@@ -103,8 +99,7 @@ struct SurfRoutine: Equatable {
               let bedtime = anchor(bed, day: start < bed ? first : second),
               let next = anchor(start, day: second),
               sunrise <= date, date < next, sunrise < bedtime, bedtime < next else { return nil }
-        let local = first.timeIntervalSince1970 + Double(zone.secondsFromGMT(for: first))
-        return Cycle(sunrise: sunrise, bedtime: bedtime, nextSunrise: next, day: Int((local / 86400).rounded()))
+        return Cycle(sunrise: sunrise, bedtime: bedtime, nextSunrise: next)
     }
 }
 

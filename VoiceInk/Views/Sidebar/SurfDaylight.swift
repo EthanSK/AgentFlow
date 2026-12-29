@@ -10,17 +10,7 @@ struct SurfDaylight: Equatable {
     // Radians from local solar noon. Use this for continuous lighting even
     // on polar days when there is no sunrise or sunset to blend through.
     let hourAngle: CGFloat
-    // The number of this solar day and the instant itself. Clouds, birds and
-    // boats keep their place on that clock when the window hides and returns.
-    let day: Int
-    let moment: Double
     var isMorning: Bool { hourAngle < 0 }
-
-    /// Which evening and which dawn are nearest. Each changes over a quarter-turn
-    /// from midnight, exactly when the other has the whole sky. Changing both at
-    /// midnight would recolour a northern summer night in one step.
-    var evening: Int { hourAngle < -.pi / 2 ? day - 1 : day }
-    var dawn: Int { hourAngle >= .pi / 2 ? day + 1 : day }
 
     static var current: Self { at(Date(), in: .autoupdatingCurrent) }
 
@@ -31,7 +21,7 @@ struct SurfDaylight: Equatable {
             let local = date.timeIntervalSince1970 + Double(zone.secondsFromGMT(for: date))
             let fraction = local / 86400 - floor(local / 86400)
             return cycle(angle: (fraction - 0.5) * 2 * .pi, halfDay: .pi / 2,
-                         elevation: -60 * cos(fraction * 2 * .pi), day: Int(floor(local / 86400)), date: date)
+                         elevation: -60 * cos(fraction * 2 * .pi))
         }
         // NOAA solar position approximation, evaluated on the UTC timeline.
         // Civil clock changes (including DST) must not move the sun an hour.
@@ -40,8 +30,7 @@ struct SurfDaylight: Equatable {
         utc.timeZone = TimeZone(secondsFromGMT: 0)!
         let day = utc.ordinality(of: .day, in: .year, for: date) ?? 1
         let yearLength = utc.range(of: .day, in: .year, for: date)?.count ?? 365
-        let midnight = utc.startOfDay(for: date)
-        let fraction = date.timeIntervalSince(midnight) / 86400
+        let fraction = date.timeIntervalSince(utc.startOfDay(for: date)) / 86400
         let g = 2 * Double.pi / Double(yearLength) * (Double(day - 1) + fraction - 0.5)
         let correction = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g)
                                    - 0.014615 * cos(2*g) - 0.040849 * sin(2*g))
@@ -58,20 +47,16 @@ struct SurfDaylight: Equatable {
         let horizon = -0.833 * Double.pi / 180
         let halfDay = acos(min(1, max(-1, (sin(horizon) - offset) / max(scale, 1e-12))))
         let altitude = asin(min(1, max(-1, offset + scale * cos(angle))))
-        // Count solar days, not calendar ones, so the number changes with `angle`.
-        let number = Int((midnight.timeIntervalSince1970 / 86400).rounded()) + Int(floor(solarDay))
-        return cycle(angle: angle, halfDay: halfDay, elevation: (altitude - horizon) * 180 / .pi,
-                     day: number, date: date)
+        return cycle(angle: angle, halfDay: halfDay, elevation: (altitude - horizon) * 180 / .pi)
     }
 
-    static func cycle(angle: Double, halfDay: Double, elevation: Double, day number: Int, date: Date) -> Self {
+    static func cycle(angle: Double, halfDay: Double, elevation: Double) -> Self {
         let morning = angle < 0
         let day = 0.5 + angle / (2 * max(halfDay, 1e-9))
         let sinceMidnight = morning ? angle + .pi : angle - .pi
         let night = 0.5 + sinceMidnight / (2 * max(.pi - halfDay, 1e-9))
         return Self(solarElevation: elevation, dayProgress: min(1, max(0, day)),
-                    nightProgress: min(1, max(0, night)), hourAngle: angle,
-                    day: number, moment: date.timeIntervalSince1970)
+                    nightProgress: min(1, max(0, night)), hourAngle: angle)
     }
 }
 

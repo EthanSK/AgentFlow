@@ -1,5 +1,14 @@
 # Learnings
 
+## 2026-12-29 — Original surf scene
+
+The last scene before the first change to the front and back waves is
+v2.0.656, the parent of 872ea92d. Returning only the rolling crests left
+the newer water, spray, clouds and light behind. Treat the original
+illustration and its motion as one scene. Check both edges in motion and
+compare the renderer to that tag. Page shading and sidebar readability
+belong to the window, so keep their later fixes independent of the artwork.
+
 ## 2026-12-29 — Settings should share the clear ocean backdrop
 
 The shadow behind Settings came from the scene’s full-height reading gradient.
