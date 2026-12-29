@@ -753,9 +753,17 @@ struct RecordingStopSafetyTests {
         #expect(sharedStop.lowerBound < discard.lowerBound)
         #expect(!engine.contains("try await streamingSession.prepare("))
         #expect(!engine.contains("try await prepare?()"))
-        #expect(engine.components(separatedBy: "await prepare?()").count - 1 == 3)
+        // Explicit mic enable and voice startup live in the engine. Only
+        // a real voice Resume consumes the third preparation in the session.
+        #expect(engine.components(separatedBy: "await prepare?()").count - 1 == 2)
         let session = try source("VoiceInk/Transcription/Engine/RecordingSession.swift")
         #expect(session.contains("var prepareMicrophoneTranscription: (() async -> Void)?"))
+        #expect(!session.contains("try await prepare?()"))
+        #expect(session.components(separatedBy: "await prepare?()").count - 1 == 1)
+        let enable = try #require(session.range(of: "try await resumeMicrophone()"))
+        let owned = try #require(session.range(of: "guard canCommit()", range: enable.upperBound..<session.endIndex))
+        let prepare = try #require(session.range(of: "await prepare?()"))
+        #expect(owned.upperBound < prepare.lowerBound)
         #expect(engine.contains("sessionStillOwnsMic: self.activeRecordingSession === session"))
     }
 

@@ -38,12 +38,18 @@ struct ClaudeSelectionPromptFocusTests {
                                  encoding: .utf8)
         let commit = try #require(capture.range(of: "self.onCapture(captured.timed"))
         let prepare = try #require(capture.range(of: "await ClaudeSelectionPromptFocus.prepare"))
-        let returnToTyping = try #require(capture.range(of: "self.onReturnTypingFocus(.automatic)",
+        let returnToTyping = try #require(capture.range(of: "self.onReturnTypingFocus(focusReturn)",
                                                        range: prepare.upperBound..<capture.endIndex))
         #expect(commit.lowerBound < prepare.lowerBound && prepare.lowerBound < returnToTyping.lowerBound)
         let stop = try #require(capture.range(of: "func stop()"))
-        let cancel = try #require(capture.range(of: "captureTask?.cancel()", range: stop.upperBound..<capture.endIndex))
-        #expect(cancel.lowerBound < commit.lowerBound)
+        let discard = try #require(capture.range(of: "private func discardPendingSelection()"))
+        let cancel = try #require(capture.range(of: "captureTask?.cancel()", range: discard.upperBound..<stop.lowerBound))
+        let stopDiscard = try #require(capture.range(of: "discardPendingSelection()", range: stop.upperBound..<commit.lowerBound))
+        #expect(cancel.lowerBound < stopDiscard.lowerBound)
+        let pause = try #require(capture.range(of: "func setSelectionPaused("))
+        #expect(capture[pause.upperBound..<discard.lowerBound].contains("discardPendingSelection()"))
+        #expect(capture[prepare.upperBound..<returnToTyping.lowerBound].contains("self.acceptsSelection(at: gestureStartedAt)"))
+        #expect(capture.contains("let focusReturn = RecorderTypingFocus.ContextReturn.selection(gestureStartedAt: gestureStartedAt)"))
     }
 
     private struct Tree {
