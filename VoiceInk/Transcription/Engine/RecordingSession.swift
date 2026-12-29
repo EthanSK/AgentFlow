@@ -255,8 +255,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         }
     }
 
-    // Leave a paused Codex highlight available for Ask in side chat. A gesture
-    // spanning Pause must not reclaim the keyboard after Resume. — GPT-6.3 Astra
+    // A gesture spanning Pause must not reclaim the keyboard after Resume.
     private var lastResume = Date.distantPast
 
     // Fine-grained recorder UI state for THIS card (idle/recording/transcribing/enhancing).
@@ -267,7 +266,15 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         didSet {
             let now = Date()
             WandCircling.shared.refresh(self)
-            if oldValue == .paused && liveRecordingState == .recording { lastResume = now }
+            if oldValue != .paused && liveRecordingState == .paused {
+                liveSelectionCapture?.setSelectionPaused(true, at: now)
+                typingFocus.cancelPendingFocus()
+                typingFocus.publishKeyboardReturnState()
+            } else if oldValue == .paused && liveRecordingState == .recording {
+                lastResume = now
+                liveSelectionCapture?.setSelectionPaused(false, at: now)
+                typingFocus.publishKeyboardReturnState()
+            }
             if liveRecordingState.isProcessing && !oldValue.isProcessing {
                 outlineProcessingStartedAt = now
             } else if !liveRecordingState.isProcessing {
@@ -326,6 +333,49 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         guard microphoneTransitionPending else { return }
         await withCheckedContinuation { microphoneTransitionWaiters.append($0) }
     }
+    // Ethan's Resume restores the mic as it was just before Pause. A typing
+    // session can have earlier audio, or have turned its mic on since Start.
+    // Neither its birth mode nor its audio history decides this transition.
+    private var resumeWithMicrophone = false
+
+    func changePause(stillOwnsCapture: () -> Bool,
+                     pauseMicrophone: () async throws -> Void,
+                     resumeMicrophone: () async throws -> Void) async throws -> Bool {
+        let previous = liveRecordingState
+        func canCommit() -> Bool {
+            phase == .recording && liveRecordingState == previous && !shouldCancel && stillOwnsCapture()
+        }
+        guard previous.isRecordingOrPaused, canCommit(),
+              !microphoneTransitionPending, pendingStopDelay == nil else { return false }
+        microphoneTransitionPending = true
+        defer { finishMicrophoneTransition() }
+        if previous == .recording {
+            let micWasOn = !microphoneOff
+            if micWasOn { try await pauseMicrophone() }
+            guard canCommit() else { return false }
+            resumeWithMicrophone = micWasOn
+            liveRecordingState = .paused
+            microphoneOff = true
+            flushSpeechTiming()
+        } else if resumeWithMicrophone {
+            try await resumeMicrophone()
+            // Stop waits for this transition. If it won the race during the
+            // hardware await, it still owns the audio that was just captured.
+            hasCapturedAudio = true
+            guard canCommit() else { return false }
+            microphoneOff = false
+            liveRecordingState = .recording
+            let prepare = prepareMicrophoneTranscription
+            prepareMicrophoneTranscription = nil
+            await prepare?()
+        } else {
+            // Resume typing and fresh selections only. Leave the unused audio
+            // setup intact for a later explicit click on the microphone.
+            liveRecordingState = .recording
+        }
+        return true
+    }
+
     var hasCapturedAudio = true
     var onMicrophoneToggle: (() -> Void)?
     var onPauseToggle: (() -> Void)?
@@ -478,8 +528,9 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     // post-context focus is typing-mode-only: check live microphone state at
     // scheduling and again before a queued return could reclaim the keyboard.
     lazy var typingFocus = RecorderTypingFocus(canAutomaticallyReturn: { [weak self] in
-        self?.microphoneOff == true && self?.microphoneTransitionPending == false
-    }, canReturnFromCodex: { [weak self] startedAt in
+        self?.liveRecordingState != .paused && self?.microphoneOff == true
+            && self?.microphoneTransitionPending == false
+    }, canReturnFromSelection: { [weak self] startedAt in
         guard let self else { return false }
         return self.liveRecordingState != .paused && startedAt > self.lastResume
     }, canFocus: { [weak self] in
@@ -1097,6 +1148,10 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
                              spokenAnchor: String? = nil, focusReturn: RecorderTypingFocus.ContextReturn = .automatic) {
         guard phase == .recording, !shouldCancel,
               liveRecordingState == .starting || liveRecordingState.isRecordingOrPaused else { return }
+        if reference.isSelection {
+            guard liveRecordingState != .paused else { return }
+            if case .selection(let startedAt) = focusReturn, startedAt <= lastResume { return }
+        }
         // Freeze the live speech visible at selection mouse-up or screenshot
         // save. Final transcription may revise words, so this is an approximate
         // insertion anchor, not an AX range or a live destination write.

@@ -849,52 +849,21 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return false
         }
 
-        guard !session.microphoneTransitionPending, session.pendingStopDelay == nil else { return false }
-        session.microphoneTransitionPending = true
-        defer { session.finishMicrophoneTransition() }
         let previousState = session.liveRecordingState
         do {
-            switch previousState {
-            case .recording:
-                if !session.microphoneOff { try await recorder.pauseRecording() }
-                guard activeRecordingSession === session,
-                      session.phase == .recording,
-                      session.liveRecordingState == previousState,
-                      !session.shouldCancel else {
-                    return false
+            let changed = try await session.changePause(
+                stillOwnsCapture: { self.activeRecordingSession === session },
+                pauseMicrophone: { [recorder] in try await recorder.pauseRecording() },
+                resumeMicrophone: { [recorder] in
+                    CodexSpeechPlaybackReceiver.shared.silenceBeforeRecording()
+                    try await recorder.enableMicrophoneCapture()
                 }
-                session.liveRecordingState = .paused
-                session.microphoneOff = true
-                session.flushSpeechTiming()
-                vippLog.info("recording pause toggle: session \(session.id.uuidString, privacy: .public) capture=paused playback=unchanged")
-
-            case .paused:
-                CodexSpeechPlaybackReceiver.shared.silenceBeforeRecording()
-                try await recorder.enableMicrophoneCapture()
-                // The stop path waits for this transition; it still owns the audio
-                // even if it has already moved this session out of recording.
-                session.hasCapturedAudio = true
-                guard activeRecordingSession === session,
-                      session.phase == .recording,
-                      session.liveRecordingState == previousState,
-                      !session.shouldCancel else {
-                    return false
-                }
-                session.liveRecordingState = .recording
-                session.microphoneOff = false
-                let prepare = session.prepareMicrophoneTranscription
-                session.prepareMicrophoneTranscription = nil
-                // Non-throwing realtime setup: resume must not report failure, or leave the
-                // engine's derived state paused, after capture has already restarted.
-                await prepare?()
-                vippLog.info("recording pause toggle: session \(session.id.uuidString, privacy: .public) capture=resumed playback=unchanged")
-
-            default:
-                vippLog.info("recording pause toggle ignored for liveState=\(String(describing: previousState), privacy: .public)")
-                return false
+            )
+            if changed {
+                recomputeDerivedState()
+                vippLog.info("recording pause toggle: session \(session.id.uuidString, privacy: .public) paused=\(session.liveRecordingState == .paused) microphoneOff=\(session.microphoneOff) playback=unchanged")
             }
-            recomputeDerivedState()
-            return true
+            return changed
         } catch {
             logger.error("Recording pause toggle failed state=\(String(describing: previousState), privacy: .public) error=\(error, privacy: .public)")
             NotificationManager.shared.showNotification(

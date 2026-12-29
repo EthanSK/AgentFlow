@@ -91,15 +91,14 @@ struct RecorderContextSweepTests {
         #expect(session.liveSelectionReferences.first?.isSelection == true)
         #expect(session.contextAcceptancePulse == nil)
 
-        // Pause and voice startup show no outline. Capture still
-        // stores each highlight, but no lap can surface later as a stale fragment.
+        // Pause ignores highlights. Startup keeps them without a stale outline.
         for (state, microphoneOff) in [(RecordingState.paused, false), (.starting, false)] {
             session.liveRecordingState = state
             session.microphoneOff = microphoneOff
             let before = session.liveSelectionReferences.count
             session.recordLiveSelection(try #require(LiveSelectionReference("unlit highlight"))
                 .identifiedForCapture(UUID()))
-            #expect(session.liveSelectionReferences.count == before + 1, "\(state) off=\(microphoneOff)")
+            #expect(session.liveSelectionReferences.count == before + (state == .paused ? 0 : 1), "\(state) off=\(microphoneOff)")
             #expect(session.contextAcceptancePulse == nil, "\(state) off=\(microphoneOff)")
         }
         session.microphoneOff = false

@@ -3049,11 +3049,15 @@ struct RecorderTypedInputTests {
         #expect(engine.contains("hasCapturedAudio: session.hasCapturedAudio"))
         let enables = engine.components(separatedBy: "try await recorder.enableMicrophoneCapture()")
         #expect(enables.count == 3)
-        for continuation in enables.dropFirst() {
-            let captured = try #require(continuation.range(of: "session.hasCapturedAudio = true"))
-            let liveGuard = try #require(continuation.range(of: "guard activeRecordingSession === session"))
-            #expect(captured.lowerBound < liveGuard.lowerBound)
-        }
+        let captured = try #require(enables[1].range(of: "session.hasCapturedAudio = true"))
+        let liveGuard = try #require(enables[1].range(of: "guard activeRecordingSession === session"))
+        #expect(captured.lowerBound < liveGuard.lowerBound)
+        let source = try String(contentsOf: root.appendingPathComponent("VoiceInk/Transcription/Engine/RecordingSession.swift"), encoding: .utf8)
+        let resumed = try #require(source.range(of: "try await resumeMicrophone()"))
+        let continuation = source[resumed.upperBound...]
+        let retained = try #require(continuation.range(of: "hasCapturedAudio = true"))
+        let resumeGuard = try #require(continuation.range(of: "guard canCommit()"))
+        #expect(retained.lowerBound < resumeGuard.lowerBound)
     }
     @Test @MainActor func typingStartIntentBindsOnlyTheNewPrimaryReservation() async {
         let requestID = UUID()
@@ -3321,39 +3325,92 @@ struct RecorderTypedInputTests {
         session.typingFocus.disable(releaseKeyboard: false)
     }
 
-    @Test @MainActor func pausedCodexSelectionKeepsContextAndLeavesKeyboardAlone() async throws {
+    @Test @MainActor func resumeRestoresMicAtPauseAcrossTypingAndVoiceCycles() async throws {
+        let session = RecordingSession()
+        session.microphoneOff = true
+        session.hasCapturedAudio = false
+        session.updateTypedInput("keep this draft")
+        var events: [String] = []
+        session.prepareMicrophoneTranscription = { events.append("prepare") }
+        @MainActor func toggle() async throws {
+            let changed = try await session.changePause(stillOwnsCapture: { true },
+                pauseMicrophone: { events.append("pause") },
+                resumeMicrophone: { events.append("resume") })
+            #expect(changed && !session.microphoneTransitionPending)
+        }
+        for _ in 0..<2 {
+            try await toggle()
+            #expect(session.liveRecordingState == .paused && session.microphoneOff)
+            try await toggle()
+            #expect(session.liveRecordingState == .recording && session.microphoneOff)
+            #expect(!session.hasCapturedAudio && events.isEmpty)
+            #expect(session.prepareMicrophoneTranscription != nil)
+        }
+        // The user now turns the mic on, then later mutes it again.
+        session.microphoneOff = false
+        session.hasCapturedAudio = true
+        try await toggle()
+        #expect(session.liveRecordingState == .paused && session.microphoneOff)
+        try await toggle()
+        #expect(session.liveRecordingState == .recording && !session.microphoneOff)
+        #expect(events == ["pause", "resume", "prepare"])
+        session.microphoneOff = true
+        try await toggle()
+        try await toggle()
+        #expect(events == ["pause", "resume", "prepare"])
+        #expect(session.microphoneOff && session.hasCapturedAudio)
+        #expect(session.typedInput == "keep this draft")
+    }
+
+    @Test @MainActor func failedResumeKeepsPauseAndStopStillOwnsInFlightAudio() async throws {
+        let session = RecordingSession()
+        let paused = try await session.changePause(stillOwnsCapture: { true },
+            pauseMicrophone: {}, resumeMicrophone: {})
+        #expect(paused && session.microphoneOff)
+        do {
+            _ = try await session.changePause(stillOwnsCapture: { true },
+                pauseMicrophone: {}, resumeMicrophone: { throw CocoaError(.fileReadUnknown) })
+            Issue.record("The hardware failure must reach the caller")
+        } catch is CocoaError {}
+        #expect(session.liveRecordingState == .paused && !session.microphoneTransitionPending)
+        session.hasCapturedAudio = false
+        var duplicate = false
+        let completed = try await session.changePause(stillOwnsCapture: { true },
+            pauseMicrophone: {}, resumeMicrophone: {
+                duplicate = try await session.changePause(stillOwnsCapture: { true },
+                    pauseMicrophone: {}, resumeMicrophone: { Issue.record("Duplicate hardware start") })
+                session.phase = .transcribing
+            })
+        #expect(!completed && !duplicate && session.hasCapturedAudio)
+        #expect(session.phase == .transcribing && !session.microphoneTransitionPending)
+    }
+
+    @Test @MainActor func pauseIgnoresHighlightsInEveryAppButAllowsDeliberateTyping() async throws {
         let session = RecordingSession()
         let window = TypingFocusProbeWindow()
         let editor = RecorderTypingTextView()
         window.contentView = editor
         session.typingFocus.enable(editor)
         defer { session.typingFocus.disable(releaseKeyboard: false) }
-        session.liveRecordingState = .paused
         session.microphoneOff = true
-        let source = RecorderTypingFocus.ContextReturn.codex(gestureStartedAt: Date())
+        let pause = try await session.changePause(stillOwnsCapture: { true },
+            pauseMicrophone: { Issue.record("Typing has no mic to pause") }, resumeMicrophone: {})
+        #expect(pause)
+        let source = RecorderTypingFocus.ContextReturn.selection(gestureStartedAt: Date())
         let text = try #require(LiveSelectionReference("selected text"))
         session.recordLiveSelection(text, focusReturn: source)
-        try await Task.sleep(nanoseconds: 30_000_000)
-        #expect(session.liveSelectionReferences.count == 1)
-        #expect(window.focusRequests == 0)
-        // A triple click's first empty AX read asks without committing anything.
+        session.recordLiveSelection(text)
         try #require(LiveSelectionCapture.returnsTypingFocusAfterEmptyRead(
             clickCount: 3, isCodex: true, precedesSpeech: false))
         session.typingFocus.returnAfterContext(source)
+        session.typingFocus.returnAfterContext(.automatic)
         try await Task.sleep(nanoseconds: 30_000_000)
-        #expect(window.focusRequests == 0)
-        let next = try #require(LiveSelectionReference("another selection"))
-        session.recordLiveSelection(next, focusReturn: source)
-        try await Task.sleep(nanoseconds: 30_000_000)
-        #expect(session.liveSelectionReferences.count == 2 && window.focusRequests == 0)
-
-        // Pause must still allow explicit typing and ordinary non-Codex selections.
+        #expect(session.liveSelectionReferences.isEmpty && window.focusRequests == 0)
         session.typingFocus.requestInitialFocus(preferredEditor: editor)
         try await waitForCompletion { window.focusRequests == 1 }
-        window.dropFocus()
-        session.recordLiveSelection(text)
-        try await waitForCompletion { window.focusRequests == 2 }
         #expect(window.firstResponder === editor)
+        session.updateTypedInput("intentional typing")
+        #expect(session.typedInput == "intentional typing")
     }
 
     @Test @MainActor func queuedAndLateCodexReturnsCannotCrossPauseAndResume() async throws {
@@ -3365,7 +3422,7 @@ struct RecorderTypedInputTests {
         session.typingFocus.enable(editor)
         defer { session.typingFocus.disable(releaseKeyboard: false) }
         let started = Date()
-        let source = RecorderTypingFocus.ContextReturn.codex(gestureStartedAt: started)
+        let source = RecorderTypingFocus.ContextReturn.selection(gestureStartedAt: started)
         let text = try #require(LiveSelectionReference("captured during a gesture"))
         session.recordLiveSelection(text, focusReturn: source)
         session.liveRecordingState = .paused
@@ -3374,16 +3431,16 @@ struct RecorderTypedInputTests {
 
         let duringPause = Date()
         session.liveRecordingState = .recording
-        session.recordLiveSelection(text, focusReturn: .codex(gestureStartedAt: duringPause))
+        session.recordLiveSelection(text, focusReturn: .selection(gestureStartedAt: duringPause))
         try await Task.sleep(nanoseconds: 30_000_000)
-        #expect(window.focusRequests == 0 && session.liveSelectionReferences.count == 2)
+        #expect(window.focusRequests == 0 && session.liveSelectionReferences.count == 1)
         // Even when both transitions finish before the queued task runs.
-        session.typingFocus.returnAfterContext(.codex(gestureStartedAt: Date()))
+        session.typingFocus.returnAfterContext(.selection(gestureStartedAt: Date()))
         session.liveRecordingState = .paused
         session.liveRecordingState = .recording
         try await Task.sleep(nanoseconds: 30_000_000)
         #expect(window.focusRequests == 0)
-        session.recordLiveSelection(text, focusReturn: .codex(gestureStartedAt: Date()))
+        session.recordLiveSelection(text, focusReturn: .selection(gestureStartedAt: Date()))
         try await waitForCompletion { window.focusRequests == 1 }
         #expect(window.firstResponder === editor)
     }

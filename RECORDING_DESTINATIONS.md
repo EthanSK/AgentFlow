@@ -124,13 +124,20 @@ warning explains that the predicted queue tail did not complete a normal Primary
 
 ## Pause without finalizing
 
+Pause also works when typing with the microphone off. While paused, a double click,
+drag or keyboard selection in any application stays in that application. Agent Flow
+doesn't add it to the prompt or take the keyboard back. You can still click into
+the recorder to type. Resume accepts fresh selections and restores the microphone
+to its state just before Pause. Previous audio, typed text and earlier highlights
+stay in the same session.
+
 While a recording is active, press the **Primary button** three times as one continuous gesture to
 pause microphone capture. The first-to-second interval uses the shorter of the macOS double-click
 interval and 0.45 seconds; after click two cancels the pending normal stop, click three uses the full
 macOS multi-click interval. Its arrival cancels the pending clipboard-only finish and pauses instead.
 VoiceInk++ stops AUHAL itself while leaving the same WAV and realtime provider session open, so no
 paused audio is written or streamed. Media playback and the paired YouTube helper are left
-untouched; Ethan controls playback himself while paused. Press Primary once to restart capture into
+untouched; Ethan controls playback himself while paused. Press Primary once to resume
 that same session after the short second-press decision window without changing playback. Press it
 twice inside that window to show the same recoverable clipboard-only “Won’t paste” choice used by
 a recording-time double-click. If no third press arrives through the full macOS multi-click

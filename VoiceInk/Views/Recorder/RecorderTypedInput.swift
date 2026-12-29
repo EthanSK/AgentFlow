@@ -361,15 +361,15 @@ final class RecorderTypingFocus: ObservableObject {
     private weak var preferredEditor: RecorderTypingTextView?
     private let editors = NSHashTable<RecorderTypingTextView>.weakObjects()
     private let automaticReturnEnabled: () -> Bool
-    // A Codex selection can finish reading after Pause or even after Resume.
+    // A selection can finish reading after Pause or even after Resume.
     // Keep its original gesture time through every automatic retry. — GPT-6.3 Astra
     enum ContextReturn {
         case automatic
-        case codex(gestureStartedAt: Date)
+        case selection(gestureStartedAt: Date)
         case deferred
     }
 
-    private let canReturnFromCodex: (Date) -> Bool
+    private let canReturnFromSelection: (Date) -> Bool
     private let canAutomaticallyReturn: () -> Bool
     private let canFocus: () -> Bool
     private let mouseButtonsPressed: () -> Bool
@@ -390,7 +390,7 @@ final class RecorderTypingFocus: ObservableObject {
     init(automaticReturnEnabled: @escaping () -> Bool = {
         RecorderTypingFocus.automaticReturnEnabled(in: .standard)
     }, canAutomaticallyReturn: @escaping () -> Bool = { true },
-         canReturnFromCodex: @escaping (Date) -> Bool = { _ in true },
+         canReturnFromSelection: @escaping (Date) -> Bool = { _ in true },
          canFocus: @escaping () -> Bool = { true },
          mouseButtonsPressed: @escaping () -> Bool = { NSEvent.pressedMouseButtons != 0 },
          postKeyboardReturnState: @escaping (Bool) -> Void = { returnsKeyboard in
@@ -402,7 +402,7 @@ final class RecorderTypingFocus: ObservableObject {
          retryDelay: UInt64 = 50_000_000, maximumAttempts: Int = 40) {
         self.automaticReturnEnabled = automaticReturnEnabled
         self.canAutomaticallyReturn = canAutomaticallyReturn
-        self.canReturnFromCodex = canReturnFromCodex
+        self.canReturnFromSelection = canReturnFromSelection
         self.canFocus = canFocus
         self.mouseButtonsPressed = mouseButtonsPressed
         self.postKeyboardReturnState = postKeyboardReturnState
@@ -464,7 +464,7 @@ final class RecorderTypingFocus: ObservableObject {
         guard automaticReturnEnabled(), canAutomaticallyReturn() else { return false }
         switch source {
         case .automatic: return true
-        case .codex(let startedAt): return canReturnFromCodex(startedAt)
+        case .selection(let startedAt): return canReturnFromSelection(startedAt)
         case .deferred: return false
         }
     }
@@ -478,13 +478,19 @@ final class RecorderTypingFocus: ObservableObject {
         scheduleReturn(initial: initialFocusPending, source: source)
     }
 
-    func disable(releaseKeyboard: Bool = true) {
+    // Pause cancels even an initial or retrying request. Preserve explicit
+    // typing opt-in so a *new* highlight after Resume can still return focus.
+    func cancelPendingFocus() {
         generation &+= 1
         returnTask?.cancel()
         returnTask = nil
-        isEnabled = false
         initialFocusPending = false
         initialSelectionTask = nil
+    }
+
+    func disable(releaseKeyboard: Bool = true) {
+        cancelPendingFocus()
+        isEnabled = false
         if releaseKeyboard, let editor = preferredEditor,
            editor.window?.isKeyWindow == true {
             RecorderTypingTextView.releaseKeyboardBeforeFinish()

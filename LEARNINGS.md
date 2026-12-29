@@ -1,5 +1,17 @@
 # Learnings
 
+## 2026-12-29 — Pause in typing and voice sessions
+
+The Dec 20 focus guard left selection detection active. Ethan wants Pause to leave
+all selections alone, including double clicks and keyboard gestures in other apps.
+Clear pending gestures, selection reads and automatic focus returns together.
+Keep the watcher attached so Resume never runs the pre-start highlight read.
+Restore the mic state from immediately before each Pause. Earlier audio can exist
+while typing, and a session that began without audio can have its mic on later.
+Keep explicit typing, earlier context, manual screenshots and stop ownership.
+See resumeRestoresMicAtPauseAcrossTypingAndVoiceCycles and
+pauseDropsMouseAndKeyboardSelectionsUntilANewGesture.
+
 ## 2026-12-29 — Recorder sound effects switch
 
 Agent Flow owns the presence of `~/Library/Application Support/AgentFlow/.sound-effects-muted`.
@@ -382,7 +394,7 @@ Markdown paths without rewriting the speaker’s own words or old archives.
 **Root cause:** Pause and ordinary keyboard-only typing both set microphoneOff. Selection reads and queued focus attempts can outlast a quick Pause and Resume.
 **Fix:** Carry the original Codex gesture time from LiveSelectionCapture through RecorderTypingFocus. Check actual Pause and the last resume before each automatic return. NewChatRecordingService reports pause from the active session and announces entry to Model Bar without sending selection data.
 **Commit:** febf290361df92d23dc6edecbc8d8d4f09d0a25e
-**Guard:** pausedCodexSelectionKeepsContextAndLeavesKeyboardAlone, queuedAndLateCodexReturnsCannotCrossPauseAndResume, onlyStatusReportsPauseAndOnlyOnAPausedSession and pauseSignalSurvivesImmediateResumeAndOnlyFiresOnEntry.
+**Guard:** pauseIgnoresHighlightsInEveryAppButAllowsDeliberateTyping, queuedAndLateCodexReturnsCannotCrossPauseAndResume, onlyStatusReportsPauseAndOnlyOnAPausedSession and pauseSignalSurvivesImmediateResumeAndOnlyFiresOnEntry.
 ---
 
 

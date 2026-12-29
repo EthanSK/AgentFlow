@@ -142,6 +142,30 @@ final class SelectionGestureWatcher {
 
     private var monitor: Any?
     private var keyboardSequence = KeyboardSequence()
+    // Keep the launch-time monitor, but remember no gestures during Pause.
+    // Use the event time so a delayed click or key cannot sneak across Resume.
+    private var acceptAfter: Date? = .distantPast
+
+    func acceptsSelection(at time: Date) -> Bool {
+        guard let acceptAfter else { return false }
+        return time > acceptAfter
+    }
+
+    func setSelectionPaused(_ paused: Bool, at time: Date) {
+        acceptAfter = paused ? nil : time
+        pendingMouseDown = nil
+        lastSelectionGesture = nil
+        resetKeyboardGesture()
+    }
+
+    func keyboardGesture(type: NSEvent.EventType, keyCode: UInt16,
+                         modifiers: NSEvent.ModifierFlags, at time: Date,
+                         sourcePID: pid_t?) -> KeyboardGesture? {
+        guard acceptsSelection(at: time) else { return nil }
+        return keyboardSequence.handle(type: type, keyCode: keyCode, modifiers: modifiers,
+                                       at: time, sourcePID: sourcePID)
+    }
+
     private(set) var pendingMouseDown: MouseDown?
     private(set) var lastSelectionGesture: CompletedGesture?
 
@@ -160,6 +184,8 @@ final class SelectionGestureWatcher {
             // or sample another frontmost app after the user's first highlight.
             MainActor.assumeIsolated {
                 let watcher = SelectionGestureWatcher.shared
+                let time = Self.occurredAt(event)
+                guard watcher.acceptsSelection(at: time) else { return }
                 if event.type == .rightMouseDown || event.type == .otherMouseDown {
                     // A new Claude context-menu or auxiliary-button gesture
                     // supersedes any pending focus work for the old highlight.
@@ -175,8 +201,8 @@ final class SelectionGestureWatcher {
                     if event.type == .keyDown { listener.selectionWillChange() }
                     let sourcePID = Self.sourcePID(frontmostPID: frontmostPID,
                         ownPID: ProcessInfo.processInfo.processIdentifier)
-                    if let gesture = watcher.keyboardSequence.handle(type: event.type, keyCode: event.keyCode,
-                        modifiers: event.modifierFlags, at: Self.occurredAt(event), sourcePID: sourcePID) {
+                    if let gesture = watcher.keyboardGesture(type: event.type, keyCode: event.keyCode,
+                        modifiers: event.modifierFlags, at: time, sourcePID: sourcePID) {
                         listener.handle(gesture)
                     }
                 } else {
@@ -220,6 +246,7 @@ final class SelectionGestureWatcher {
     /// attached recording, which keeps its own mouse-down copy (seeded from
     /// `pendingMouseDown` when it attached).
     func handle(_ edge: MouseEdge, frontmostPID: pid_t?) {
+        guard acceptsSelection(at: edge.occurredAt) else { return }
         let sourcePID = Self.sourcePID(frontmostPID: frontmostPID,
                                        ownPID: ProcessInfo.processInfo.processIdentifier)
         switch edge.type {

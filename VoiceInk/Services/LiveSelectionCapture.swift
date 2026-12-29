@@ -1436,23 +1436,43 @@ final class LiveSelectionCapture {
         return startsInCode ? captureTask : nil
     }
 
-    func stop() {
-        if let observer = vscodeActivationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
-            vscodeActivationObserver = nil
-        }
-        if SelectionGestureWatcher.shared.listener === self {
-            SelectionGestureWatcher.shared.listener = nil
-            SelectionGestureWatcher.shared.resetKeyboardGesture()
-        }
-        isAttached = false
-        attachedAt = .distantFuture
+    // Pause only selection work. Do not detach and start over on Resume:
+    // startup would read the highlight Ethan made while using another app.
+    func setSelectionPaused(_ paused: Bool, at time: Date) {
+        guard isAttached, SelectionGestureWatcher.shared.listener === self else { return }
+        SelectionGestureWatcher.shared.setSelectionPaused(paused, at: time)
+        discardPendingSelection()
+    }
+
+    private func discardPendingSelection() {
         captureTask?.cancel()
         captureTask = nil
         mouseDownPoint = nil
         mouseDownDate = nil
         mouseDownCallbackLag = nil
         mouseDownExtendsSelection = false
+    }
+
+    private func acceptsSelection(at time: Date) -> Bool {
+        let watcher = SelectionGestureWatcher.shared
+        return isAttached && watcher.listener === self && watcher.acceptsSelection(at: time)
+    }
+
+    func stop() {
+        if let observer = vscodeActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            vscodeActivationObserver = nil
+        }
+        if SelectionGestureWatcher.shared.listener === self {
+            let watcher = SelectionGestureWatcher.shared
+            let now = Date()
+            if !watcher.acceptsSelection(at: now) { watcher.setSelectionPaused(false, at: now) }
+            SelectionGestureWatcher.shared.listener = nil
+            watcher.resetKeyboardGesture()
+        }
+        isAttached = false
+        attachedAt = .distantFuture
+        discardPendingSelection()
         screenshotScanTask?.cancel()
         screenshotScanTask = nil
         screenshotSource?.cancel()
@@ -1463,9 +1483,13 @@ final class LiveSelectionCapture {
     }
 
     private func prepareVSCodeAccessibility(_ app: NSRunningApplication?) {
-        guard isAttached, let app, VSCodeSelectionBridge.supports(app.bundleIdentifier) else { return }
+        let requestedAt = Date()
+        guard acceptsSelection(at: requestedAt), let app, VSCodeSelectionBridge.supports(app.bundleIdentifier) else { return }
         let pid = app.processIdentifier
-        Task { _ = await VSCodeSelectionBridge.prepareAccessibility(sourcePID: pid) }
+        Task { [weak self] in
+            guard self?.acceptsSelection(at: requestedAt) == true else { return }
+            _ = await VSCodeSelectionBridge.prepareAccessibility(sourcePID: pid)
+        }
     }
 
     private func startScreenshotWatch(activationTime: Date) {
@@ -1618,7 +1642,7 @@ final class LiveSelectionCapture {
     }
 
     func handle(_ gesture: SelectionGestureWatcher.KeyboardGesture) {
-        guard isAttached, Self.isFrontmost(gesture.processIdentifier),
+        guard acceptsSelection(at: gesture.startedAt), Self.isFrontmost(gesture.processIdentifier),
               let app = NSRunningApplication(processIdentifier: gesture.processIdentifier) else { return }
         // Keyboard selection has no pointer endpoints. Read only the focused
         // public range, never fabricate a drag from the idle mouse position.
@@ -1628,7 +1652,7 @@ final class LiveSelectionCapture {
     }
 
     func handle(_ edge: MouseEdge, sourcePID: pid_t?) {
-        guard isAttached else { return }
+        guard acceptsSelection(at: edge.occurredAt) else { return }
         switch edge.type {
         case .leftMouseDown:
             // A second gesture must not let an older in-flight read borrow its
@@ -1745,13 +1769,13 @@ final class LiveSelectionCapture {
         let isCodex = CodexConversationContextReader.isSupportedCodexApplication(
             app, fileManager: .default
         )
-        // Text, image-only drags and an unreadable triple-click all belong to
-        // the same selection. Pausing affects only focus, never capture. — GPT-6.3 Astra
-        let focusReturn: RecorderTypingFocus.ContextReturn = isCodex
-            ? .codex(gestureStartedAt: gestureStartedAt) : .automatic
+        // Every app uses the original gesture time, including a triple click
+        // with an empty first read and a deferred return after pane preparation.
+        let focusReturn = RecorderTypingFocus.ContextReturn.selection(gestureStartedAt: gestureStartedAt)
         captureTask?.cancel()
         let readRequestedAt = DispatchTime.now().uptimeNanoseconds
         captureTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, self?.acceptsSelection(at: gestureStartedAt) == true else { return }
             async let beforeLabels: [String] = isCodex
                 ? CodexConversationContextReader.selectionThreadIDs(processIdentifier: sourcePID) : []
             let startedAt = DispatchTime.now().uptimeNanoseconds
@@ -1788,6 +1812,7 @@ final class LiveSelectionCapture {
             readStartedAt = DispatchTime.now().uptimeNanoseconds
             let chromeContext = bundleID == "com.google.Chrome" && Self.isFrontmost(sourcePID)
                 ? await ChromeSelectionContextReader.capture() : nil
+            guard !Task.isCancelled, self?.acceptsSelection(at: gestureStartedAt) == true else { return }
             let selectedText: String?
             var editorLocation: VSCodeSelectionBridge.EditorLocation?
             var accessibility: LiveSelectionResolution?
@@ -1809,7 +1834,8 @@ final class LiveSelectionCapture {
                     isInitialSelection: precedesSpeech,
                     startedAt: startedAt,
                     onFirstEmptyRead: {
-                        guard Self.returnsTypingFocusAfterEmptyRead(
+                        guard !Task.isCancelled, self?.acceptsSelection(at: gestureStartedAt) == true,
+                              Self.returnsTypingFocusAfterEmptyRead(
                             clickCount: clickCount, isCodex: isCodex, precedesSpeech: precedesSpeech
                         ) else { return }
                         self?.onReturnTypingFocus(focusReturn)
@@ -1835,7 +1861,7 @@ final class LiveSelectionCapture {
                 sourceBundleID: bundleID, precedesSpeech: precedesSpeech,
                 gesture: gesture, resolution: accessibility), let gesture,
                 let imageURL = await TelegramSelectionImageCapture.capture(identity: identity, gesture: gesture) {
-                guard !Task.isCancelled, Self.canRead(identity), let self, self.isAttached,
+                guard !Task.isCancelled, Self.canRead(identity), let self, self.acceptsSelection(at: gestureStartedAt),
                       let imageReference = LiveSelectionReference(telegramSelectionImageURL: imageURL) else {
                     TelegramSelectionImageCapture.discard(imageURL)
                     return
@@ -1847,7 +1873,7 @@ final class LiveSelectionCapture {
                 outcome = "selection-unavailable"
                 return
             }
-            guard let self, self.isAttached else { return }
+            guard !Task.isCancelled, let self, self.acceptsSelection(at: gestureStartedAt) else { return }
             let captureID = UUID()
             let captured = isCodex ? reference.scopedToVisibleCodexThreads([]) : reference.scopedToApplication(
                 name: app.localizedName, bundleID: app.bundleIdentifier
@@ -1867,12 +1893,12 @@ final class LiveSelectionCapture {
                 // sessions wait for the bounded focus work before the HUD takes
                 // the keyboard back. Stop cancels this task and keeps the text.
                 await ClaudeSelectionPromptFocus.prepare(processIdentifier: sourcePID, gesture: gesture) { [weak self] in
-                    self?.isAttached == true && Self.isFrontmost(sourcePID)
+                    !Task.isCancelled && self?.acceptsSelection(at: gestureStartedAt) == true && Self.isFrontmost(sourcePID)
                         && NSEvent.pressedMouseButtons == 0 && !RecorderTypingTextView.ownsKeyboard
                         && Self.canRead(identity)
                 }
-                if !Task.isCancelled, self.isAttached, Self.isFrontmost(sourcePID) {
-                    self.onReturnTypingFocus(.automatic)
+                if !Task.isCancelled, self.acceptsSelection(at: gestureStartedAt), Self.isFrontmost(sourcePID) {
+                    self.onReturnTypingFocus(focusReturn)
                 }
             }
             if isCodex, let receipt = Self.selectionReceipt(sourcePID: sourcePID, selectedAt: selectedAt,

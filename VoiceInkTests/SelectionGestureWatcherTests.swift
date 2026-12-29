@@ -278,6 +278,44 @@ struct SelectionGestureWatcherTests {
         )
     }
 
+    @Test @MainActor func pauseDropsMouseAndKeyboardSelectionsUntilANewGesture() {
+        let watcher = SelectionGestureWatcher()
+        let t = Date(timeIntervalSince1970: 1_000)
+        @MainActor func click(_ seconds: Double, distance: CGFloat = 0) {
+            watcher.handle(edge(.leftMouseDown, 20, clicks: 2, at: t + seconds), frontmostPID: 7)
+            watcher.handle(edge(.leftMouseUp, 20 + distance, clicks: 2, at: t + seconds + 0.1), frontmostPID: 7)
+        }
+        @MainActor func key(_ type: NSEvent.EventType, _ seconds: Double,
+                            all: Bool = false) -> SelectionGestureWatcher.KeyboardGesture? {
+            watcher.keyboardGesture(type: type, keyCode: all ? 0 : 124,
+                                    modifiers: all ? [.command] : (type == .keyDown ? [.shift] : []),
+                                    at: t + seconds, sourcePID: 7)
+        }
+        click(0)
+        #expect(watcher.lastSelectionGesture != nil)
+        watcher.handle(edge(.leftMouseDown, 20, at: t + 1), frontmostPID: 7)
+        _ = key(.keyDown, 1.1)
+        watcher.setSelectionPaused(true, at: t + 2)
+        #expect(watcher.pendingMouseDown == nil && watcher.lastSelectionGesture == nil)
+        click(3)
+        click(4, distance: 90)
+        _ = key(.keyDown, 5, all: true)
+        let pausedAll = key(.keyUp, 5.1, all: true)
+        #expect(pausedAll == nil && watcher.lastSelectionGesture == nil)
+        watcher.setSelectionPaused(false, at: t + 6)
+        // AppKit may deliver events late. Reject their original timestamps.
+        click(5.5)
+        _ = key(.keyDown, 5.6)
+        let stale = key(.keyUp, 6.1)
+        watcher.handle(edge(.leftMouseUp, 120, clicks: 2, at: t + 6.2), frontmostPID: 7)
+        #expect(stale == nil && watcher.lastSelectionGesture == nil)
+        click(7)
+        #expect(watcher.lastSelectionGesture?.startedAt == t + 7)
+        _ = key(.keyDown, 8)
+        let fresh = key(.keyUp, 8.1)
+        #expect(fresh?.inputKind == .keyboard)
+    }
+
     @Test @MainActor func idleWatcherRemembersOnlyTheLatestSelectionGesture() {
         let watcher = SelectionGestureWatcher()
         let t0 = Date(timeIntervalSince1970: 1_000)
