@@ -7,6 +7,32 @@ import Testing
 
 @Suite(.serialized)
 struct MainWindowPresentationTests {
+    @MainActor @Test func recordingPicksSwitchChangesPlaybackWithoutClearingSelections() throws {
+        let suite = "RecordingPicksSwitch." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var reloads = 0
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults) { reloads += 1 }
+        let host = NSHostingView(rootView: RecordingPicksToggle(library: library)
+            .labelsHidden().frame(width: 100, height: 50))
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 100, height: 50),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        window.makeKey()
+        defer { window.orderOut(nil); window.close() }
+        settle(host)
+        for enabled in [false, true] {
+            try click(window, windowPoint: NSPoint(x: 50, y: 25))
+            settle(host)
+            #expect(library.usePicksAndGongs == enabled)
+            #expect(defaults.object(forKey: "AgentFlowUsePicksAndGongs") as? Bool == enabled)
+        }
+        #expect(reloads == 2)
+    }
+
     @MainActor @Test func recordingSoundsUseTheAppAppearanceAndKeepBothSelections() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -50,6 +76,7 @@ struct MainWindowPresentationTests {
         library.reload()
         #expect(library.sharedPicks && library.selection == selection)
         for scheme in [ColorScheme.light, .dark] {
+            library.usePicksAndGongs = scheme == .light
             let view = HStack(spacing: 0) {
                 AppSidebar(navigation: PageNavigation(initial: .extensions))
                 RecordingSoundsView(library: library, gongRoom: room)

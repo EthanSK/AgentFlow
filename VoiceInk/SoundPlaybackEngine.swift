@@ -17,6 +17,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     private let gongs: GongRoomPlayer
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "SoundPlaybackEngine")
 
+    // The serial playback queue owns this snapshot alongside its prepared players.
+    private var usePicksAndGongs = true
     private var startSound: AVAudioPlayer?
     private var stopSound: AVAudioPlayer?
     private var escSound: AVAudioPlayer?
@@ -101,6 +103,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         customStopURL: URL?,
         gongRoom: GongRoomLibrary? = nil,
         recordingSounds: RecordingSoundPlan? = nil,
+        usePicksAndGongs: Bool = true,
         startLength: @escaping SoundLengths.Lookup = { nil }
     ) {
         queue.async { [weak self] in
@@ -113,9 +116,11 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             self.reloadCustomSoundsOnQueue(startURL: customStartURL, stopURL: customStopURL)
             // Never replay an old choice or volume after a settings change.
             self.openings.removeAll()
-            self.recordings.prepare(recordingSounds, startLength: startLength())
-            self.gongs.varyPitch = recordingSounds?.varyPitch ?? false
-            self.gongs.prepare(from: gongRoom)
+            self.usePicksAndGongs = usePicksAndGongs
+            let plan = usePicksAndGongs ? recordingSounds : nil
+            self.recordings.prepare(plan, startLength: usePicksAndGongs ? startLength() : nil)
+            self.gongs.varyPitch = plan?.varyPitch ?? false
+            self.gongs.prepare(from: usePicksAndGongs ? gongRoom : nil)
         }
     }
 
@@ -141,7 +146,10 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     }
 
     func prepareStartSound(length: @escaping SoundLengths.Lookup) {
-        queue.async { [weak self] in self?.recordings.prepareStart(length: length()) }
+        queue.async { [weak self] in
+            guard let self, self.usePicksAndGongs else { return }
+            self.recordings.prepareStart(length: length())
+        }
     }
 
     func playStartSound(gongRoom: GongRoomLibrary? = nil, recording: URL? = nil, preview: Bool = false,
@@ -204,7 +212,9 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             // honour the current Start configuration, never substitute Stop.
             if let replay, self.repeatOpening(for: replay) { return }
             let role = sound.rawValue
-            let length = lookup()
+            // Off plays the original Audio Settings cues at their natural length.
+            // Keep explicit previews and the separate Codex send sound independent. — GPT-6.3 Astra
+            let length = self.usePicksAndGongs ? lookup() : nil
             if sound != .esc {
                 switch self.recordings.play(start: sound == .start, length: length) {
                 case .accepted:
@@ -224,7 +234,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                     break
                 }
             }
-            if let gongRoom {
+            if self.usePicksAndGongs, let gongRoom {
                 switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start, length: length) {
                 case .struck(let name):
                     if let opening, let player = self.gongs.ringing {

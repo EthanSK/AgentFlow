@@ -93,6 +93,67 @@ struct GongRoomPlaybackTests {
         #expect(played.gongs.first != played.gongs.last)
     }
 
+    @MainActor @Test func usualSoundsKeepPicksAndStarsAcrossRelaunch() throws {
+        let room = try Room()
+        let suite = "RecordingPicks." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        try room.star(["C"])
+        let folder = room.library.folder
+        let labels = folder.appending(path: "ratings.json")
+        let saved = Data(#"{"gong_A":["start"],"gong_B":["end"]}"#.utf8)
+        try saved.write(to: labels)
+        try Data("1\n".utf8).write(to: folder.appending(path: ".shared-picks-v1"))
+        var changes = 0
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults,
+                                            gongSource: { room.library }) { changes += 1 }
+        #expect(library.usePicksAndGongs && library.sharedPicks)
+        #expect(library.selection.start == ["gong_A"] && library.selection.stop == ["gong_B"])
+        let picks = library.selection
+        library.usePicksAndGongs = false
+        library.usePicksAndGongs = false
+        #expect(changes == 1)
+        library.reload()
+        let reopened = RecordingSoundLibrary(folder: folder, defaults: defaults,
+                                             gongSource: { room.library }) {}
+        #expect(!reopened.usePicksAndGongs && reopened.selection == picks)
+        #expect(try Data(contentsOf: labels) == saved)
+        reopened.usePicksAndGongs = true
+        #expect(try room.library.selection().gongs.map(\.id) == ["C"])
+        #expect(reopened.selection == picks && reopened.plan == library.plan)
+        #expect(defaults.object(forKey: GongRoomExtension.enabledKey) == nil)
+    }
+
+    @Test func usualSoundsSkipPicksGongsAndStaleReplayUntilReenabled() throws {
+        let room = try Room()
+        defer { room.remove() }
+        let plan = RecordingSoundPlan(start: [room.custom], stop: [], volume: 0.6, varyPitch: false)
+        let speaker = Speaker(room, plan: plan)
+        let engine = try #require(speaker.engine)
+        let opening = room.library.folder.appending(path: "opening")
+        engine.playStartSound(gongRoom: room.library, recording: opening)
+        #expect(speaker.settle().sounds == [nil])
+        func configure(_ enabled: Bool) {
+            engine.setup(defaultStartURL: room.usual, defaultStopURL: room.usual, defaultEscURL: room.escape,
+                         customStartURL: room.custom, customStopURL: nil, gongRoom: room.library,
+                         recordingSounds: plan, usePicksAndGongs: enabled)
+        }
+        configure(false)
+        engine.playWontPasteSound(for: opening, gongRoom: room.library)
+        engine.playStartSound(gongRoom: room.library)
+        engine.playStopSound(gongRoom: room.library)
+        engine.playEscSound()
+        let off = speaker.settle()
+        #expect(off.sounds == [nil, "custom.wav", "custom.wav", "usual.wav", "escape.wav"])
+        #expect(off.gongs.isEmpty)
+        configure(true)
+        engine.playStartSound(gongRoom: room.library)
+        engine.playStopSound(gongRoom: room.library)
+        let on = speaker.settle()
+        #expect(on.sounds.count == 7 && on.gongs.count == 1)
+        #expect(on.volumes.suffix(2) == [0.6, 0.35])
+    }
+
     @Test func turningGongRoomOffBringsBackTheChosenSounds() throws {
         let room = try Room()
         defer { room.remove() }

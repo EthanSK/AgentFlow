@@ -94,6 +94,7 @@ class SoundManager: ObservableObject {
             customStopURL: customSoundManager.getCustomSoundURL(for: .stop),
             gongRoom: GongRoomExtension.shared.activeLibrary,
             recordingSounds: RecordingSoundLibrary.shared.plan,
+            usePicksAndGongs: RecordingSoundLibrary.shared.usePicksAndGongs,
             startLength: SoundLengths.shared.start
         )
     }

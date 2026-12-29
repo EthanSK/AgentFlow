@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// Both pages edit the same recording preference. Previews stay available while it is off.
+struct RecordingPicksToggle: View {
+    @ObservedObject var library: RecordingSoundLibrary
+
+    var body: some View {
+        Toggle("Use picks and gongs", isOn: $library.usePicksAndGongs)
+            .toggleStyle(.switch)
+            .help("Turn off to use the Start and Stop sounds from Audio Settings. Your picks stay saved. Codex sends stay the same.")
+            .accessibilityIdentifier("recordingSounds.usePicksAndGongs")
+    }
+}
+
 /// A shortcut from Audio Settings, keeping microphone settings on their own page. — GPT-6.3 Astra
 struct RecordingSoundsRow: View {
     @ObservedObject private var library = RecordingSoundLibrary.shared
@@ -241,12 +253,15 @@ struct RecordingSoundsView: View {
                     .help("Go back to Gong Room or the sounds set in Audio for both.")
                     .accessibilityIdentifier("recordingSounds.resetBoth")
             }
-            Toggle("Longer sounds for longer messages", isOn: Binding(
-                get: { lengths.isOn },
-                set: { saveFailed = !lengths.setOn($0) }
-            ))
-            .help("Start sounds go by your recent recordings. Gong Room uses this for Codex sends too.")
-            .accessibilityIdentifier("recordingSounds.matchLength")
+            HStack(spacing: 20) {
+                RecordingPicksToggle(library: library)
+                Toggle("Longer sounds for longer messages", isOn: Binding(
+                    get: { lengths.isOn },
+                    set: { saveFailed = !lengths.setOn($0) }
+                ))
+                .help("Start sounds go by your recent recordings. Gong Room uses this for Codex sends too.")
+                .accessibilityIdentifier("recordingSounds.matchLength")
+            }
             if library.chosenCount(.start) > 0, sounds.isSoundEnabled(for: .start), media.isSystemMuteEnabled {
                 Text("Mute Audio While Recording is on in Audio, so start sounds get cut short.")
                     .settingsDescription()
@@ -502,6 +517,7 @@ extension RecordingSoundLibrary {
                                 _ sounds: CustomSoundManager,
                                 _ gongRoom: GongRoomExtension) -> String {
         guard sounds.isSoundEnabled(for: role) else { return String(localized: "None, set in Audio") }
+        guard usePicksAndGongs else { return String(localized: "From Audio Settings") }
         let count = chosenCount(role)
         if count == 1 { return String(localized: "1 sound") }
         if count > 1 { return String(localized: "\(count) sounds") }

@@ -47,7 +47,7 @@ struct GongRoomSettings: View {
                 Text("Gong Room")
                     .font(.system(size: 19, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
-                Text("Play a gong when Start or Stop has no sounds selected.")
+                Text("Play a gong for Start or Stop if you haven’t picked a sound. Requires “Use picks and gongs”.")
                     .settingsDescription()
             }
             .frame(maxWidth: .infinity, alignment: .leading)

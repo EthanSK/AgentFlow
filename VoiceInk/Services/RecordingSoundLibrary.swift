@@ -117,6 +117,16 @@ final class RecordingSoundLibrary: ObservableObject {
     @Published var previewFailed = false
     private var comparisonID: UUID?
     private static let key = "AgentFlowRecordingSoundSelection"
+    private static let usePicksKey = "AgentFlowUsePicksAndGongs"
+    // “Turn it off for now” is local to recording. Resetting the picks would also
+    // erase the Start and End labels in the linked picker. — GPT-6.3 Astra
+    @Published var usePicksAndGongs: Bool {
+        didSet {
+            guard oldValue != usePicksAndGongs else { return }
+            defaults.set(usePicksAndGongs, forKey: Self.usePicksKey)
+            notify()
+        }
+    }
     private let defaults: UserDefaults
     private let folder: URL
     private let notify: () -> Void
@@ -136,6 +146,7 @@ final class RecordingSoundLibrary: ObservableObject {
         self.folder = folder
         self.defaults = defaults
         self.notify = notify
+        usePicksAndGongs = defaults.object(forKey: Self.usePicksKey) as? Bool ?? true
         if let data = defaults.data(forKey: Self.key),
            let saved = try? JSONDecoder().decode(RecordingSoundSelection.self, from: data),
            (0...1).contains(saved.volume) {
