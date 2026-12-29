@@ -208,6 +208,7 @@ class Recorder: NSObject, ObservableObject {
                 }
             }
         }, onCaptureChanged: { capturing in
+            CircleMicrophone.shared.changed(capturing)
             // First in, first out: pause and resume can't swap places on the way.
             DispatchQueue.main.async { WandRecordingFire.shared.captureChanged(capturing) }
         })

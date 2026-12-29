@@ -1,6 +1,12 @@
 # Learnings
 
 ---
+**Date** 2026-12-29
+**Trigger** Wand circles should attach one screenshot of a subject while recording. Trail previews and the shutter must remain independent of capture.
+**Guard** Verify the peer’s code signature and the current live microphone session before permitting a crop. Invalidate outstanding work on Pause or Stop, but retain accepted areas on the recording across Resume. Changing the trail’s appearance must never grant capture permission.
+**Feedback** Check the silent Wand marker only after normal screenshot eligibility. At live acceptance, fill in a missing Mac shutter once. An accepted private circle has its own cue. Lookback, retries and history stay quiet. Test with synthetic files, an isolated socket pair, injected previews and a silent counter.
+
+---
 **Date** 2026-12-28
 **Trigger** Starting again immediately after Won’t paste could leave its replay ringing. A loudness reset during a render could be dropped.
 **Cause** Only another replay retired that player. The slider returned to the saved level before the render finished and refused subsequent edits.

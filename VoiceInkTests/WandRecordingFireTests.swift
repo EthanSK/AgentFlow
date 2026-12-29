@@ -35,6 +35,32 @@ struct WandRecordingFireTests {
                      userInfo: ["version": version, "pid": pid, "status": status, "asks": asks])
     }
 
+    @Test func previewsLastOnlyForOneLiveCapture() {
+        let world = World(), fire = world.fire()
+        world.turn(true)
+        fire.start(center: NotificationCenter())
+        var info = reply("ready").userInfo!
+        info["trailPreview"] = true
+        let note = Notification(name:WandRecordingFire.receiverState,object:nil,userInfo:info)
+        fire.receive(note)
+        #expect(!fire.canPreview)
+        fire.captureChanged(true)
+        fire.receive(note)
+        for look in WandRecordingFire.Look.allCases {
+            fire.choose(look)
+            #expect(world.last["appearance"] as? String == look.rawValue)
+            #expect(world.says(true,true))
+            fire.choose(look)
+            #expect(world.last["appearance"] == nil)
+        }
+        fire.choose(.nature)
+        fire.captureChanged(false)
+        #expect(fire.look == nil && !fire.canPreview && world.last["appearance"] == nil)
+        fire.captureChanged(true)
+        fire.receive(reply("ready"))
+        #expect(!fire.canPreview)
+    }
+
     @Test func staysQuietUntilTheSwitchIsOn() {
         #expect(WandRecordingFirePreference.defaultValue == false)
         let world = World(), fire = world.fire()
@@ -55,7 +81,7 @@ struct WandRecordingFireTests {
         // Start, a repeated report, pause, resume and stop.
         fire.captureChanged(true)
         fire.captureChanged(true)
-        #expect(world.sent.count == 2 && world.says(true, true))
+        #expect(world.sent.count == 2 && world.says(true, true, asks: true))
         fire.captureChanged(false)
         #expect(world.sent.count == 3 && world.says(true, false))
         fire.captureChanged(true)
@@ -77,7 +103,7 @@ struct WandRecordingFireTests {
         world.turn(true)
         fire.preferenceChanged()
         fire.preferenceChanged()
-        #expect(world.sent.count == 1 && world.says(true, true))
+        #expect(world.sent.count == 1 && world.says(true, true, asks: true))
         world.turn(false)
         fire.preferenceChanged()
         // The microphone is nobody's business once the switch is off.

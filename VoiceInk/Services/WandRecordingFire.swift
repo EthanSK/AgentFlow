@@ -42,6 +42,20 @@ final class WandRecordingFire: ObservableObject {
         case ready, trailOff, fireOff, paused
     }
     @Published private(set) var receiver = Receiver.checking
+    enum Look: String, CaseIterable { case electric, fire, nature }
+    @Published private(set) var canPreview = false
+    @Published private(set) var look: Look?
+    // People can try custom trails while describing them. The Receiver owns
+    // the on-by-default setting. A second click always returns to Auto.
+    func choose(_ next: Look) {
+        guard canPreview && enabled && capturing else { return }
+        look = look == next ? nil : next
+        post()
+    }
+    private func clearLook() {
+        if look != nil { look = nil }
+        if canPreview { canPreview = false }
+    }
 
     private let defaults: UserDefaults
     private let send: (Notification) -> Void
@@ -97,21 +111,23 @@ final class WandRecordingFire: ObservableObject {
     func preferenceChanged() {
         guard announced != enabled else { return }
         announced = enabled
-        post()
+        if !announced { clearLook() }
+        post(asking:announced && capturing)
     }
 
     /// A real edge from `CoreAudioRecorder`, in hardware order.
     func captureChanged(_ capturing: Bool) {
         guard self.capturing != capturing else { return }
         self.capturing = capturing
-        if enabled { post() }
+        clearLook()
+        if enabled { post(asking:capturing) }
     }
 
     private func post(asking: Bool = false) {
-        send(Notification(name: Self.state, object: nil, userInfo: [
-            "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier),
-            "enabled": enabled, "capturing": enabled && capturing, "asks": asking
-        ]))
+        var info: [String:Any] = ["version":1, "pid":Int(ProcessInfo.processInfo.processIdentifier),
+                                  "enabled":enabled, "capturing":enabled && capturing, "asks":asking]
+        if enabled && capturing, let look { info["appearance"] = look.rawValue }
+        send(Notification(name: Self.state, object:nil, userInfo:info))
     }
 
     func receive(_ note: Notification) {
@@ -120,6 +136,9 @@ final class WandRecordingFire: ObservableObject {
               let status = info["status"] as? String else { return }
         // Answer even when the switch is off. A Receiver that missed that is still showing fire.
         // An answer never asks, so two apps can't keep each other talking.
+        let ready = enabled && capturing && status == "ready" && info["trailPreview"] as? Bool == true
+        if ready != canPreview { canPreview = ready }
+        if !ready && look != nil { look = nil }
         if info["asks"] as? Bool == true { post() }
         waiting?.cancel()
         waiting = nil

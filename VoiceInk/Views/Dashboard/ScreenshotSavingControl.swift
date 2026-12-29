@@ -8,6 +8,8 @@ struct ScreenshotSavingControl: View {
     // never a second preference in Agent Flow.
     @AppStorage private var showThumbnail: Bool
     @AppStorage private var target: String
+    // Only Agent Flow's extra shutter is controlled here.
+    @AppStorage(ScreenshotFeedback.preferenceKey) private var screenshotSound = ScreenshotFeedback.defaultValue
     @State private var dismissed = false
     @State private var failed = false
 
@@ -38,6 +40,9 @@ struct ScreenshotSavingControl: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 instructions
+                Toggle("Screenshot sound", isOn: $screenshotSound)
+                    .help("Hear the Mac shutter when a new screenshot joins your recording, including one you circle with your Wand. Screenshots taken before you start recording stay quiet.")
+                    .accessibilityIdentifier("screenshotSoundSwitch")
             }
         }
         .onChange(of: showThumbnail) {

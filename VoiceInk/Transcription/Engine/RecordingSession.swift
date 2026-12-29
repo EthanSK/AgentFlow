@@ -248,6 +248,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         didSet {
             // The resting-stream marker describes live capture only. Clear it as soon as
             // this session stops recording so a transcribing card never shows it.
+            WandCircling.shared.refresh(self)
             if phase != .recording, realtimeStreamSleeping {
                 realtimeStreamSleeping = false
             }
@@ -265,6 +266,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     @Published var liveRecordingState: RecordingState {
         didSet {
             let now = Date()
+            WandCircling.shared.refresh(self)
             if oldValue == .paused && liveRecordingState == .recording { lastResume = now }
             if liveRecordingState.isProcessing && !oldValue.isProcessing {
                 outlineProcessingStartedAt = now
@@ -293,11 +295,12 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     @Published var microphoneOff = false {
         didSet {
             updateAnnotationCaptureState(at: Date())
+            WandCircling.shared.refresh(self)
             typingFocus.publishKeyboardReturnState() // Both microphone flags decide whether the typing box takes the keyboard back.
         }
     }
     @Published var microphoneTransitionPending = false {
-        didSet { typingFocus.publishKeyboardReturnState() }
+        didSet { WandCircling.shared.refresh(self); typingFocus.publishKeyboardReturnState() }
     }
     // Frozen birth intent distinguishes real keyboard-only startup from a late
     // Command edge while a voice-start hardware await may already be in flight.
@@ -309,6 +312,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     @Published private(set) var captureFinishRequested = false
     func acknowledgeCaptureFinish() {
         captureFinishRequested = true
+        WandCircling.shared.end(self)
         typingFocus.disable(releaseKeyboard: false)
     }
     private var microphoneTransitionWaiters: [CheckedContinuation<Void, Never>] = []
@@ -398,6 +402,12 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     private var cancelledOutlineFeedback: RecorderNoPasteFeedback?
     private var lastAcknowledgedContext: LiveSelectionReference?
     private var liveSelectionCapture: LiveSelectionCapture?
+    var circledAreas = CircledAreas()
+    var admitsCircling: Bool {
+        liveSelectionCapture != nil && phase == .recording && liveRecordingState == .recording
+            && hasCapturedAudio && !shouldCancel && !microphoneOff && !microphoneTransitionPending
+            && !captureFinishRequested && contextCaptureEndedAt == nil
+    }
     // The editable prose run is NOT part of `liveSelectionReferences`. It has no
     // timeline position until it is committed (Enter, leaving the editor, an
     // accepted highlight/screenshot, or capture end); the commit boundary's
@@ -1074,6 +1084,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
             }
         )
         liveSelectionCapture = capture
+        WandCircling.shared.refresh(self)
         if let initialSelection = capture.start(activationTime: activationTime) {
             typingFocus.finishInitialSelectionBeforeFocusing(initialSelection)
         }
@@ -1137,6 +1148,11 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         // display gate here would prevent the first real gesture from lighting it.
         // Found by GPT-6.2 Astra. Fixed by GPT-6.1 Sol.
         guard !precedesSpeech, isEligibleForRecordingActivityOutline else { return }
+        // Never start a shutter during keyboard capture, Pause or the Stop tail.
+        if let source = reference.screenshotFeedback, liveRecordingState == .recording,
+           hasCapturedAudio, !microphoneOff, !microphoneTransitionPending, !captureFinishRequested {
+            ScreenshotFeedback.accepted(source)
+        }
         // A newer gesture still replaces the older one at once. One bounded prior
         // colour value lets its entrance paint over the earlier colour rather
         // than first exposing the rainbow. — Claude Opus 5.5; GPT-6.1 Sol
@@ -1203,6 +1219,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     }
 
     func endLiveSelectionCapture(at date: Date = Date()) {
+        WandCircling.shared.end(self)
         // Freeze once at capture finish, never at provider/network completion.
         if contextCaptureEndedAt == nil { contextCaptureEndedAt = date }
         updateAnnotationCaptureState(at: date)
@@ -1249,7 +1266,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     // A never poisons session B.
     var shouldCancel: Bool = false {
         didSet {
-            if shouldCancel && !oldValue { acknowledgeNoPaste(reason: .cancelled) }
+            if shouldCancel && !oldValue { WandCircling.shared.end(self); acknowledgeNoPaste(reason: .cancelled) }
         }
     }
 

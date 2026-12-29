@@ -207,6 +207,9 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             // Ethan's "cloud icon" is the current Mode chooser. It moved from
             // beside the waveform to the right controls; the middle stays status-only.
             HStack(spacing: 6) {
+                if stateProvider.recordingState == .recording && !stateProvider.captureFinishRequested {
+                    TrailLooks()
+                }
                 if let transcriptionModelManager {
                     RecorderTranscriptionModelButton(modelManager: transcriptionModelManager,
                         recordingModel: stateProvider.recorderTranscriptionModel, buttonSize: 22,
@@ -330,5 +333,36 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
         .animation(stateProvider.captureFinishRequested || stateProvider.recordingState.isProcessing ? nil : .easeInOut(duration: 0.3), value: hasLiveTranscript)
         .animation(.easeInOut(duration: 0.3), value: hasAssistantResponse)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+}
+
+// A visual override for this recording, independent of dictation Mode.
+private struct TrailLooks: View {
+    @ObservedObject private var fire = WandRecordingFire.shared
+    private func option(_ look: WandRecordingFire.Look, _ title:String, _ icon:String, _ colour:Color) -> some View {
+        let selected = fire.look == look
+        return Button { fire.choose(look) } label: {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight:.semibold))
+                .foregroundStyle(selected ? .black : colour)
+                .frame(width:22, height:24)
+                .background(selected ? colour : Color.clear, in: RoundedRectangle(cornerRadius:6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SurfActionStyle())
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("trail-preview-" + look.rawValue)
+        .help(selected ? "Go back to the automatic trail" : "Preview " + title + " for this recording. Click again for Auto.")
+    }
+    var body: some View {
+        if fire.canPreview {
+            HStack(spacing: 1) {
+                option(.electric, "electricity", "bolt.fill", .cyan)
+                option(.fire, "fire", "flame.fill", .orange)
+                option(.nature, "nature", "leaf.fill", .green)
+            }
+            .fixedSize()
+        }
     }
 }

@@ -68,6 +68,9 @@ struct LiveSelectionReference: Equatable, Sendable {
     let truncated: Bool
     private let selectedText: String
     private let screenshotPath: String?
+    // Only the live folder watcher supplies this. History and private captures
+    // have no sound attached to the reference.
+    private(set) var screenshotFeedback: ScreenshotFeedback.Source?
     private var selectionImagePath: String?
     private var imagePath: String? { selectionImagePath ?? screenshotPath }
     private var typedText: String?
@@ -149,12 +152,13 @@ struct LiveSelectionReference: Equatable, Sendable {
 
     /// Only a saved macOS screenshot's path is carried into the final message.
     /// Recognition never opens or OCRs this image; the receiving agent reads it.
-    init?(screenshotURL: URL) {
+    init?(screenshotURL: URL, feedback: ScreenshotFeedback.Source? = nil) {
         guard screenshotURL.isFileURL,
               screenshotURL.path.hasPrefix("/") else { return nil }
         let path = screenshotURL.standardizedFileURL.path
         guard !path.contains("\n"), !path.contains("\r") else { return nil }
         screenshotPath = path
+        screenshotFeedback = feedback
         preview = screenshotURL.lastPathComponent
         characterCount = 0
         omittedMiddle = false
@@ -1494,18 +1498,27 @@ final class LiveSelectionCapture {
                 guard !Task.isCancelled, let self,
                       self.isAttached, let directory = self.screenshotDirectory else { return }
                 let activationTime = self.screenshotStart
+                let seen = self.screenshotBaseline
                 let found = await Task.detached(priority: .utility) {
-                    Self.findNativeScreenshots(in: directory, activatedAt: activationTime)
+                    Self.pendingScreenshots(in: directory, activatedAt: activationTime, seen: seen)
                 }.value
                 guard !Task.isCancelled, self.isAttached,
                       self.screenshotDirectory == directory else { return }
-                for (url, created) in found {
+                for (url, created, feedback) in found {
                     guard self.screenshotBaseline.insert(url.lastPathComponent).inserted,
-                          let reference = LiveSelectionReference(screenshotURL: url) else { continue }
+                          let reference = LiveSelectionReference(screenshotURL: url, feedback: feedback) else { continue }
                     self.onCapture(reference.timed(at: created), created < activationTime,
                                    created < activationTime ? "" : self.speechSnapshot(), .automatic)
                 }
             }
+        }
+    }
+
+    nonisolated static func pendingScreenshots(in directory: URL, activatedAt start: Date, seen: Set<String>)
+      -> [(URL, Date, ScreenshotFeedback.Source?)] {
+        findNativeScreenshots(in: directory, activatedAt: start).compactMap { url, created in
+            guard !seen.contains(url.lastPathComponent) else { return nil }
+            return (url, created, created < start ? nil : ScreenshotFeedback.source(at: url))
         }
     }
 

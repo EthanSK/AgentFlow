@@ -14,6 +14,7 @@ enum AppDefaults {
             "useAppleScriptPaste": false,
 
             // Audio & Media
+            ScreenshotFeedback.preferenceKey: ScreenshotFeedback.defaultValue,
             "isSystemMuteEnabled": true,
             "audioResumptionDelay": 0.0,
             "isPauseMediaEnabled": false,
