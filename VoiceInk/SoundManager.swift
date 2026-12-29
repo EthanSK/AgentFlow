@@ -9,12 +9,45 @@ final class RecorderSoundEffects: ObservableObject {
     static let shared = RecorderSoundEffects(marker: URL.applicationSupportDirectory
         .appending(path: "AgentFlow/.sound-effects-muted"))
 
+    private static let automaticKey = "MuteSoundEffectsWhenUndocked"
+    private static let lastDockKey = "SoundEffectsLastDocked"
+    private let defaults: UserDefaults
     let marker: URL
     @Published private(set) var muted: Bool
+    @Published private(set) var muteWhenUndocked: Bool
 
-    init(marker: URL) {
+    init(marker: URL, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.marker = marker
         muted = FileManager.default.fileExists(atPath: marker.path)
+        muteWhenUndocked = defaults.bool(forKey: Self.automaticKey)
+    }
+
+    func setMuteWhenUndocked(_ enabled: Bool, docked: Bool?) {
+        guard enabled != muteWhenUndocked else { return }
+        muteWhenUndocked = enabled
+        defaults.set(enabled, forKey: Self.automaticKey)
+        defaults.removeObject(forKey: Self.lastDockKey)
+        applyDockChange(docked)
+    }
+
+    /// Only an actual transition supersedes a manual click. Waking up, switching
+    /// display resolution and relaunching on the same dock keep it. — GPT-6.3 Astra
+    func applyDockChange(_ docked: Bool?) {
+        guard muteWhenUndocked, let docked,
+              (defaults.object(forKey: Self.lastDockKey) as? Bool) != docked else { return }
+        let shouldMute = !docked
+        if muted != shouldMute { toggleReportingFailure() }
+        if muted == shouldMute { defaults.set(docked, forKey: Self.lastDockKey) }
+    }
+
+    func toggleReportingFailure() {
+        do {
+            try toggle()
+        } catch {
+            NotificationManager.shared.showNotification(
+                title: String(localized: "Couldn’t save sound effects setting"), type: .error, playSound: false)
+        }
     }
 
     func toggle() throws {

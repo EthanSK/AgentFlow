@@ -113,6 +113,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             SurfRoutineStore.shared.start()
             GongRoomExtension.shared.setupIfNeeded()
+            RecorderSoundDock.shared.start()
             _ = SoundManager.shared
             // Before any recording, so Wand Receiver already knows the switch.
             WandRecordingFire.shared.start()

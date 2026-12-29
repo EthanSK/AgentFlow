@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AudioSetupView: View {
     @ObservedObject private var audioDeviceManager = AudioDeviceManager.shared
+    @ObservedObject private var effects = RecorderSoundEffects.shared
     @ObservedObject private var mediaController = MediaController.shared
     @ObservedObject private var playbackController = PlaybackController.shared
     // Opt-in. The requesting user's installation may enable it after validation.
@@ -32,6 +33,12 @@ struct AudioSetupView: View {
             }
 
             Section {
+                Toggle("Mute when undocked", isOn: Binding(
+                    get: { effects.muteWhenUndocked },
+                    set: { effects.setMuteWhenUndocked($0, docked: RecorderSoundDock.current) }
+                ))
+                .help("Sound effects come back when you connect power and an external display. The recorder speaker button overrides this until you dock or undock.")
+                .accessibilityIdentifier("soundEffects.muteWhenUndocked")
                 CustomSoundSettingsView()
                 RecordingSoundsRow()
             } header: {

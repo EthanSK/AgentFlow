@@ -145,6 +145,41 @@ struct GongRoomPlaybackTests {
         }
     }
 
+    @MainActor @Test func soundAutomationFollowsTheDockAndKeepsManualChangesUntilTheNextTransition() throws {
+        for power in [false, true] {
+            for display in [false, true] {
+                let result = RecorderSoundDock.isDocked(onPower: power, externalDisplay: display)
+                #expect(result == (power && display))
+            }
+        }
+        let room = try Room()
+        let suite = "SoundDock." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        let marker = room.library.folder.appending(path: ".sound-effects-muted")
+        let first = RecorderSoundEffects(marker: marker, defaults: defaults)
+        first.applyDockChange(false)
+        #expect(!first.muted)
+        first.setMuteWhenUndocked(true, docked: false)
+        #expect(first.muted)
+        try first.toggle()
+        first.applyDockChange(false)
+        #expect(!first.muted)
+        let second = RecorderSoundEffects(marker: marker, defaults: defaults)
+        second.applyDockChange(false)
+        #expect(!second.muted)
+        second.applyDockChange(true)
+        second.applyDockChange(false)
+        #expect(second.muted)
+        second.applyDockChange(nil)
+        #expect(second.muted)
+        second.applyDockChange(true)
+        #expect(!second.muted)
+        second.setMuteWhenUndocked(false, docked: true)
+        second.applyDockChange(false)
+        #expect(!second.muted)
+    }
+
     @MainActor @Test func barMuteSurvivesRelaunchWithoutChangingPicksOrPreviews() throws {
         let room = try Room()
         defer { room.remove() }

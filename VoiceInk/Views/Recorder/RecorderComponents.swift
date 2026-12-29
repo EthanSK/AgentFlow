@@ -678,14 +678,7 @@ struct RecorderSoundEffectsButton: View {
 
     var body: some View {
         let action = effects.muted ? String(localized: "Turn sound effects on") : String(localized: "Turn sound effects off")
-        Button {
-            do {
-                try effects.toggle()
-            } catch {
-                NotificationManager.shared.showNotification(
-                    title: String(localized: "Couldn’t save sound effects setting"), type: .error, playSound: false)
-            }
-        } label: {
+        Button(action: effects.toggleReportingFailure) {
             Image(systemName: effects.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(effects.muted ? .orange : .white.opacity(0.75))

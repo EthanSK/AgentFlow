@@ -7,6 +7,9 @@ Gong Room’s Codex submit hook is a separate process. Check the same marker bef
 launching any player, including the fallback. Leave saved stars and individual
 Start, Stop and screenshot preferences alone. Exercise both recorder layouts,
 Won’t paste, errors, explicit previews and relaunch with isolated markers.
+Docking uses power plus an external screen, like Hey Mac. Remember the previous
+dock state separately from the speaker so a duplicate event, wake or restart
+doesn’t undo a manual click. Unknown readings leave the current state alone.
 
 ## 2026-12-29 — Read every linked prompt before responding or acting
 
