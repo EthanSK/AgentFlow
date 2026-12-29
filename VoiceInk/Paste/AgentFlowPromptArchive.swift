@@ -831,10 +831,10 @@ enum AgentFlowPromptPreview {
     // without actual recipient bubble evidence; keep both file targets intact.
     static let fullPromptLinkLabel = "full prompt"
 
-    // Ethan wants “if you need more context” so a clear inline request
-    // can be answered immediately. — GPT-6.3 Astra
+    // Ethan wants every linked prompt read before responding or acting.
+    // Even a short question can have instructions in the file.
     static func fullPromptPointer(target: String) -> String {
-        "Read the [" + fullPromptLinkLabel + "](" + target + ") if you need more context about selections, screenshots or timings."
+        "ALWAYS read the [" + fullPromptLinkLabel + "](" + target + ") from start to finish before responding or acting, even if this message looks complete."
     }
 
     static func make(authoredText: String, sections: [Section], fileURL: URL,
@@ -865,7 +865,7 @@ enum AgentFlowPromptPreview {
         // keep their positions. A host may package a huge paste as an attachment,
         // but we must not silently discard a word or a long token.
         // Keep the same plain opening and link at every length. The archive
-        // holds the full timeline even when the visible words are sufficient.
+        // holds the full timeline and any additional guidance.
         for section in ordered {
             if section.tag == "speech" || section.tag == "typed_text" || section.tag == "potential_tts" {
                 if section.tag == "potential_tts" { parts.append("`<potential_tts>`") }

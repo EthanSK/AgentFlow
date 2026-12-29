@@ -472,7 +472,7 @@ struct AgentFlowPromptArchiveTests {
         #expect(!preview.contains("…"))
         for word in words { #expect(preview.contains(word)) }
         #expect(!preview.contains("private quoted context") && !preview.contains("private image path"))
-        #expect(preview.hasSuffix("Read the [full prompt](/Users/test/Library/Application%20Support/AgentFlow/Prompts/full.md) if you need more context about selections, screenshots or timings."))
+        #expect(preview.hasSuffix("ALWAYS read the [full prompt](/Users/test/Library/Application%20Support/AgentFlow/Prompts/full.md) from start to finish before responding or acting, even if this message looks complete."))
         #expect(!preview.contains("\\("))
         let firstTail = try #require(preview.range(of: "word1000"))
         let lastHead = try #require(preview.range(of: "word999"))
@@ -482,7 +482,7 @@ struct AgentFlowPromptArchiveTests {
         let hugePreview = try #require(AgentFlowPromptPreview.make(authoredText: huge, sections: [],
             fileURL: URL(fileURLWithPath: "/tmp/full.md")))
         #expect(hugePreview.filter { $0 == "z" }.count == huge.count)
-        #expect(!hugePreview.contains("…") && !hugePreview.contains("before answering"))
+        #expect(!hugePreview.contains("…") && hugePreview.hasPrefix(huge + "\n\n"))
         #expect(hugePreview.hasSuffix(AgentFlowPromptPreview.fullPromptPointer(target: "/tmp/full.md")))
     }
 
@@ -827,17 +827,18 @@ struct AgentFlowPromptArchiveTests {
         #expect(preview.components(separatedBy: "\n\n")[0] == "editable words `<selection>`")
         #expect(preview.hasSuffix(AgentFlowPromptPreview.fullPromptPointer(target: "/tmp/full.html")))
         #expect(preview.components(separatedBy: "/tmp/full.html").count == 2)
-        #expect(preview.hasSuffix("Read the [full prompt](/tmp/full.html) if you need more context about selections, screenshots or timings."))
+        #expect(preview.hasSuffix("ALWAYS read the [full prompt](/tmp/full.html) from start to finish before responding or acting, even if this message looks complete."))
         #expect(!preview.contains("\\(") && !preview.contains("$$") && !preview.contains("\\color"))
     }
 
-    @Test func promptLinkDoesNotTurnAnInlineQuestionIntoARequiredRead() throws {
-        // The app's footer is a hint. Leave an explicit request from the
-        // speaker intact, even if it contains the previous footer's wording.
-        let text = "Please check the screenshot before answering."
-        let preview = try #require(AgentFlowPromptPreview.make(authoredText: text, sections: [],
-            fileURL: URL(fileURLWithPath: "/tmp/the prompt.md")))
-        #expect(preview == text + "\n\nRead the [full prompt](/tmp/the%20prompt.md) if you need more context about selections, screenshots or timings.")
+    @Test func evenSelfContainedMessagesRequireTheWholePromptBeforeReplyOrAction() throws {
+        // Preserve authored words, even those that match a previous footer.
+        for text in ["What is USB?", "Please check the screenshot before answering.",
+                     "Read this if you need more context."] {
+            let preview = try #require(AgentFlowPromptPreview.make(authoredText: text, sections: [],
+                fileURL: URL(fileURLWithPath: "/tmp/the prompt.md")))
+            #expect(preview == text + "\n\nALWAYS read the [full prompt](/tmp/the%20prompt.md) from start to finish before responding or acting, even if this message looks complete.")
+        }
     }
 
     @Test func authoredSpeechAndTypingRemainReadableWithoutOpeningTheLink() throws {

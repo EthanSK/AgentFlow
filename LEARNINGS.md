@@ -1,5 +1,15 @@
 # Learnings
 
+## 2026-12-29 — Read every linked prompt before responding or acting
+
+The editable text can look self-contained while the file contains additional
+instructions and skill references. Ethan reversed the December 26 choice.
+Keep the one plain link in `AgentFlowPromptPreview.fullPromptPointer` and the
+[reader](.agents/skills/interpret-agent-flow-context/SKILL.md#read-the-complete-request-efficiently)
+consistent. Exercise short messages, the viewer and Markdown fallback in
+`AgentFlowPromptArchiveTests`. The footer requests a read. Only the receiving
+agent can carry it out.
+
 ---
 **Date** 2026-12-29
 **Trigger** A larger loop around the same subject should update the original screenshot where the speaker first referred to it.
@@ -235,6 +245,8 @@ sleep near Wake up is an estimate only. Keep no timeline of computer use.
 ---
 
 ## 2026-12-26 — Saving a full prompt and requiring a read are separate decisions
+
+Superseded on 2026-12-29 by the unconditional prompt read above.
 
 The compact opening already includes the authored words. Earlier footers asked
 for a file read on every turn, and the reader skill independently gave the same

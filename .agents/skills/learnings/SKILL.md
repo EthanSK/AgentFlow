@@ -539,11 +539,11 @@ bubble. Preserve the full timeline, response-preferences snapshot policy,
 normal/manual-paste parity, inline recipients, raw/skip modes and History/Copy.
 Do not reread the newly written archive during preparation.
 
-User-requested — 2026-12-26: explain what the link contains without making a
-clear inline request wait for the file. Keep the producer in
-`AgentFlowPromptPreview.fullPromptPointer` and the [reader guidance](../interpret-agent-flow-context/SKILL.md#read-the-complete-request-efficiently)
-aligned. Preserve explicit read requests and older links. See LEARNINGS.md,
-“Saving a full prompt and requiring a read are separate decisions”.
+User-requested — 2026-12-29: every linked paste must ask for a complete
+read before responding or acting, even when the visible words look complete.
+Keep both targets in `AgentFlowPromptPreview.fullPromptPointer` aligned with
+the [reader guidance](../interpret-agent-flow-context/SKILL.md#read-the-complete-request-efficiently).
+Preserve authored words and the one plain link.
 
 The optional offline HTML companion parses canonical XML into coloured sections;
 metadata stays in disclosures, but there is no second embedded Full source copy.
