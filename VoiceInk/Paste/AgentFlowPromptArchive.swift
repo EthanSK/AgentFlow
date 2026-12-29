@@ -831,10 +831,10 @@ enum AgentFlowPromptPreview {
     // without actual recipient bubble evidence; keep both file targets intact.
     static let fullPromptLinkLabel = "full prompt"
 
-    // Ethan wants every linked prompt read before responding or acting.
-    // Even a short question can have instructions in the file.
+    // Ethan wants the short, unconditional reminder on every linked prompt.
+    // Keep the reading instructions in the reader, out of the editable message.
     static func fullPromptPointer(target: String) -> String {
-        "ALWAYS read the [" + fullPromptLinkLabel + "](" + target + ") from start to finish before responding or acting, even if this message looks complete."
+        "Read the [" + fullPromptLinkLabel + "](" + target + ") before answering."
     }
 
     static func make(authoredText: String, sections: [Section], fileURL: URL,

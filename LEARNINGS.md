@@ -25,6 +25,8 @@ doesn’t undo a manual click. Unknown readings leave the current state alone.
 
 ## 2026-12-29 — Read every linked prompt before responding or acting
 
+Ethan subsequently shortened the visible footer to “Read the full prompt before
+answering.” Keep only “full prompt” linked. The reader still reads the whole file.
 The editable text can look self-contained while the file contains additional
 instructions and skill references. Ethan reversed the December 26 choice.
 Keep the one plain link in `AgentFlowPromptPreview.fullPromptPointer` and the
