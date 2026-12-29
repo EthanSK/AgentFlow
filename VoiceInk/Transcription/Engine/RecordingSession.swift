@@ -1118,8 +1118,26 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         // or a screenshot; the receiving agent decides which cues matter.
         let index = anchored.captureIndex(in: liveSelectionReferences, precedesSpeech: precedesSpeech)
         liveSelectionReferences.insert(anchored, at: index)
+        didAcceptContext(reference, precedesSpeech: precedesSpeech, focusReturn: focusReturn)
+    }
+
+    /// A larger loop revises one accepted image. Leave any new typing,
+    /// selections and the original gesture's position in speech alone.
+    func replaceCircledScreenshot(_ previous: URL, with image: LiveSelectionReference) -> Bool {
+        guard admitsCircling,
+              let index = liveSelectionReferences.lastIndex(where:{ $0.referencesScreenshot(previous) }),
+              let updated = liveSelectionReferences[index].enlargingScreenshot(previous, with:image) else { return false }
+        liveSelectionReferences[index] = updated
+        didAcceptContext(updated, precedesSpeech: false, focusReturn: nil)
+        return true
+    }
+
+    /// Only an insertion can have a pending focus return. Revising a crop
+    /// leaves the current editor alone and shares the same acceptance pulse.
+    private func didAcceptContext(_ reference: LiveSelectionReference, precedesSpeech: Bool,
+                                  focusReturn: RecorderTypingFocus.ContextReturn?) {
         noteRealtimeSessionActivity()
-        typingFocus.returnAfterContext(focusReturn)
+        if let focusReturn { typingFocus.returnAfterContext(focusReturn) }
         // Last, so the existing commit, stream and focus steps keep their order.
         acknowledgeAcceptedContext(reference, precedesSpeech: precedesSpeech)
     }

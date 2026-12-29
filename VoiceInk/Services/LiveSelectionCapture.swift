@@ -62,12 +62,12 @@ struct LiveSelectionReference: Equatable, Sendable {
         }
     }
 
-    let preview: String
+    private(set) var preview: String
     let characterCount: Int
     let omittedMiddle: Bool
     let truncated: Bool
     private let selectedText: String
-    private let screenshotPath: String?
+    private var screenshotPath: String?
     // Only the live folder watcher supplies this. History and private captures
     // have no sound attached to the reference.
     private(set) var screenshotFeedback: ScreenshotFeedback.Source?
@@ -148,6 +148,21 @@ struct LiveSelectionReference: Equatable, Sendable {
             let last = String(normalized.suffix(46))
             preview = "“\(start)” … “\(last)”"
         }
+    }
+
+    func referencesScreenshot(_ url: URL) -> Bool {
+        url.isFileURL && screenshotPath == url.standardizedFileURL.path
+    }
+
+    /// Grow the same circled subject without moving its speech anchor, time
+    /// or place in the draft. Existing copies keep their original file.
+    func enlargingScreenshot(_ previous: URL, with image: Self) -> Self? {
+        guard referencesScreenshot(previous), image.isScreenshot, !image.referencesScreenshot(previous),
+              screenshotFeedback == nil, image.screenshotFeedback == nil else { return nil }
+        var copy = self
+        copy.screenshotPath = image.screenshotPath
+        copy.preview = image.preview
+        return copy
     }
 
     /// Only a saved macOS screenshot's path is carried into the final message.

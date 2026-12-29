@@ -2,6 +2,12 @@
 
 ---
 **Date** 2026-12-29
+**Trigger** A larger loop around the same subject should update the original screenshot where the speaker first referred to it.
+**Guard** Admit only fresh gestures. Keep the separate transfer deadline for a large crop. Check the same recording, open microphone, waiting peer and latest accepted lap before replacing the reference. Keep its original timestamp, speech position and surrounding edits.
+**Check** Use synthetic rectangles and anonymous sockets for both header formats, interrupted transfers, retries and stale laps. Keep earlier areas for deduplication. Only acknowledge a successfully inserted or replaced image.
+
+---
+**Date** 2026-12-29
 **Trigger** Wand circles should attach one screenshot of a subject while recording. Trail previews and the shutter must remain independent of capture.
 **Guard** Verify the peer’s code signature and the current live microphone session before permitting a crop. Invalidate outstanding work on Pause or Stop, but retain accepted areas on the recording across Resume. Changing the trail’s appearance must never grant capture permission.
 **Feedback** Check the silent Wand marker only after normal screenshot eligibility. At live acceptance, fill in a missing Mac shutter once. An accepted private circle has its own cue. Lookback, retries and history stay quiet. Test with synthetic files, an isolated socket pair, injected previews and a silent counter.

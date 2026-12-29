@@ -7,6 +7,19 @@ import ImageIO
 /// repeatedly capture a subject to see if it changed. Explicit shots stay available.
 struct CircledAreas {
     private(set) var accepted: [CGRect] = []
+    // Only the newest continuous loop can replace its own image. A new
+    // session, different target, pause or stale request breaks the chain.
+    private var latest: (gesture: Double, finished: Double, path: URL)?
+    func replacement(for request: CircledRequest, since: Double) -> URL? {
+        guard let first = request.replacing, first >= since, first <= request.started,
+              let latest, latest.gesture == first, request.started >= latest.finished,
+              let old = accepted.last else { return nil }
+        let rect = request.rect, overlap = rect.intersection(old)
+        let previousArea = old.width * old.height
+        guard !overlap.isNull, overlap.width * overlap.height >= 0.90 * previousArea,
+              rect.width * rect.height >= 1.35 * previousArea else { return nil }
+        return latest.path
+    }
     func allows(_ rect: CGRect) -> Bool {
         let area = rect.width * rect.height
         guard rect.width >= 24, rect.height >= 24, area <= 16_000_000 else { return false }
@@ -17,14 +30,22 @@ struct CircledAreas {
             return !common.isNull && max(area,other) <= 2*small && common.width*common.height >= 0.60*small
         }
     }
-    mutating func add(_ rect: CGRect) { accepted.append(rect) }
+    mutating func commit(_ request: CircledRequest, file: URL) {
+        // Remember every accepted footprint for deduplication, even after
+        // the draft has replaced its image. Shrinking back is not a new target.
+        accepted.append(request.rect)
+        latest = (request.replacing ?? request.finished, request.finished, file)
+    }
 }
 
 struct CircledRequest {
     let rect: CGRect
     let started: Double
     let finished: Double
-    init?(_ input: [Double]) {
+    let replacing: Double?
+    init?(_ input: [Double], replacing: Double? = nil) {
+        if let replacing, !replacing.isFinite || replacing <= 0 || replacing > (input.first ?? 0) { return nil }
+        self.replacing = replacing
         guard input.count == 6, input.allSatisfy(\.isFinite),
               input[1] > input[0], input[1]-input[0] <= 8,
               abs(input[2]) < 1e6, abs(input[3]) < 1e6,
@@ -34,6 +55,18 @@ struct CircledRequest {
     }
     func fresh(since: Double, now: Double) -> Bool {
         since > 0 && started >= since && finished <= now && now-finished < 0.6
+    }
+
+    // Six doubles are the original request. Revisions prepend a -2 tag and
+    // the first gesture's end time. An older peer rejects the negative start.
+    static func read(from fd: Int32) -> Self? {
+        var fields = [Double](repeating: 0, count: 6)
+        guard fields.withUnsafeMutableBytes({ recv(fd, $0.baseAddress, $0.count, MSG_WAITALL) }) == 48 else { return nil }
+        guard fields[0] == -2 else { return Self(fields) }
+        let gesture = fields[1]
+        var tail = [Double](repeating: 0, count: 2)
+        guard tail.withUnsafeMutableBytes({ recv(fd, $0.baseAddress, $0.count, MSG_WAITALL) }) == 16 else { return nil }
+        return Self(Array(fields.dropFirst(2)) + tail, replacing: gesture)
     }
 }
 
@@ -61,6 +94,15 @@ final class CircleMicrophone: @unchecked Sendable {
     func detach(_ fd: Int32) {
         lock.lock(); defer { lock.unlock() }
         if channel == fd { channel = -1 }
+    }
+    // After sending its PNG, Wand Receiver waits for acceptance on this same
+    // stream. A timeout or cancellation while the main queue was busy must not
+    // replace the draft. Never apply the gesture admission age to image transfer.
+    func awaitingAcceptance(_ fd: Int32, since epoch: Double) -> Bool {
+        var byte: UInt8 = 0
+        guard recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) == -1, errno == EAGAIN else { return false }
+        lock.lock(); defer { lock.unlock() }
+        return start > 0 && start == epoch && channel == fd
     }
     func invalidate() {
         lock.lock(); defer { lock.unlock() }
@@ -91,20 +133,24 @@ final class WandCircling {
     }
     func end(_ session: RecordingSession) {
         guard session === owner else { return }
+        CirclingAcknowledgement.shared.clear()
         owner = nil; ticket = nil; began = 0
         CircleMicrophone.shared.invalidate()
         server.stop()
     }
     struct Ticket {
         let id = UUID()
-        let rect: CGRect, instant: Date, anchor: String, mic: Double
+        let request: CircledRequest, previous: URL?, instant: Date, anchor: String, mic: Double
     }
     func reserve(_ request: CircledRequest) -> Ticket? {
         let now = ProcessInfo.processInfo.systemUptime, mic = CircleMicrophone.shared.since
         guard mic > 0, ticket == nil, let owner, owner.admitsCircling,
-              request.fresh(since:max(began,mic),now:now),
-              owner.circledAreas.allows(request.rect) else { return nil }
-        let hold = Ticket(rect:request.rect,instant:Date(timeIntervalSinceNow:request.finished-now),
+              request.fresh(since:max(began,mic),now:now) else { return nil }
+        let previous = owner.circledAreas.replacement(for:request,since:max(began,mic))
+        if request.replacing != nil {
+            guard previous != nil else { return nil }
+        } else if !owner.circledAreas.allows(request.rect) { return nil }
+        let hold = Ticket(request:request,previous:previous,instant:Date(timeIntervalSinceNow:request.finished-now),
                           anchor:owner.partialTranscript,mic:mic)
         ticket = hold.id
         return hold
@@ -114,8 +160,15 @@ final class WandCircling {
         ticket = nil
         guard let file, let owner, owner.admitsCircling, CircleMicrophone.shared.since == hold.mic,
               let image = LiveSelectionReference(screenshotURL:file) else { return false }
-        owner.recordLiveSelection(image.timed(at:hold.instant),spokenAnchor:hold.anchor,focusReturn:.deferred)
-        owner.circledAreas.add(hold.rect)
+        if let previous = hold.previous {
+            guard owner.circledAreas.replacement(for:hold.request,since:max(began,hold.mic)) == previous,
+                  owner.replaceCircledScreenshot(previous, with:image) else { return false }
+        } else {
+            owner.recordLiveSelection(image.timed(at:hold.instant),spokenAnchor:hold.anchor,focusReturn:.deferred)
+            guard owner.liveSelectionReferences.contains(where:{ $0.referencesScreenshot(file) }) else { return false }
+        }
+        owner.circledAreas.commit(hold.request,file:file)
+        CirclingAcknowledgement.shared.show(sessionID:owner.id)
         ScreenshotFeedback.circled()
         return true
     }
@@ -171,13 +224,15 @@ private final class CircleServer: @unchecked Sendable {
     }
     private func receive(_ fd:Int32) {
         guard signedPeer(fd,bundle:"com.ethansk.wand-receiver") != nil else { return }
-        var input = [Double](repeating:0,count:6)
-        let count = input.withUnsafeMutableBytes { recv(fd,$0.baseAddress,$0.count,MSG_WAITALL) }
-        guard count == 48, let request = CircledRequest(input) else { return }
+        guard let request = CircledRequest.read(from: fd) else { return }
         let hold = DispatchQueue.main.sync { WandCircling.shared.reserve(request) }
         guard let hold else { return }
         let file = readImage(fd)
-        let accepted = DispatchQueue.main.sync { WandCircling.shared.finish(hold,file:file) }
+        let accepted = DispatchQueue.main.sync {
+            let pending = CircleMicrophone.shared.awaitingAcceptance(fd, since: hold.mic)
+            // finish(nil) also releases the reservation on a failed transfer.
+            return WandCircling.shared.finish(hold, file: pending ? file : nil)
+        }
         if accepted {
             var ok:UInt8 = 2
             _ = send(fd,&ok,1,0)

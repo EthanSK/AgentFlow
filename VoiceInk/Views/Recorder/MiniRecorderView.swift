@@ -194,6 +194,15 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
                     fillsWaveformWidth: stateProvider.showsLiveWaveform
                 )
                 .background(RecorderPanelDragSurface())
+                // As tall as the control bar and centred on it, so the words sit in the
+                // strip above the waveform on the left, clear of its sleeping badge. An
+                // overlay takes no space, so nothing beside it moves. — Claude Opus 5.6
+                .overlay(alignment: .leading) {
+                    if let placement, stateProvider.showsLiveWaveform, !stateProvider.captureFinishRequested {
+                        ScreenshotTakenLabel(sessionID: placement.sessionID)
+                            .frame(height: MiniRecorderLayoutMetrics.controlBarHeight, alignment: .topLeading)
+                    }
+                }
                 if let chatBanner, !chatBanner.separateRow {
                     RecorderChatBanner(layout: chatBanner)
                 }
@@ -333,6 +342,69 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
         .animation(stateProvider.captureFinishRequested || stateProvider.recordingState.isProcessing ? nil : .easeInOut(duration: 0.3), value: hasLiveTranscript)
         .animation(.easeInOut(duration: 0.3), value: hasAssistantResponse)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+}
+
+/// Ethan: "a little status bar text on top of the waveform on the left of agent flow ...
+/// Saying screenshot taken". The caller shows it only once a circled screenshot has joined
+/// this recording, and clears it on Pause and Stop. Every display's recorder reads this one
+/// event, and it names its recording, so a late one can't appear over the next.
+/// — Claude Opus 5.6
+@MainActor
+final class CirclingAcknowledgement: ObservableObject {
+    static let shared = CirclingAcknowledgement()
+
+    struct Event: Equatable {
+        let id = UUID()
+        let sessionID: UUID
+    }
+    @Published private(set) var event: Event?
+    private var expiry: Task<Void, Never>?
+
+    func show(sessionID: UUID) {
+        expiry?.cancel()
+        let next = Event(sessionID: sessionID)
+        event = next
+        // One sleep for each event. An older one can never take down a newer one.
+        expiry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled, let self, self.event?.id == next.id else { return }
+            self.event = nil
+        }
+    }
+
+    func clear() {
+        expiry?.cancel()
+        expiry = nil
+        if event != nil { event = nil }
+    }
+}
+
+/// Observes the event itself, so showing it never redraws the recorder around it.
+private struct ScreenshotTakenLabel: View {
+    let sessionID: UUID
+    @ObservedObject private var acknowledgement = CirclingAcknowledgement.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let event = acknowledgement.event, event.sessionID == sessionID {
+                Text("Screenshot taken")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.94))
+                    .fixedSize()
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    // Loud speech can reach this high. Keep the words readable over it.
+                    .background(Color.black.opacity(0.6), in: Capsule())
+                    .padding(.top, 2)
+                    // A second screenshot fades in afresh, so it reads as a new one.
+                    .id(event.id)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: acknowledgement.event)
+        .allowsHitTesting(false)
     }
 }
 
