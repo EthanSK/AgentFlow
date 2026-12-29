@@ -196,6 +196,20 @@ struct RecorderInputDeviceTests {
     @Test @MainActor func fullRecorderRowsKeepTheConfirmedInputAndNeighbouringControlsVisible() throws {
         let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] ?? "/tmp/AgentFlow-input-menu.noindex")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let marker = directory.appending(path: UUID().uuidString)
+        let effects = RecorderSoundEffects(marker: marker)
+        defer { try? FileManager.default.removeItem(at: marker) }
+        for state in ["on", "muted"] {
+            let button = NSHostingView(rootView: RecorderSoundEffectsButton(effects: effects).background(Color.black))
+            #expect(button.fittingSize == NSSize(width: 24, height: 24))
+            button.frame = NSRect(origin: .zero, size: button.fittingSize)
+            button.layoutSubtreeIfNeeded()
+            let frame = try #require(button.bitmapImageRepForCachingDisplay(in: button.bounds))
+            button.cacheDisplay(in: button.bounds, to: frame)
+            try #require(frame.representation(using: .png, properties: [:]))
+                .write(to: directory.appending(path: "recorder-speaker-\(state).png"))
+            try effects.toggle()
+        }
         let recorder = Recorder()
         let capture = recorder.inputDeviceState.beginCapture()
         recorder.inputDeviceState.confirmDevice(

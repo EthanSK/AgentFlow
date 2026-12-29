@@ -145,6 +145,42 @@ struct GongRoomPlaybackTests {
         }
     }
 
+    @MainActor @Test func barMuteSurvivesRelaunchWithoutChangingPicksOrPreviews() throws {
+        let room = try Room()
+        defer { room.remove() }
+        try room.star(["A"])
+        let marker = room.library.folder.appending(path: "AgentFlow/.sound-effects-muted")
+        let effects = RecorderSoundEffects(marker: marker)
+        let speaker = Speaker(room, muteMarker: marker)
+        #expect(!effects.muted)
+        speaker.engine.playStartSound(gongRoom: room.library, recording: room.usual)
+        #expect(speaker.settle().gongs == ["Gong A"])
+        try effects.toggle()
+        #expect(effects.muted)
+        let restored = RecorderSoundEffects(marker: marker)
+        #expect(restored.muted)
+        speaker.engine.playStartSound(gongRoom: room.library)
+        speaker.engine.playWontPasteSound(for: room.usual)
+        speaker.engine.playStopSound()
+        speaker.engine.playEscSound()
+        #expect(speaker.settle().sounds.count == 1)
+        speaker.engine.playStartSound(preview: true)
+        speaker.engine.playStopSound(preview: true)
+        #expect(speaker.settle().sounds.count == 3)
+        try restored.toggle()
+        #expect(!RecorderSoundEffects(marker: marker).muted)
+        speaker.engine.playStopSound(gongRoom: room.library)
+        #expect(speaker.settle().gongs == ["Gong A", "Gong A"])
+    }
+
+    @MainActor @Test func aFailedMuteWriteKeepsThePreviousState() throws {
+        let room = try Room()
+        defer { room.remove() }
+        let effects = RecorderSoundEffects(marker: room.usual.appending(path: "blocked"))
+        #expect(throws: (any Error).self) { try effects.toggle() }
+        #expect(!effects.muted)
+    }
+
     @Test func previewsPlayTheRequestedGongAndNothingElse() throws {
         let room = try Room()
         defer { room.remove() }
@@ -530,9 +566,9 @@ private final class Speaker: @unchecked Sendable {
     var latestPlayer: AVAudioPlayer? { queue.sync { lastPlayer } }
     private(set) var engine: SoundPlaybackEngine!
 
-    init(_ room: Room, customStart: URL? = nil, plan: RecordingSoundPlan? = nil, reject: URL? = nil) {
+    init(_ room: Room, customStart: URL? = nil, plan: RecordingSoundPlan? = nil, reject: URL? = nil, muteMarker: URL? = nil) {
         engine = SoundPlaybackEngine(
-            queue: queue,
+            queue: queue, muteMarker: muteMarker,
             ring: { [unowned self] player in
                 lastPlayer = player
                 played.sounds.append(player.url?.lastPathComponent)

@@ -25,8 +25,8 @@ enum ScreenshotFeedback {
 
     /// An unknown Mac setting may already produce a shutter. Only fill a known
     /// silence, without changing any of the Mac's sound or output preferences.
-    static func playIfNeeded(_ source: Source, preference: (String) -> Any?, play: () -> Void) {
-        guard preference(preferenceKey) as? Bool ?? defaultValue else { return }
+    static func playIfNeeded(_ source: Source, muted: Bool = false, preference: (String) -> Any?, play: () -> Void) {
+        guard !muted, preference(preferenceKey) as? Bool ?? defaultValue else { return }
         if source == .macOS {
             let effects = preference("com.apple.sound.uiaudio.enabled") as? NSNumber
             let volume = preference("com.apple.sound.beep.volume") as? NSNumber
@@ -44,7 +44,7 @@ enum ScreenshotFeedback {
     }()
 
     static func accepted(_ source: Source) {
-        playIfNeeded(source, preference: UserDefaults.standard.object(forKey:)) {
+        playIfNeeded(source, muted: RecorderSoundEffects.shared.muted, preference: UserDefaults.standard.object(forKey:)) {
             guard let shutter else { return }
             // Retrigger now for a second shot. Never queue a sound for later.
             if shutter.isPlaying { shutter.stop() }

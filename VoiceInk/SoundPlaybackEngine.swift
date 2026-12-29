@@ -9,6 +9,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         case esc
     }
 
+    private let muteMarker: URL?
     private let queue: DispatchQueue
     private let ring: (AVAudioPlayer) -> Bool
     private let gongStruck: @Sendable (String) -> Void
@@ -74,9 +75,11 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     /// Tests pass their own queue and `ring` to follow each sound without playing it. — Claude Opus 5.6
     init(
         queue: DispatchQueue = DispatchQueue(label: "com.prakashjoshipax.voiceink.soundPlayback", qos: .userInitiated),
+        muteMarker: URL? = nil,
         ring: @escaping (AVAudioPlayer) -> Bool = { $0.play() },
         gongStruck: @escaping @Sendable (String) -> Void = { _ in }
     ) {
+        self.muteMarker = muteMarker
         self.queue = queue
         let play: (AVAudioPlayer) -> Bool = { [replay] player in
             guard ring(player) else { return false }
@@ -141,9 +144,9 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         queue.async { [weak self] in self?.recordings.prepareStart(length: length()) }
     }
 
-    func playStartSound(gongRoom: GongRoomLibrary? = nil, recording: URL? = nil,
+    func playStartSound(gongRoom: GongRoomLibrary? = nil, recording: URL? = nil, preview: Bool = false,
                         length: @escaping SoundLengths.Lookup = { nil }) {
-        play(.start, gongRoom: gongRoom, opening: recording, length: length)
+        play(.start, gongRoom: gongRoom, opening: recording, preview: preview, length: length)
     }
 
     func playWontPasteSound(for recording: URL, gongRoom: GongRoomLibrary? = nil,
@@ -151,8 +154,9 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         play(.start, gongRoom: gongRoom, replay: recording, length: length)
     }
 
-    func playStopSound(gongRoom: GongRoomLibrary? = nil, length: @escaping SoundLengths.Lookup = { nil }) {
-        play(.stop, gongRoom: gongRoom, length: length)
+    func playStopSound(gongRoom: GongRoomLibrary? = nil, preview: Bool = false,
+                       length: @escaping SoundLengths.Lookup = { nil }) {
+        play(.stop, gongRoom: gongRoom, preview: preview, length: length)
     }
 
     func playEscSound() {
@@ -184,10 +188,14 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     }
 
     private func play(_ sound: Sound, gongRoom: GongRoomLibrary? = nil,
-                      opening: URL? = nil, replay: URL? = nil,
+                      opening: URL? = nil, replay: URL? = nil, preview: Bool = false,
                       length lookup: @escaping SoundLengths.Lookup = { nil }) {
         queue.async { [weak self] in
             guard let self else { return }
+
+            // Check after queueing and before every fallback, including Won’t paste.
+            // Deliberate Test and picker previews stay audible. — GPT-6.3 Astra
+            if !preview, let marker = self.muteMarker, FileManager.default.fileExists(atPath: marker.path) { return }
 
             // AVAudioPlayer can confirm accepting playback, never audibility.
             // Never log the chosen clip, file path or recording contents.

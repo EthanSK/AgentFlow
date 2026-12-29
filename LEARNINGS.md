@@ -1,5 +1,13 @@
 # Learnings
 
+## 2026-12-29 — Recorder sound effects switch
+
+Agent Flow owns the presence of `~/Library/Application Support/AgentFlow/.sound-effects-muted`.
+Gong Room’s Codex submit hook is a separate process. Check the same marker before
+launching any player, including the fallback. Leave saved stars and individual
+Start, Stop and screenshot preferences alone. Exercise both recorder layouts,
+Won’t paste, errors, explicit previews and relaunch with isolated markers.
+
 ## 2026-12-29 — Read every linked prompt before responding or acting
 
 The editable text can look self-contained while the file contains additional

@@ -4,6 +4,13 @@ import Testing
 @testable import VoiceInkPlusPlus
 
 struct ScreenshotFeedbackTests {
+    @Test @MainActor func barMuteSuppressesTheAppShutterEvenWhenEnabled() {
+        var shots = 0
+        ScreenshotFeedback.playIfNeeded(.silentWand, muted: true, preference: { _ in true }) { shots += 1 }
+        #expect(shots == 0)
+    }
+
+
     // No sound device, live folder, or actual preferences are used in these tests.
     @Test @MainActor func fillsOnlySilentCapturesAndRespectsTheAgentFlowSwitch() {
         func count(_ source: ScreenshotFeedback.Source, enabled: Bool? = nil,

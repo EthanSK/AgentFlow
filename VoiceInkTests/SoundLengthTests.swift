@@ -225,7 +225,7 @@ struct SoundLengthTests {
         #expect(abs(try #require(speaker.settle().first).duration - 0.4) < 0.01)
         let view = try String(contentsOf: Self.root.appending(path: "VoiceInk/Views/Settings/CustomSoundSettingsView.swift"),
                               encoding: .utf8)
-        #expect(view.contains("playStartSound(matchingLength: false)") && view.contains("playStopSound()"))
+        #expect(view.contains("playStartSound(preview: true)") && view.contains("playStopSound(preview: true)"))
     }
 
     @MainActor @Test func startsFollowRecentRecordingsAndStopsFollowThisOne() throws {

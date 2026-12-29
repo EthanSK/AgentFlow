@@ -671,6 +671,34 @@ struct RecorderMicrophoneButton<S: RecorderStateProvider & ObservableObject>: Vi
     }
 }
 
+/// Keep the speaker separate from microphone capture and input selection.
+/// All mirrored bars observe the same switch. — GPT-6.3 Astra
+struct RecorderSoundEffectsButton: View {
+    @ObservedObject var effects: RecorderSoundEffects = .shared
+
+    var body: some View {
+        let action = effects.muted ? String(localized: "Turn sound effects on") : String(localized: "Turn sound effects off")
+        Button {
+            do {
+                try effects.toggle()
+            } catch {
+                NotificationManager.shared.showNotification(
+                    title: String(localized: "Couldn’t save sound effects setting"), type: .error, playSound: false)
+            }
+        } label: {
+            Image(systemName: effects.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(effects.muted ? .orange : .white.opacity(0.75))
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(SurfActionStyle())
+        .help(action)
+        .accessibilityLabel(action)
+        .accessibilityHint("Includes the Codex send gong")
+        .accessibilityIdentifier("recorder-sound-effects")
+    }
+}
+
 // MARK: - Recording Input
 
 /// Keep the existing microphone-off button separate from input selection. Only
@@ -707,7 +735,7 @@ struct RecorderMicrophoneControls<S: RecorderStateProvider & ObservableObject>: 
                 },
                 selectedSource: devices.recordingInputSource,
                 systemDefaultDeviceName: devices.getSystemDefaultDeviceName(),
-                labelWidth: inputNameWidth,
+                labelWidth: max(24, inputNameWidth - 26),
                 disabled: input.isSwitching || stateProvider.microphoneTransitionPending
                     || stateProvider.recordingState == .starting
             ) { source in
@@ -718,6 +746,7 @@ struct RecorderMicrophoneControls<S: RecorderStateProvider & ObservableObject>: 
                     await recorder.selectInputDevice(source, for: selectionCaptureID)
                 }
             }
+            RecorderSoundEffectsButton()
         }
         .fixedSize(horizontal: true, vertical: false)
     }

@@ -57,9 +57,9 @@ struct CustomSoundSettingsView: View {
 
             Button {
                 if type == .start {
-                    SoundManager.shared.playStartSound(matchingLength: false)
+                    SoundManager.shared.playStartSound(preview: true)
                 } else {
-                    SoundManager.shared.playStopSound()
+                    SoundManager.shared.playStopSound(preview: true)
                 }
             } label: {
                 Image(systemName: "play.fill")
