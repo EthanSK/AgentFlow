@@ -1,5 +1,13 @@
 # Learnings
 
+## 2026-12-29 — Settings should share the clear ocean backdrop
+
+The shadow behind Settings came from the scene’s full-height reading gradient.
+Use the same background as History in normal contrast. The other page with
+this treatment, Audio Settings, and the stronger accessibility backing have
+independent reasons to keep it. Check both colour schemes with
+settingsKeepsTheOceanAsClearAsOtherPages and the native form snapshots.
+
 ## 2026-12-29 — Pause in typing and voice sessions
 
 The Dec 20 focus guard left selection detection active. Ethan wants Pause to leave

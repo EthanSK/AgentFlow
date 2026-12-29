@@ -880,7 +880,9 @@ struct MainWindowPresentationTests {
         guard let directory = ProcessInfo.processInfo.environment["VIPP_TEST_HISTORY_LAZY_SNAPSHOTS"] else { return }
         let folder = URL(fileURLWithPath: directory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for page in [ViewType.settings, .audio] {
+        for (page, scheme, name) in [(ViewType.settings, ColorScheme.dark, "settings"),
+                                     (.settings, .light, "settings-light"),
+                                     (.audio, .dark, "audio")] {
             let view = SurfPages(navigation: PageNavigation(initial: page), showingSurf: .constant(false),
                 detailContent: AppSettingsForm(title: page.title) {
                     Section {
@@ -891,12 +893,11 @@ struct MainWindowPresentationTests {
                         Toggle("Follow my sleep schedule", isOn: .constant(true))
                     }
                 }
-            ).environment(\.colorScheme, .dark)
+            ).environment(\.colorScheme, scheme)
             try withWindow(view) { window in
                 let host = try #require(window.contentView)
                 let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: bitmap)
-                let name = page == .settings ? "settings" : "audio"
                 let data = try #require(bitmap.representation(using: .png, properties: [:]))
                 try data.write(to: folder.appendingPathComponent("inset-\(name).png"))
             }

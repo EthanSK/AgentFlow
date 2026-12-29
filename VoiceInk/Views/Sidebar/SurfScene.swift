@@ -172,7 +172,9 @@ final class SurfSceneView: SurfMotionView {
                 headerLight.locations = [0, 0.5, 0.76, 1]
                 headerLight.colors = [ink, ink, ink * 0.38, 0].map { surfPigment(paper, $0) }
             }
-            let dense = selection == .audio || selection == .settings
+            // Ethan asked for no “shadow” over Settings that other pages don't have.
+            // Its rows bring their own backing. Increased contrast still shades it.
+            let dense = selection == .audio
             let shade: CGFloat = highContrast ? 0.98 : (dense ? 0.72 : 0)
             let center: CGFloat = highContrast ? shade : shade * 0.86
             readingLight.locations = [0, 0.216, 0.264, 0.43, 0.61, 0.9, 1]

@@ -536,6 +536,27 @@ struct SurfThemeTests {
         }
     }
 
+    // Ethan saw a “shadow” in Settings that other pages don't have. Check the colours
+    // really drawn. Audio and increased contrast must keep their own reading light.
+    @Test func settingsKeepsTheOceanAsClearAsOtherPages() throws {
+        try withScene { _, view in
+            let stage = try #require(view.layer?.sublayers?.first)
+            let light = try #require(stage.sublayers?.last as? CAGradientLayer)
+            @MainActor func shade(_ page: ViewType, dark: Bool, highContrast: Bool = false) throws -> CGFloat {
+                view.configure(selection: page, dark: dark, reduceMotion: true, highContrast: highContrast)
+                let colors = try #require(light.colors as? [CGColor])
+                return try #require(colors.map { $0.alpha }.max())
+            }
+            for dark in [false, true] {
+                let settings = try shade(.settings, dark: dark), history = try shade(.history, dark: dark)
+                let audio = try shade(.audio, dark: dark)
+                let contrast = try shade(.settings, dark: dark, highContrast: true)
+                #expect(settings == 0 && history == 0)
+                #expect(audio > 0.7 && contrast > 0.9)
+            }
+        }
+    }
+
     @Test func astraWavesKeepTheirPhaseDuringNavigationAndStopWhenHidden() throws {
         func waveClips(_ layer: CALayer) -> [CAKeyframeAnimation] {
             let here = (layer.animation(forKey: "rollingWave") as? CAKeyframeAnimation).map { [$0] } ?? []
