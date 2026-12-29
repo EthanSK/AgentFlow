@@ -38,8 +38,9 @@ try {
     'private let logURL = URL(fileURLWithPath: CommandLine.arguments[1])')
     .replace(clockBody, 'fixtureNow')
     .replaceAll('DistributedNotificationCenter.default().postNotificationName(', 'fixturePostNotification(');
-  assert.equal([...shared.matchAll(/DistributedNotificationCenter\.default\(\)\.postNotificationName\(/g)].length, 5,
-    'bind video, bridge, the two zoom publishers and Mouse volume receipts before inert collection');
+  assert.equal([...shared.matchAll(/DistributedNotificationCenter\.default\(\)\.postNotificationName\(/g)].length, 6,
+    'bind video, bridge, the two zoom publishers and Mouse volume and playback receipts before inert collection');
+  assert.doesNotMatch(isolated, /DistributedNotificationCenter\s*\./, 'no live notification center in the shared fixture');
   fs.writeFileSync(path.join(work, 'Shared.swift'), isolated);
   fs.writeFileSync(path.join(work, 'Host.swift'), host.slice(0, host.indexOf(mainMarker)) + `
 let fixtureNow = Int(CommandLine.arguments[2])!

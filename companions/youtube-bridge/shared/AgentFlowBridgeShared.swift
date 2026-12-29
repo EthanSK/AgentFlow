@@ -323,7 +323,7 @@ enum VoiceInkRecordingNotification {
 
 // Agentic Mouse browser-control IPC contract.
 //
-// AgenticMouse.app posts one of these no-payload DistributedNotificationCenter notifications for a
+// AgenticMouse.app posts one of these fixed DistributedNotificationCenter notifications for a
 // physical YouTube scrub ratchet. The bridge owns Chrome/native-host relay and tab targeting, so
 // Agentic Mouse never needs to focus Chrome or learn a tab id. The surface remains deliberately
 // narrow: exactly five seconds backward or forward, never arbitrary page control.
@@ -397,6 +397,47 @@ enum AgenticMouseYouTubeNotification {
   static let doubleSpeedValue = 2.0
   static let normalSpeedValue = 1.0
   static let holdLeaseMilliseconds = 2_500
+}
+
+// Mouse explains a blocked attempt once. Only reply to a fresh, identifiable press the relay
+// actually refused. Never infer failure from silence, remember commands or replay on reconnect.
+// Found by author unverified. Fixed by GPT-6.3 Astra. — GPT-6.3 Astra
+enum AgenticMouseYouTubeRejection {
+  static let reply = Notification.Name("com.ethansk.agenticmouse.youtube.rejected")
+
+  static func disconnected(_ notification: Notification) {
+    guard let info = receipt(for: notification, now: BridgeNotification.now()) else { return }
+    DistributedNotificationCenter.default().postNotificationName(reply, object: nil,
+      userInfo: info, deliverImmediately: true)
+  }
+
+  static func receipt(for notification: Notification, now: Int) -> [String: Any]? {
+    typealias Command = AgenticMouseYouTubeNotification
+    guard notification.object == nil, let info = notification.userInfo,
+          let time = info["issuedAt"] as? NSNumber, !["f", "d"].contains(String(cString: time.objCType)),
+          let issuedAt = VideoMusicWire.integer(time),
+          issuedAt <= now, now - issuedAt <= 2_000 else { return nil }
+    let action: String
+    let id: String
+    switch notification.name {
+    case Command.playbackToggle:
+      guard info.count == 3, info["videoAction"] as? String == "togglePlayback",
+            let request = VideoMusicWire.uuid(info["requestId"]) else { return nil }
+      action = "togglePlayback"
+      id = request
+    case Command.seekForwardFiveSeconds, Command.seekBackwardFiveSeconds:
+      guard info.count == 2, let request = VideoMusicWire.uuid(info["requestId"]) else { return nil }
+      action = notification.name == Command.seekForwardFiveSeconds ? "seekForward" : "seekBackward"
+      id = request
+    case Command.doubleSpeedHoldBegan:
+      guard info.count == 2, let token = VideoMusicWire.uuid(info[Command.holdTokenKey]) else { return nil }
+      action = "speedBegin"
+      id = token
+    default: return nil
+    }
+    return ["protocolVersion": 1, "requestId": id, "issuedAt": issuedAt,
+            "action": action, "reason": "bridgeDisconnected"]
+  }
 }
 
 // Optional receipts on the existing two five-point notifications. Nil-payload Mouse versions

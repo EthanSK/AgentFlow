@@ -720,9 +720,13 @@ private final class MenuBarMediaKeyController {
   // The mouse owns the physical chord; the extension owns its single YouTube target.
   // Reuses the legacy8f27e8e toggle route without restoring old click classifiers. — GPT-6.1 Sol
   @objc private func handleAgenticMouseClick(_ notification: Notification) {
-    guard isBridgeConnected,
-          var message = AgenticMouseYouTubeNotification.playbackToggleMessage(notification, now: BridgeNotification.now()) else {
-      log("Agentic Mouse YouTube click dropped: invalid, expired or bridge disconnected")
+    guard isBridgeConnected else {
+      AgenticMouseYouTubeRejection.disconnected(notification)
+      log("Agentic Mouse YouTube click dropped: bridge disconnected")
+      return
+    }
+    guard var message = AgenticMouseYouTubeNotification.playbackToggleMessage(notification, now: BridgeNotification.now()) else {
+      log("Agentic Mouse YouTube click dropped: invalid or expired")
       return
     }
     message.bridgeId = connectedBridgeId
@@ -736,6 +740,7 @@ private final class MenuBarMediaKeyController {
       return
     }
     guard isBridgeConnected else {
+      AgenticMouseYouTubeRejection.disconnected(notification)
       // A seek is intentionally edge-triggered, unlike VoiceInk's durable recording state. Never
       // replay it later: that would rewind a video after the user has moved on.
       log("Received \(notification.name.rawValue) but bridge is down — dropping one-shot scrub ratchet")
@@ -828,6 +833,7 @@ private final class MenuBarMediaKeyController {
       restorePlaybackRate = nil
     }
     guard isBridgeConnected else {
+      if type == "begin-youtube-speed-hold" { AgenticMouseYouTubeRejection.disconnected(notification) }
       // Start/renew cannot be replayed safely after a physical hold changes.
       // End is also safe to drop because the content-script lease restores
       // the prior playback rate without the bridge.
