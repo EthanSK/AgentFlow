@@ -118,8 +118,8 @@ final class RecordingSoundLibrary: ObservableObject {
     private var comparisonID: UUID?
     private static let key = "AgentFlowRecordingSoundSelection"
     private static let usePicksKey = "AgentFlowUsePicksAndGongs"
-    // “Turn it off for now” is local to recording. Resetting the picks would also
-    // erase the Start and End labels in the linked picker. — GPT-6.3 Astra
+    // Gong Room reads this same key before a Codex send. “Turn it off for now”
+    // keeps all recording picks and send stars for when it’s back on. — GPT-6.3 Astra
     @Published var usePicksAndGongs: Bool {
         didSet {
             guard oldValue != usePicksAndGongs else { return }

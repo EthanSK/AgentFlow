@@ -3,10 +3,12 @@
 ## 2026-12-29 — Temporary recording sound choice
 
 Gong Room is the fallback after explicit Start and Stop picks. Turning that
-fallback off alone leaves selected gongs playing. Use the local recording
-switch to return to Audio Settings without clearing the linked picker’s
-ratings or changing Codex sends. Check both choices and a late Won’t paste
-replay with the playback queue’s silent test speaker.
+fallback off alone leaves selected gongs playing. The shared **Use picks and
+gongs** switch returns recordings to Audio Settings and silences the Gong
+Room Codex send hook. The hook reads the same preference after claiming a
+send, separately from the recorder speaker mute. Never clear the picks,
+change the stars or replay a skipped send. Check both choices, relaunch
+and late Won’t paste feedback with the silent playback fixtures.
 
 ## 2026-12-29 — Original surf scene
 

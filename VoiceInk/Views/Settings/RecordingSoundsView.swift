@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Both pages edit the same recording preference. Previews stay available while it is off.
+/// Both pages edit the same preference that Gong Room reads for Codex sends. Previews stay available while it is off.
 struct RecordingPicksToggle: View {
     @ObservedObject var library: RecordingSoundLibrary
 
     var body: some View {
         Toggle("Use picks and gongs", isOn: $library.usePicksAndGongs)
             .toggleStyle(.switch)
-            .help("Turn off to use the Start and Stop sounds from Audio Settings. Your picks stay saved. Codex sends stay the same.")
+            .help("Turn off to use your usual Start and Stop sounds and silence the gong when you send a message in Codex. Your picks stay saved.")
             .accessibilityIdentifier("recordingSounds.usePicksAndGongs")
     }
 }

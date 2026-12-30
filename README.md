@@ -117,6 +117,8 @@ Open **Sound Effects** to preview a sound. Tick **Start** or **Stop** to add it 
 
 With a linked local picker, **Good start** and **Good end** change the recording sounds straight away. You can change them in either window. Both share **Vary pitch** and **Match loudness**. Preview volume stays separate. If you use a standalone library, **Use My Picks** still imports your labels and leaves a recording selection alone if it has no picks. Your own recordings and labels stay on your Mac.
 
+Turn off **Use picks and gongs** in **Sound Effects** or **Audio Settings** to use your usual Start and Stop sounds. The [Gong Room hook](https://github.com/EthanSK/gong-room) also skips the gong when you send a message in Codex. Update the hook if you have an older copy. Your choices stay saved and you can still preview sounds.
+
 **Sound Effects → Gong Room** is on by default. Agent Flow sets it up offline or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) library. If you use Gong Room with Codex, tick **Codex send** to play a gong when you send a message. Changing favourites, **Start** or **Stop** leaves the send choices alone.
 
 **Longer sounds for longer messages** is on by default. A quick note ends with a short sound and a long one lets the gong ring out. Agent Flow compares each recording with your last 2,000, using only how many seconds they lasted. It can’t know how long you’ll speak when you press record, so start sounds go by your last 20 recordings. Short sounds play quicker or slower at the same pitch, and gongs fade early. Previews play in full. Gong Room uses the same switch for Codex sends.
