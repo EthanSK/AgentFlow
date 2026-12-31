@@ -1,5 +1,9 @@
 # VoiceInk++ background delivery test matrix
 
+> Build 699 retired the media-key gesture. Historical Next scenarios below describe
+> saved-input compatibility. Use isolated destination fixtures for those cases.
+> Never press a live media key to exercise a recorder route.
+
 **2026-11-28 Primary timing adjustment:** Ethan requested another 100 ms before
 Enter. Require one system-focused paste followed by the configured generic Send
 after 500 ms when enabled, preserving paste-only, cancellation and FIFO guards.

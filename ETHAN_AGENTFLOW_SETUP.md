@@ -14,7 +14,7 @@ Reproduce Ethan's low-latency dictation workflow:
 - GPT Live Transcribe streams partial text into the black Agent Flow recorder HUD.
 - Agent Flow performs one final paste and optional Return only after recording stops.
 - The primary mouse button starts/stops normal dictation.
-- A separate Next button can preserve an exact destination while the user keeps working elsewhere.
+- Media controls work independently of the recording button.
 - Soniox V5, AssemblyAI Universal-3.5 Pro, and Deepgram Nova 3 remain available as alternatives.
 
 The target is Ethan's **Agent Flow** fork, not upstream VoiceInk.
@@ -89,32 +89,17 @@ Additional permissions are route-specific:
 
 Restart Agent Flow after changing a permission if macOS does not apply it immediately.
 
-## 3. Configure the two mouse buttons
+## 3. Configure the recording button
 
-Ethan uses a Logitech G502 X LIGHTSPEED and Logitech G HUB, but any programmable mouse with the same
-outputs can work.
+Choose the Primary shortcut in Settings and select Toggle. Use a shortcut that works
+with the recipient’s keyboard. If a mouse already sends recording presses directly to
+Agent Flow, leave that mapping in place. Otherwise you can assign the shortcut to a
+programmable mouse button. No Logitech macro or second button is required.
 
-### Primary button
-
-In Agent Flow:
-
-- **Settings → Primary Shortcut:** modifier-only `Shift + Control + Option`
-- **Shortcut mode:** `Toggle`
-
-In G HUB, Ethan's upper side thumb control runs a `speech to text` macro that taps those three
-modifiers. This is the primary button: one press starts recording and one press stops it. While
-recording, double-press for a recoverable clipboard-only finish, triple-press to pause, or continue
-to a fourth press to paste without auto-send. From Pause, one fresh press resumes and two finish to
-the clipboard. Read [TERMINOLOGY.md](TERMINOLOGY.md) before teaching or changing these gestures.
-
-### Next button
-
-Map a different physical mouse control to the standard macOS **Next Track** media action.
-
-Do not map it as raw Mouse Button 5 merely because it is described as “forward,” and do not add a
-second Agent Flow keyboard shortcut for it. Agent Flow listens for the macOS Next Track event. While
-the black recorder/transcription bar is visible, Agent Flow consumes that event; after the bar hides,
-it returns to ordinary media control.
+One press starts recording and another stops it. While recording, double-press for
+a recoverable clipboard-only finish, triple-press to pause, or continue to a fourth
+press to paste without auto-send. From Pause, one fresh press resumes and two finish
+to the clipboard. See [recording controls](TERMINOLOGY.md).
 
 ## 4. Add the recipient's provider keys
 
@@ -221,7 +206,6 @@ Ethan's inspected values were:
 
 | Setting | Ethan's value | Friend-safe note |
 | --- | --- | --- |
-| Exact Saved-Input Delivery | On | Required for the two Next-button latch routes |
 | Recorder style | Mini/default | Shows the mirrored black HUD |
 | Paste method | AppleScript | Use Default first unless her keyboard layout needs AppleScript |
 | Restore clipboard after paste | Off | Transcript remains on the clipboard |
@@ -317,12 +301,7 @@ Perform these checks in disposable inputs:
    only pastes.
 5. Start a second recording immediately after stopping the first. Confirm the two final results stay
    distinct and no earlier transcript replaces the newer one.
-6. With Exact Saved-Input Delivery on, test **Next while recording**: begin in disposable input A,
-   move elsewhere, press Next, and confirm the final result returns to A without stealing focus.
-7. Test **second chance**: primary stop, focus disposable input B while transcription is still
-   loading, press Next once, move elsewhere, and confirm delivery goes to B.
-8. If testing Terminal/iTerm, use a disposable shell prompt and confirm the required Automation
-   permission before relying on exact native delivery.
+6. Check that your recording and music controls work independently.
 
 For a GPT run, Agent Flow logs should identify `Streaming start requested model=GPT Live Transcribe`
 and finish with a nonzero final character count. Never treat a model appearing in the picker as proof
@@ -359,8 +338,7 @@ connectivity, or an exhausted provider balance can make that fallback fail or wa
 ### Paste works but Return does not
 
 Confirm the active app's Mode has Auto-send set to Return. For ordinary primary-stop delivery, the
-input must still own normal keyboard focus. Exact Next routes have stricter app-specific verification
-and may fail closed instead of submitting an uncertain target.
+input must still own normal keyboard focus.
 
 ## Final acceptance checklist
 
@@ -369,9 +347,7 @@ and may fail closed instead of submitting an uncertain target.
 - [ ] Recipient's own OpenAI API key added and verified
 - [ ] GPT Live Transcribe selected in every intended Mode
 - [ ] Realtime on, English `en`, enhancement off, output Paste
-- [ ] Primary mouse control emits Shift-Control-Option and uses Toggle mode
-- [ ] Separate Next button emits macOS Next Track
+- [ ] Primary recording control works independently of the media keys
 - [ ] Auto-send explicitly chosen per app
 - [ ] Short realtime recording shows HUD partials and produces one correct final delivery
 - [ ] Rapid-overlap recording test preserves each result
-- [ ] Both Next-button destination routes tested if Exact Saved-Input Delivery is enabled

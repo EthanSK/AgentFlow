@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-31T18:36:31Z
+**Trigger:** A voice media request while recording exposed a global shortcut that outlived its mouse setup.
+**Symptom:** Next Track could leave the song unchanged during dictation
+**Root cause:** The global recorder tap intercepted both halves of a system media press. The recording-start destination was disabled, but the visible panel still consumed the key. A sender exception covered only one mouse app.
+**Fix:** Retire the old Logitech gesture. Exclude system media events from ShortcutMonitor and remove the stop and retarget callback. Keep normal recording presses independent.
+**Commit:** 0297081c43e0a9e90f3c933bc05f70606eb3ce37
+**Guard:** Check the production event mask and mediaPressPassesThroughEvenAcrossTapRecovery. In-memory events only, including repeated down and release during a primary shortcut. Inspect user shortcut and receiver continuity separately.
+---
+
+
+---
 **Date:** 2026-12-31T17:33:21Z
 **Trigger:** Checking a Start sound heard after capture ends
 **Symptom:** With Audio Settings selected for both cues, finishing to the clipboard sounded like another recording started.

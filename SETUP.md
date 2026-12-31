@@ -17,7 +17,7 @@ before your first recording. You can do this in macOS without Terminal or a sour
 | [Paired Vocabulary sync](PAIRED_VOCABULARY.md) | Sharing Vocabulary edits between paired Macs | Agent Flow 590+ on both Macs and an Agent Bridge pairing with a trusted SSH host key. The Settings checkbox is on by default. |
 | [Agentic Mouse](https://ethansk.github.io/agentic-mouse/) | Optional hardware control layer and extra mouse actions | Separate app and setup; not bundled with Agent Flow |
 | [Better Git VS Code](https://marketplace.visualstudio.com/items?itemName=EthanSK.better-git-vscode) 1.2.99+ | Mouse highlights in local code editors; code-editor use is confirmed, while diff editors have isolated-test coverage only | Install from the VS Code Marketplace and activate the updated extension; no extra LaunchAgent or permission grant |
-| Programmable mouse | Optional hands-free Primary and Next buttons | Map in your own mouse software; Agent Flow also works from its keyboard shortcut |
+| Programmable mouse | Optional recording button | Use your mouse software or the keyboard shortcut |
 
 The optional Bridge installer can register Bridge to open at login. Agent Flow
 uses [Sparkle for in-app updates](UPDATING.md#in-app-agent-flow-updates) in signed releases.
@@ -184,8 +184,7 @@ Set it again if it’s blank, especially if a mouse button sends it.
    does not appear. The skill helps an agent interpret inline references; screenshot tags still
    contain **paths**, not uploaded image pixels.
 5. If you want physical controls, map a mouse button to Agent Flow's configured Primary
-   shortcut. Recording-start input capture is disabled; normal finish uses the keyboard-focused input.
-   After a normal stop, Next can still select the currently focused input while transcription is pending.
+   shortcut. Use a separate button for music if you like. Leave Next Track assigned to media.
    Read the [button glossary](TERMINOLOGY.md) and
    [destination guide](RECORDING_DESTINATIONS.md). Install and configure Agentic Mouse separately
    only if you want its additional controls.

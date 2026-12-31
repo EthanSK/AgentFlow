@@ -37,16 +37,15 @@ Ethan, 2026-09-27: “From now on, only Opus should be in charge of making chang
 
 Read `TERMINOLOGY.md` before interpreting button names. The **primary button** is also Ethan's normal button, thumb button, toggle button, recording button, “same button,” and historical G5 button. While fully idle with no eligible pending transcription, one press starts immediately after reservation, with no click-decision timer or startup debounce. A pending transcription retains its short decision window so double-click can select that existing result's **Won't paste** action. While recording, one press performs a normal stop through base VoiceInk's current-input route (`primaryCurrentInput`) after the shorter of the macOS double-click interval and 0.45 seconds. Two presses select the existing clipboard-only/no-paste finish after the full third-press window expires; three presses inside that bounded sequence pause capture. While paused, the first press waits through that same short second-press window: one press resumes the existing session, two presses select the same clipboard-only/no-paste finish after the full third-press window, and a third press inside that window resumes capture instead. The system keyboard focus and current Mode at delivery decide a normal stop's paste and optional Return. A primary normal stop never owns, restores, verifies, or falls back to `recordingStart` or any other saved input.
 
-The separate **Next button** is also the forward button, secondary button, Next Track control, latch button, and retarget button. In this repository, unqualified **toggle** means the primary button's start/stop lifecycle. It never means toggling a destination.
-
-Ethan's live G502 X LIGHTSPEED `Desktop: Default` profile was sanity-checked on 2026-07-14: the upper side thumb control runs the `speech to text` Shift-Control-Option macro and is the primary button; a different control is explicitly labeled `Next Track` and is the Next button. G HUB's separately labeled `Mouse Button 4` and `Mouse Button 5` are not aliases for that Next control. Never infer “forward button” means raw Mouse Button 5.
+See the [project skill’s media key rule](.agents/skills/learnings/SKILL.md#media-keys).
+Treat Next-button language in older instructions and traces as historical.
 
 For the approved source-tagged mouse transport, **only fully idle Start runs on physical
 button-down; the rest stays on release**. Consume the initiating press's up even during async
 startup; it is never Stop or click two. Non-idle down only arms a per-source cycle, and up
 contributes one existing Primary gesture. Keep the pending-transcription decision window and all
-recording/paused multi-click behavior. Keyboard Primary and physical Next remain separate and
-unchanged. Never enable retired Razer F21 or alter other device mappings to install this transport.
+recording/paused multi-click behavior. Keep keyboard Primary independent.
+Never enable retired Razer F21 or alter other device mappings to install this transport.
 Require an attended source down/hold/up capture and physical start/release/gesture acceptance;
 generated Karabiner JSON and native unit tests do not prove physical timing.
 
@@ -57,7 +56,7 @@ recover the originating control after Karabiner's exclusive HID grab. Coalesce o
 Primary-toggle chord whose event-tap timestamp is less than 90 ms after the last accepted chord; a
 suppressed duplicate must not re-anchor that window. Never restore the legacy 500 ms Primary cooldown:
 it would consume the accepted double-click clipboard and triple-click pause gestures. Preserve
-independent F19/F21/F22 activation, reset coalescing across monitor and Next boundaries, and require the
+independent active controls, reset coalescing across monitor resets, and require the
 paired-release, ordinary double-click, genuine triple-click, and lock-screen physical checks before
 accepting a release.
 
@@ -70,41 +69,25 @@ The opt-in Codex queue is the explicit exception requested on 2026-11-19. When t
 - **2026-12-07, superseding the repeated-Enter request:** Ethan asked to return to the exact old paste-and-Enter behavior from a few days earlier. Preserve the December 3 current-input implementation: one ordinary paste, the existing 500 ms allowance, and one configured key. No app classifier, repeated Enter, recipient draft read, input detection or focus movement is added to Primary. See [recording destinations](RECORDING_DESTINATIONS.md).
 - **2026-11-09 timing restored, requested by Ethan:** remove the experimental 50 ms Send and conditional retry. Preserve the previous single 400 ms paste-to-Send allowance. Paste-only Modes do not wait for Send.
 - Primary/toggle behaves like base VoiceInk whether Exact Saved-Input Delivery is on or off: ordinary system-focused Command-V followed once by the current Mode's generic auto-send key after the approved allowance, with no app classifier, saved AX wrapper, internal focus, exact insertion, semantic Send, read-back, retry, or verification.
-- At Primary stop, create only `primaryCurrentInput` with `focusedInput=nil` and no destination-owned Mode. Never capture a stop-time input. A tentative recording-start capture may exist solely because a later **Next while recording** needs it; Primary stop must structurally discard it.
-- Telegram, OpenAI, Terminal/iTerm, Chrome, Notion, and every later app-specific mechanism are legal only when `destination.usesAppSpecificExactDelivery` proves that the physical Next button selected `recordingStart` or `focusedDuringTranscription`.
+- At Primary stop, create only `primaryCurrentInput` with `focusedInput=nil` and no destination-owned Mode. Never capture a stop-time input.
+- Telegram, OpenAI, Terminal/iTerm, Chrome, Notion, and every later app-specific mechanism are legal only when `destination.usesAppSpecificExactDelivery` proves that the session explicitly owns `recordingStart` or `focusedDuringTranscription`.
 - Keep the route boundary in types and regression tests, not only comments. Tests must prove Primary strips accidental exact state, the stop branch contains no capture/Mode lookup, and the delivery body contains only generic system-focused paste/auto-send with no fallthrough into exact delivery.
 - When adding or repairing one app's latch behavior, rerun the Primary current-input regression first and after the change. App-specific work is not releasable if Primary can enter that app's exact resolver, even when the latch tests pass.
 
 ## Real-time transcription is HUD-only
 
 - Streaming providers such as Soniox may publish partial words only into the active recording session's `partialTranscript`, which the mirrored black recorder HUD renders. Never write, migrate, replace, or remove provisional text in another app while recording.
-- Stop finalizes the provider result, then `TranscriptionPipeline` performs exactly one final delivery through the route selected by the physical button: Primary uses `primaryCurrentInput`; Next while recording uses `recordingStart`; Primary then Next while loading uses `focusedDuringTranscription`.
+- Stop finalizes the provider result, then `TranscriptionPipeline` performs exactly one final delivery. Primary uses `primaryCurrentInput`. Keep the two historical saved destination types isolated from Primary.
 - Do not reintroduce `RealtimeInputDraftSession`, destination-owned draft ranges, live destination cleanup, or a runtime setting that revives them. The `e19a123`–`2332296` experiment was never physically accepted and Ethan explicitly superseded it with HUD-only partials.
 - Preserve and run `realtimeStreamingRemainsRecorderHUDOnlyUntilFinalDelivery` together with the Primary and both Next-route guards. Real-time provider latency must not reinterpret destination ownership or add another delivery route.
 
-## Non-negotiable Next button contract
+## Primary recording and destination compatibility
 
-The runtime feature flag `VIPPExactInputDeliveryEnabled` selects whether the two exact Next routes
-are available. While false, VoiceInk++ deliberately behaves like base VoiceInk: Primary output
-follows only the keyboard-focused input at delivery and the current app's Mode supplies optional
-Return. Next Track performs no destination action, but a visible recorder bar still consumes it;
-media pass-through resumes only after the bar hides.
-The second destination slot remains visible as a warning because no exact input is owned; it must
-not disappear or imply a saved app that compatibility delivery will ignore. This escape hatch is
-not a fourth route and must not delete or reinterpret the route model below. While true, Primary
-remains base-current-input and the two Next routes below enable app-specific exact delivery.
-
-Use **Next button** as the preferred user-facing term. **Next Track**, **Next Track media key/action/event**, **secondary mouse button**, **latch button**, and **retarget button** are aliases for the same physical control or its macOS event. They do not create additional routes. Use **second chance** only for route 3 below, and never describe it as a toggle.
-
-VoiceInk++ has three distinct one-click destination routes. Do not merge them, reinterpret them as a toggle, or infer one from another:
-
-An idle Primary press is not a destination route. It reserves continuation intent and the passive Next-only recording-start input, then starts recorder UI/audio/media lifecycle without a click-decision wait when no eligible pending transcription exists. Do not restore the superseded idle accidental-double-click debounce. Keep cancellation/stale-token guards around asynchronous reservation and the sub-90 ms duplicate-chord coalescer; neither may deliberately delay the first accepted press. The start click is not click one of a recording-time stop gesture.
+An idle Primary press is not a destination route. It reserves continuation intent, then starts recorder UI/audio/media lifecycle without a click-decision wait when no eligible pending transcription exists. Do not restore the superseded idle accidental-double-click debounce. Keep cancellation/stale-token guards around asynchronous reservation and the sub-90 ms duplicate-chord coalescer; neither may deliberately delay the first accepted press. The start click is not click one of a recording-time stop gesture.
 
 When no recording is active but a result is still transcribing, retain the 0.45-second decision window: double-click cancels the prospective start and selects clipboard-only **Won’t paste** for the newest result identified at click one. Count reservation work inside that original deadline. Keep the bounded policy freeze open while clicks three and four can still continue that exact pending-session gesture: click three is an intermediate no-op, and click four restores normal delivery while suppressing that session's configured auto-send once. Never substitute an older result, undo an issued paste, cancel the provider, or send another playback command. With no eligible pending session, do not invent an idle quadruple action or a start debounce. Keep single-click new recording, quiet provider-failure feedback, and the per-session recovery/HUD behavior unchanged.
 
-1. **Primary button once while recording:** after the double-click decision window, normal stop through base VoiceInk (`primaryCurrentInput`). Do not save an input; paste and generic auto-send follow the system keyboard focus and current Mode at delivery.
-2. **Next Track while recording:** stop recording and save the input captured at recording start (`recordingStart`), with the documented safe application fallback for Electron/Chromium.
-3. **Next Track after a normal stop, while the newest result is still transcribing and before post-processing begins:** this is Ethan's **second chance**. Replace that pending session's destination with the exact editable input focused now (`focusedDuringTranscription`). It does not stop anything, toggle anything, or release the target. Never skip an ineligible newer pending result to retarget an older session.
+**Primary button once while recording:** after the double-click decision window, normal stop through base VoiceInk (`primaryCurrentInput`). Do not save an input. Paste and generic auto-send follow the system keyboard focus and current Mode at delivery.
 
 A Primary double-click while recording is deliberately not a destination route. It cancels the
 pending single-press stop, then waits through the full third-press interval before finalizing that
@@ -134,7 +117,7 @@ distinguishes two presses from three without delaying the ordinary one-press res
 Pause/resume must not finalize, paste, change Mode, or change the tentative
 `recordingStart` destination. VoiceInk++ may lift and restore its own optional system-output mute
 across pause/resume, but only recording start and final stop/cancel own the media/YouTube-helper
-lifecycle. Next while paused still stops through `recordingStart`.
+lifecycle.
 
 If an explicit cancel occurs while transcription is in flight, retain a completed provider result
 or the saved realtime HUD partial in clipboard plus history with a distinct retained-cancellation
@@ -151,13 +134,9 @@ recording notifications remain solely for the proven YouTube pause/resume bridge
 listener suppression only if the target assistant exposes a documented background API and Ethan
 explicitly asks to revisit it.
 
-The canonical second-chance scenario is:
-
-> normal stop → transcription begins → focus a new editable input → press Next Track once → optionally move to another app → finished text pastes into the newly selected input and uses that input app's configured auto-send → VoiceInk++ restores the later workspace when applicable.
+The legacy saved-input routes remain compatibility cases. No media key selects either one.
 
 For the two Next routes, the saved input and its target app's complete Mode are one atomic, per-session decision. Never re-read their formatting, enhancement, output, or auto-send from the globally current Mode: Ethan may already be using another app by then. `RecordingPasteTarget` must continue to carry both values, and `TranscriptionPipeline` must freeze the latest target after transcription/trigger-word selection but before any destination-dependent formatting or enhancement begins. Primary is intentionally opposite: it owns neither exact input nor destination Mode and resolves the current Mode for base delivery. One-shot raw/skip mode remains the intentional exception and must force no auto-send.
-
-The visible recorder/transcription bar is the strict ownership boundary for the Next button. While any mirrored black bar is visible, consume the complete Next Track press even if no session remains eligible, the newest session already latched, delivery crossed its cutoff, or exact delivery is temporarily disabled. Eligible states still perform the three routes above; an ineligible visible-bar press is a no-op that preserves the existing destination. Pass Next Track through to media only after the recorder bar is hidden. This prevents an attempted VoiceInk++ latch from becoming an unrelated Next Song action because of an internal timing race.
 
 ## UI contract
 
@@ -194,7 +173,7 @@ Signed v2.0.245 from commit `99a596b` is the installed Telegram checkpoint (CDHa
 
 Read `BACKGROUND_DELIVERY_TEST_MATRIX.md` before delivery work. Ethan's required compatibility set is Codex desktop, ChatGPT's Option-Space floating window, Claude Code in its terminal/editor host, Telegram, Google Chrome, and a selected card/editor in Notion (`notion.id`). Use disposable targets for live tests—especially a disposable Notion card/page, never Ethan's current to-do board—and report unavailable surfaces as not tested.
 
-At minimum, preserve the regression test named `secondChanceRetargetCarriesAutoSendUntilDeliveryResolvesIt` and verify a real trace contains all of:
+Preserve the regression test named `secondChanceRetargetCarriesAutoSendUntilDeliveryResolvesIt`. For historical exact-input traces verify all of:
 
 - `paste retarget: ... destination=focusedDuringTranscription targetCaptured=true`
 - `pipeline: about to DELIVER ... targetAutoSend=enter destination=focusedDuringTranscription`

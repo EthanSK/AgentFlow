@@ -79,19 +79,13 @@ Press **both Command keys and both Option keys together** to start typing with t
 While recording, press twice to finish without pasting, keeping the result on your clipboard and in History. Press three times to pause, then once to resume. Bare Escape stays with the foreground app. Another recording can start while the previous one is still transcribing.
 
 <details>
-<summary>Optional Next Track controls and other recording gestures</summary>
+<summary>Recording and media controls</summary>
 
-The **Primary button** means your normal recording shortcut. The **Next button** means macOS **Next Track**, including a keyboard media key or mapped mouse button. Next won't skip music while the recorder is visible.
+The **Primary button** is your recording shortcut. Press once to start, then once to finish.
+For ordinary dictation, the text goes to the field that has keyboard focus when the result arrives.
 
-**Current release:** capturing the input at recording start is disabled. Normal finish uses the input that has keyboard focus at delivery. After a normal stop, the second-chance Next route can still select a newly focused input while transcription is pending.
-
-| Press | When | Text goes to |
-| --- | --- | --- |
-| Primary | While recording | The input focused when the text arrives |
-| Next | While recording | No action; recording-start input capture is disabled |
-| Next | While transcribing, after a Primary stop | **Second chance:** the input focused when you press Next |
-
-Only an eligible Next route saves an exact input together with its app's Mode and auto-send. If Agent Flow can't verify that input, it shows an error instead of pasting somewhere else. The [destination guide](RECORDING_DESTINATIONS.md) has the full contract.
+From build 699, **Next Track** stays available for music during recording and transcription.
+You can use it from a keyboard, a mouse or a voice command. It no longer stops recording or changes where text goes.
 
 Build 494 looks for the whole underlined phrase when you double-click one of its words in Codex.
 
@@ -180,7 +174,7 @@ The first-use installer turns off macOS **Show Floating Thumbnail** so screensho
 - [Install the complete, optional-component setup](SETUP.md)
 - [Build Agent Flow](BUILDING.md)
 - [Translate Ethan's mouse-button terminology](TERMINOLOGY.md)
-- [Understand the Next button and recording destinations](RECORDING_DESTINATIONS.md)
+- [Recording controls and paste destinations](RECORDING_DESTINATIONS.md)
 - [Read the accepted implementation learnings](LEARNINGS.md)
 - [Review failed approaches before retrying delivery work](FAILED_APPROACHES.md)
 - [Use the self-improving Codex/Claude Code learnings skill](.agents/skills/learnings/SKILL.md)

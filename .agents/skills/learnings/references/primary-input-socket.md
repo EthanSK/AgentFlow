@@ -1,7 +1,7 @@
 # Primary input socket qualification
 
 Use for receiver startup failures, refused wand/mouse transport, or a native release
-that changes this receiver. Keep keyboard, Primary gestures and Next routes unchanged.
+that changes this receiver. Keep keyboard and Primary gestures independent of media keys.
 
 - Inspect the running app's exact identity, private socket and lock-file owner/modes,
   live descriptor ownership and startup diagnostics. File existence or mode 0600 alone

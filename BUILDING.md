@@ -76,10 +76,7 @@ After the app launches:
 
 1. Configure the normal Agent Flow recording shortcut in toggle mode.
 2. In your mouse software, assign one button to that shortcut.
-3. Assign a second button to the standard macOS **Next Track** media action.
-4. Read [RECORDING_DESTINATIONS.md](RECORDING_DESTINATIONS.md) for the three destination routes.
-
-Ethan uses a Logitech G502 X LIGHTSPEED with Logitech G HUB, but any programmable mouse that can emit the configured shortcut and Next Track can reproduce the workflow.
+3. Check [recording controls](RECORDING_DESTINATIONS.md). You can leave the media keys alone.
 
 ## Make targets
 

@@ -54,7 +54,12 @@ Accept only a trace that proves all of the following:
 
 `Focused input restore BEGIN` identifies the foreground resolver. `paste: target restore failed; copied transcription to clipboard` means delivery failed before paste even if routing and Mode selection were correct.
 
-## True-background Next-while-recording scenario
+## Historical Next scenarios
+
+The physical steps below apply only to old builds. From 699, use isolated saved-input
+fixtures. Pressing Next Track now controls playback.
+
+### True-background Next-while-recording scenario
 
 Reset to the empty Saved Messages composer, then:
 
