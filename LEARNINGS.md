@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-31T17:33:21Z
+**Trigger:** Checking a Start sound heard after capture ends
+**Symptom:** With Audio Settings selected for both cues, finishing to the clipboard sounded like another recording started.
+**Root cause:** Won’t paste unconditionally requested opening replay. A file-backed opening can fall through to the ordinary Start log entry, even though there is no new mic capture.
+**Fix:** Compare cue times with capture starts and finishes before changing sound files. For the default Stop with no active Stop list, play the original Stop once. Keep opening replay for personalised choices and silence for typing only and Stop off.
+**Commit:** 581d7b7369178a27e7c4e122a8b04946ffce4168
+**Guard:** Exercise clipboardFinishUsesOriginalStopWithAudioSettings with distinct bundled Start and Stop URLs and compare to a normal stop. Keep the selected sound replay, overlap and global mute tests.
+---
+
+
+---
 **Date:** 2026-12-31T17:29:38Z
 **Trigger:** Testing recorder model-menu clicks on a cold app host
 **Symptom:** The model chooser opened but the two-row fixture kept its initial model and no saved choice on the release Mac. The larger catalogue passed.
