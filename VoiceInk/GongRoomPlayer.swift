@@ -30,6 +30,7 @@ final class GongRoomPlayer: @unchecked Sendable {
     private struct Loaded {
         let library: GongRoomLibrary
         let gong: GongRoomLibrary.Gong
+        let url: URL
         let strike: GongStrike
         let player: AVAudioPlayer
     }
@@ -65,10 +66,13 @@ final class GongRoomPlayer: @unchecked Sendable {
             if next?.library != library || !eligible.contains(where: { $0 == next?.gong }) {
                 next = nil
             }
+            if let old = next, old.url != library.playbackURL(for: old.gong.strikes[old.strike.hit]) {
+                next = nil
+            }
             let gong = try next ?? load(from: library, gongs: eligible)
             // Fit the strike that was already chosen. If that fails, ring it in full rather
             // than lose the gong. — Claude Opus 5.6
-            let player = length.flatMap { fitted(gong, in: library, beforeSpeech: beforeSpeech, length: $0) } ?? gong.player
+            let player = length.flatMap { fitted(gong, beforeSpeech: beforeSpeech, length: $0) } ?? gong.player
             player.volume = selection.volume
             guard ring(player) else { throw CocoaError(.fileReadUnknown) }
             // A refused strike must not cut off the previous one.
@@ -95,20 +99,24 @@ final class GongRoomPlayer: @unchecked Sendable {
 
     private func load(from library: GongRoomLibrary, gongs: [GongRoomLibrary.Gong]) throws -> Loaded {
         var generator = SystemRandomNumberGenerator()
-        guard let strike = striker.next(from: gongs, varyPitch: varyPitch, using: &generator),
+        guard var strike = striker.next(from: gongs, varyPitch: varyPitch, using: &generator),
               let gong = gongs.first(where: { $0.id == strike.gong }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let wav = try Data(contentsOf: library.sound(for: gong.strikes[strike.hit]))
+        let url = library.playbackURL(for: gong.strikes[strike.hit])
+        if GongPitch.isMatched(url) {
+            strike = GongStrike(gong: strike.gong, hit: strike.hit, cents: 0)
+        }
+        let wav = try Data(contentsOf: url)
         // An unusual WAV still rings, just at its recorded pitch.
         let player = try AVAudioPlayer(data: GongTuning.retuned(wav, cents: strike.cents) ?? wav)
         player.prepareToPlay()
-        return Loaded(library: library, gong: gong, strike: strike, player: player)
+        return Loaded(library: library, gong: gong, url: url, strike: strike, player: player)
     }
 
-    private func fitted(_ gong: Loaded, in library: GongRoomLibrary, beforeSpeech: Bool,
+    private func fitted(_ gong: Loaded, beforeSpeech: Bool,
                         length: SoundLength) -> AVAudioPlayer? {
-        let url = library.sound(for: gong.gong.strikes[gong.strike.hit])
+        let url = gong.url
         guard let wav = try? SoundShaper.wav(from: url, as: .gong(most: beforeSpeech ? Self.startLimit : .infinity),
                                              for: length) else { return nil }
         return try? AVAudioPlayer(data: GongTuning.retuned(wav, cents: gong.strike.cents) ?? wav)

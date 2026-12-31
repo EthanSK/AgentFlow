@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the offline Agent Flow extension from the public Gong Room catalogue.
 Use --source /path/to/gong-room to refresh its data, or --check to verify it.
+Use --pitch /path/to/gong-room to refresh pitch metadata only (requires NumPy).
 Use --length /path/to/gong-room to refresh only how long sounds last, without new sounds.
 No star lists, agent code or user preferences are shipped. — GPT-6.3 Astra
 """
@@ -12,6 +13,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 DEST = Path(__file__).resolve().parents[1] / "VoiceInk/Resources"
 MANIFEST = DEST / "GongRoom.json"
+PITCH = DEST / "GongRoomPitch.json"
 LENGTH = DEST / "GongRoomLength.json"
 
 
@@ -47,7 +49,14 @@ def vendor(source):
         result["packs"].append({"file": audio.name,"sha256": digest(audio.read_bytes())})
     (DEST / "GongRoomCatalogue.json").write_bytes(catalogue)
     vendor_length(source)
+    vendor_pitch(source)
     MANIFEST.write_text(json.dumps(result, indent=2) + "\n")
+
+
+def vendor_pitch(source):
+    from gong_pitch import generate
+    assets = source / "assets"
+    generate(assets, json.loads((assets / "rotation.json").read_bytes())["tracks"], PITCH)
 
 
 def check():
@@ -56,6 +65,9 @@ def check():
     if digest(data) != manifest["catalogueSHA256"]:
         raise ValueError("Unexpected catalogue")
     expected = {s["file"] + ".wav" for t in json.loads(data)["tracks"] for s in t["strikes"]}
+    pitch = json.loads(PITCH.read_bytes())
+    if pitch["version"] != 1 or not expected.issubset({s+".wav" for s in pitch["strikes"]}):
+        raise ValueError("Missing gong pitch metadata")
     for pack in manifest["packs"]:
         audio = DEST / pack["file"]
         if digest(audio.read_bytes()) != pack["sha256"]:
@@ -76,10 +88,13 @@ if __name__ == "__main__":
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true")
     action.add_argument("--source", type=Path)
+    action.add_argument("--pitch", type=Path)
     action.add_argument("--length", type=Path)
     args = parser.parse_args()
     if args.source:
         vendor(args.source)
+    if args.pitch:
+        vendor_pitch(args.pitch)
     if args.length:
         vendor_length(args.length)
     check()

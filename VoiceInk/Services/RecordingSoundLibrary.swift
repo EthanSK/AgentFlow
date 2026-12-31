@@ -115,6 +115,18 @@ final class RecordingSoundLibrary: ObservableObject {
     private var observedPaths: [URL] = []
     private var versions: [UInt64] = []
     private var rendered: Data?
+    @Published private(set) var matchGongPitch = true
+    @Published private(set) var preparingPitch = false
+    @Published private(set) var pitchIncomplete = false
+    private var pitchJob: Task<Void, Never>?
+    private var pitchRequest: PitchRequest?
+    private struct PitchRequest: Equatable {
+        let directory: URL
+        let originals: [URL]
+        let amount: Int
+        let receipt: Data?
+        let sourceVersions: [UInt64]
+    }
     private let writeMatch: (Int) async throws -> Void
     @Published private(set) var sharedPicks = false
     @Published private(set) var matching = 100
@@ -253,7 +265,7 @@ final class RecordingSoundLibrary: ObservableObject {
     /// so a second edit still reaches playback with Settings closed. — GPT-6.3 Astra
     private func observePicker() {
         let assets = room?.folder.appending(path: "assets")
-        let paths = [ratingsFile, pitchFile, matchFile, renderedFile, sendFile,
+        let paths = [ratingsFile, pitchFile, matchFile, renderedFile, sendFile, room?.pitchSetting,
                      assets?.appending(path: "stars.json"), assets?.appending(path: "rotation.json")].compactMap { $0 }
         guard paths != observedPaths else { return }
         observedPaths = paths
@@ -263,8 +275,8 @@ final class RecordingSoundLibrary: ObservableObject {
         versions = fileVersions()
     }
 
-    private func fileVersions() -> [UInt64] {
-        observedPaths.map { path in
+    private func fileVersions(_ files: [URL]? = nil) -> [UInt64] {
+        (files ?? observedPaths).map { path in
             var info = stat()
             return lstat(path.path, &info) == 0 ? UInt64(info.st_ino) : 0
         }
@@ -408,6 +420,43 @@ final class RecordingSoundLibrary: ObservableObject {
         return labels
     }
 
+    func setMatchGongPitch(_ enabled: Bool) throws {
+        guard let room else { throw CocoaError(.fileNoSuchFile) }
+        try GongPitch.writeSetting(enabled, to: room.pitchSetting)
+        if previewingID?.hasPrefix("gong_") == true { stopPreview() }
+        if enabled && pitchIncomplete { pitchRequest = nil }
+        reload()
+    }
+
+    /// Prepare both choices ahead of playback. An unchanged request must not
+    /// requeue itself when the cache publishes, even on a read-only volume.
+    private func preparePitch(_ originals: [URL], in directory: URL) {
+        let request = PitchRequest(directory: directory, originals: originals, amount: matching,
+                                   receipt: rendered, sourceVersions: fileVersions(originals))
+        guard request != pitchRequest else { return }
+        pitchRequest = request
+        pitchJob?.cancel()
+        pitchIncomplete = false
+        guard let pitch = GongPitch.bundled else { pitchIncomplete = true; return }
+        let known = originals.filter { pitch.strikes[$0.deletingPathExtension().lastPathComponent] != nil }
+        pitchIncomplete = known.count != originals.count
+        guard known.contains(where: { pitch.playback($0) == $0 }) else {
+            preparingPitch = false
+            return
+        }
+        preparingPitch = true
+        let task = Task.detached(priority: .utility) { pitch.prepare(known, in: directory) }
+        pitchJob = Task { [weak self] in
+            let complete = await withTaskCancellationHandler {
+                await task.value
+            } onCancel: { task.cancel() }
+            guard !Task.isCancelled, let self, pitchRequest == request else { return }
+            preparingPitch = false
+            pitchIncomplete = !complete || known.count != originals.count
+            reload()
+        }
+    }
+
     /// “Separate A and B” applies to preview, favourites, Start, Stop and Codex send.
     /// Long gongs keep their own WAVs and per-take pitch limits. — GPT-6.3 Astra
     private func loadCatalog() {
@@ -423,6 +472,8 @@ final class RecordingSoundLibrary: ObservableObject {
         readSendMode()
         if let room, let all = try? room.selection(all: true) {
             sendAvailable = room.hasSendIntegration
+            matchGongPitch = GongPitch.readSetting(room.pitchSetting)
+            preparePitch(all.gongs.flatMap(\.strikes).map { room.sound(for: $0) }, in: room.sounds)
             for index in combined.indices {
                 combined[index].codexSend = all.sendKeys.contains("cue:" + combined[index].id)
             }
@@ -431,7 +482,7 @@ final class RecordingSoundLibrary: ObservableObject {
                 for (index, strike) in gong.strikes.enumerated() {
                     let key = GongRoomLibrary.key(gong.id, hit: index)
                     let id = "gong_" + key
-                    let url = room.sound(for: strike)
+                    let url = room.playbackURL(for: strike, matching: matchGongPitch)
                     paths[id] = url
                     cents[url] = gong.cents
                     upper[url] = strike.upCents
@@ -673,7 +724,7 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         let shaped = length.flatMap { try? SoundShaper.wav(from: url, as: shape, for: $0) }
         guard let wav = shaped ?? (try? Data(contentsOf: url)) else { return nil }
         var audio = wav
-        if varyPitch {
+        if varyPitch && !(gongCents != nil && GongPitch.isMatched(url)) {
             var generator = SystemRandomNumberGenerator()
             let cents = GongTuning.variation(limit: gongCents ?? 25, upper: upper, using: &generator)
             audio = GongTuning.retuned(wav, cents: cents) ?? wav

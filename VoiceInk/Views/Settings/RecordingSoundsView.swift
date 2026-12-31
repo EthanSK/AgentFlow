@@ -407,12 +407,23 @@ struct RecordingSoundsView: View {
                 if library.sharedPicks { matchControl }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 20) {
+            HStack(spacing: 16) {
+                if let pitch = GongPitch.bundled, library.clips.contains(where: { $0.gongID != nil }) {
+                    Toggle("Match gong pitch", isOn: Binding(
+                        get: { library.matchGongPitch },
+                        set: { enabled in
+                            do { try library.setMatchGongPitch(enabled); saveFailed = false }
+                            catch { saveFailed = true }
+                        }
+                    ))
+                    .help("The gongs ring at \(pitch.targetHz) Hz. Turn this off to hear their original pitches.")
+                    .accessibilityIdentifier("recordingSounds.matchGongPitch")
+                }
                 Toggle("Vary pitch", isOn: Binding(
                     get: { library.selection.varyPitch },
                     set: { value in update { $0.varyPitch = value } }
                 ))
-                .help("Shift the pitch a little each time, so repeats sound less alike.")
+                .help("Shift the pitch a little each time. Gongs with matched pitch stay the same.")
                 .accessibilityIdentifier("recordingSounds.varyPitch")
                 Toggle("Longer sounds for longer messages", isOn: Binding(
                     get: { lengths.isOn },
@@ -420,6 +431,11 @@ struct RecordingSoundsView: View {
                 ))
                 .help("Longer recordings and Codex messages get longer sounds. Start sounds follow your recent recordings.")
                 .accessibilityIdentifier("recordingSounds.matchLength")
+            }
+            if library.matchGongPitch && library.preparingPitch {
+                Text("Matching gong pitch…").settingsDescription()
+            } else if library.matchGongPitch && library.pitchIncomplete {
+                Text("Some gongs couldn’t be matched. They’ll play at their original pitch.").settingsDescription()
             }
             if isPlaying(.start), media.isSystemMuteEnabled {
                 Text("Mute Audio While Recording is on in Audio Settings, so start sounds get cut short.")

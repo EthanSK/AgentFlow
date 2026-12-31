@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Ethan asked for “a random gong for start and stop”. The Gong Room skill already
 /// owns the catalogue, the stars and the unpacked sounds, so Agent Flow reads them
-/// directly and writes only on a deliberate star change. A second list of stars here would drift from the page he picks them on,
+/// directly. A second list of stars would drift from the shared choices,
 /// so the two pickers share one file lock. — Claude Opus 5.6
 struct GongRoomLibrary: Equatable, Sendable {
     /// The skill folder, with `rotation.json` and `stars.json` in `assets`. — Claude Opus 5.6
@@ -86,6 +86,20 @@ struct GongRoomLibrary: Equatable, Sendable {
 
     func sound(for hit: Gong.Hit) -> URL {
         sounds.appending(path: hit.file + ".wav")
+    }
+
+    /// Keep the switch beside the shared bank, or above the versioned WAV
+    /// folder for the offline pack so a pack update preserves the choice.
+    var pitchSetting: URL {
+        let parent = sounds.deletingLastPathComponent()
+        let root = parent.standardizedFileURL.path == folder.standardizedFileURL.path ? folder : sounds
+        return root.appending(path: ".match-gong-pitch.json")
+    }
+
+    func playbackURL(for hit: Gong.Hit, matching: Bool? = nil) -> URL {
+        let original = sound(for: hit)
+        guard matching ?? GongPitch.readSetting(pitchSetting) else { return original }
+        return GongPitch.bundled?.playback(original) ?? original
     }
 
     /// Looks in the folder someone chose, then where Codex, shared agent skills and
