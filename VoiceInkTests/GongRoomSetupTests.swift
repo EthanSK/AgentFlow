@@ -22,6 +22,32 @@ struct GongRoomSetupTests {
         #expect(!FileManager.default.fileExists(atPath: home.path))
     }
 
+    @Test func explicitSetupAfterLegacyOptOutKeepsRecordingAndSendChoices() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let home = FileManager.default.temporaryDirectory.appending(path: domain)
+        defer {
+            defaults.removePersistentDomain(forName: domain)
+            try? FileManager.default.removeItem(at: home)
+        }
+        defaults.set(false, forKey: GongRoomExtension.enabledKey)
+        defaults.set(false, forKey: "AgentFlowUsePicksAndGongs")
+        let room = GongRoomExtension(defaults: defaults, home: home, soundsChanged: {})
+        let bank = home.appending(path: ".codex/skills/gong-room/assets")
+        let sounds = home.appending(path: ".codex/hooks/send-gongs")
+        try FileManager.default.createDirectory(at: bank, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sounds, withIntermediateDirectories: true)
+        let catalogue = #"{"volume":0.35,"tracks":[{"id":"A","name":"Bell","cents":10,"strikes":[{"file":"first"},{"file":"second"}]}]}"#
+        try Data(catalogue.utf8).write(to: bank.appending(path: "rotation.json"))
+        for id in ["first", "second"] { try Data(count: 44).write(to: sounds.appending(path: id + ".wav")) }
+        let mode = sounds.appending(path: ".send-mode.json")
+        try Data(#""off""#.utf8).write(to: mode)
+        room.setUpGongs()
+        #expect(room.isReady && room.enabled && !room.installing)
+        #expect(!defaults.bool(forKey: "AgentFlowUsePicksAndGongs"))
+        #expect(try Data(contentsOf: mode) == Data(#""off""#.utf8))
+    }
+
     @Test func bundledSetupPreservesStarsAndRepairsMissingAudio() async throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appending(path: UUID().uuidString)

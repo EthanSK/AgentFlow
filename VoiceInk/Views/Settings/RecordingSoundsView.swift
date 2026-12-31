@@ -313,7 +313,7 @@ struct RecordingSoundsView: View {
     private func card(_ use: SoundUse) -> some View {
         let audible = library.isEnabled(use) && !effects.muted
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 Image(systemName: use.symbol)
                     .font(.system(size: 17))
                     .foregroundStyle(audible ? use.colour : Color.secondary)
@@ -322,8 +322,19 @@ struct RecordingSoundsView: View {
                     .font(.headline)
                     .lineLimit(1)
                     .accessibilityHidden(true)
-                Spacer(minLength: 4)
-                SoundRoleSwitch(library: library, use: use, saveFailed: $saveFailed)
+                Spacer(minLength: 0)
+                // In an inactive window macOS draws both switch tracks in grey.
+                // Keep the saved state readable without relying on colour. — GPT-6.3 Astra
+                HStack(spacing: 4) {
+                    if use != .send || library.sendAvailable {
+                        Text(library.isEnabled(use) ? "On" : "Off")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(audible ? use.colour : Color.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    SoundRoleSwitch(library: library, use: use, saveFailed: $saveFailed)
+                }
+                .fixedSize()
             }
             source(use)
                 .frame(height: 22)

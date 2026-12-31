@@ -320,7 +320,8 @@ struct GongRoomPlaybackTests {
         try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
         var changes = 0
         let library = RecordingSoundLibrary(folder: folder, defaults: defaults) { changes += 1 }
-        #expect(library.clips.count == 6)
+        #expect(library.clips.count == 3)
+        #expect(Set(library.clips.map(\.id)) == ["usual", "custom", "escape"])
         #expect(library.issue != nil)
         #expect(library.plan.start.isEmpty && library.plan.stop.isEmpty)
         var picks = library.selection

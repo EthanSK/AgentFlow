@@ -1,11 +1,8 @@
 import Foundation
 import Combine
 
-/// The Gong Room switch in Extensions, and what Agent Flow found on this Mac.
-///
-/// It starts on. It leaves the Start Sound and Stop Sound
-/// choices in CustomSoundManager alone, so turning it off brings them straight
-/// back, and None still means none. — Claude Opus 5.6
+/// Locate the optional sound pack. Older versions saved a separate Gong Room
+/// setting. Preserve an explicit opt-out from automatic setup. — GPT-6.3 Astra
 @MainActor
 final class GongRoomExtension: ObservableObject {
     static let shared = GongRoomExtension()
@@ -99,11 +96,18 @@ final class GongRoomExtension: ObservableObject {
         if current != status { status = current }
     }
 
+    /// A deliberate setup request may restore automatic unpacking after a legacy
+    /// opt-out. Never switch on a recording or send sound here.
+    /// Found by Claude Opus 5.6, fixed by GPT-6.3 Astra.
+    func setUpGongs() {
+        if enabled { setupIfNeeded() } else { setEnabled(true) }
+    }
+
     /// Returns false and keeps the current folder when the choice isn't a Gong Room. — Claude Opus 5.6
     func choose(_ folder: URL) -> Bool {
         guard GongRoomLibrary.isGongRoom(folder) else { return false }
         defaults.set(folder.path, forKey: Self.folderKey)
-        setupIfNeeded()
+        setUpGongs()
         return true
     }
 
@@ -125,10 +129,4 @@ final class GongRoomExtension: ObservableObject {
     private static func chosenFolder(in defaults: UserDefaults) -> URL? {
         defaults.string(forKey: folderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
-}
-
-/// Where Gong Room lives. Each opens in the browser after a click. Agent Flow makes
-/// no request of its own. — Claude Opus 5.6
-enum GongRoomLinks {
-    static let website = URL(string: "https://ethansk.github.io/gong-room/")!
 }

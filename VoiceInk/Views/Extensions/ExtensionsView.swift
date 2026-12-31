@@ -48,7 +48,7 @@ struct GongRoomNotice: View {
             HStack(spacing: 10) {
                 Text(message).settingsDescription()
                 Spacer(minLength: 0)
-                Button("Check Again") { gongRoom.setupIfNeeded() }
+                Button(gongRoom.enabled ? "Check Again" : "Set Up Gongs") { gongRoom.setUpGongs() }
                     .accessibilityIdentifier("gongRoom.checkAgain")
                 GongRoomFolderButton(gongRoom: gongRoom)
             }

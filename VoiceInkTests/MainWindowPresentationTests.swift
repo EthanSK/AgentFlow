@@ -64,11 +64,15 @@ struct MainWindowPresentationTests {
         let assets = folder.appending(path: "assets")
         try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
         let gong: [String: Any] = ["id": "A", "name": "Bell Across the Valley", "cents": 10,
-                                   "strikes": [["file": "first"], ["file": "second"]]]
+                                   "maker": "Codex", "subtitle": "Bell",
+                                   "strikes": [["file": "first", "duration": 4.1],
+                                               ["file": "second", "duration": 3.6]]]
         try JSONSerialization.data(withJSONObject: ["volume": 0.35, "tracks": [gong]])
             .write(to: assets.appending(path: "rotation.json"))
         try JSONEncoder().encode(["A"]).write(to: assets.appending(path: "stars.json"))
-        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { catalogue }, notify: {})
+        let manager = CustomSoundManager(defaults: defaults, changes: NotificationCenter())
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, recordingSounds: manager,
+                                            gongSource: { catalogue }, notify: {})
         #expect(library.clips.contains { $0.gongID == "A" && $0.codexSend == true })
         var selection = RecordingSoundSelection()
         selection.usePicks(from: clips)
@@ -81,6 +85,7 @@ struct MainWindowPresentationTests {
         library.reload()
         #expect(library.sharedPicks && library.selection == selection)
         for scheme in [ColorScheme.light, .dark] {
+            try library.setSendEnabled(scheme == .dark)
             library.useStartPicks = scheme == .light
             library.useStopPicks = scheme == .light
             let view = HStack(spacing: 0) {
