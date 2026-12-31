@@ -1293,7 +1293,7 @@ class TranscriptionPipeline {
                 responseConfig: responseConfig,
                 responseError: responseError,
                 isAssistantFollowUp: assistant.isFollowUp,
-                pasteTarget: pasteTargetForDelivery, // Resolve at delivery, not pipeline start, so Next Track can change the pending session's destination while transcription or enhancement is still loading.
+                pasteTarget: pasteTargetForDelivery, // Use the final per-session destination.
                 resolveQueuedPrimaryAutoSend: { key in
                     resolveQueuedPrimaryAutoSend(
                         key,

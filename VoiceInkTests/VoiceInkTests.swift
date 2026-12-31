@@ -345,68 +345,11 @@ struct RecordingLetterShortcutTests {
 }
 
 struct VoiceInkTests {
-    @Test @MainActor func agenticMouseMediaNextBypassesRecorderWithoutChangingPhysicalPressOwnership() throws {
-        let mousePID: pid_t = 4201
-        var routeRequests = 0
-        let monitor = ShortcutMonitor(sourceApplicationBundleID: {
-            $0 == mousePID ? "com.ethan.agentic-mouse" : nil
-        })
-        defer { monitor.stop() }
-        #expect(monitor.start(
-            shortcuts: [.primaryRecording: .modifierOnly(keyCode: nil, modifierFlags: [.control, .option])],
-            onKeyDown: { _, _ in }, onKeyUp: { _, _ in },
-            onNextTrackKeyDown: { routeRequests += 1; return true },
-            installSystemEventTap: false
-        ))
-
-        func event(_ state: Int, sourcePID: pid_t) throws -> CGEvent {
-            let native = try #require(NSEvent.otherEvent(
-                with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: 0, context: nil, subtype: Int16(NX_SUBTYPE_AUX_CONTROL_BUTTONS),
-                data1: (Int(NX_KEYTYPE_NEXT) << 16) | (state << 8), data2: -1
-            ))
-            let event = try #require(native.cgEvent)
-            event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(sourcePID))
-            return event
-        }
-        let type = try #require(CGEventType(rawValue: UInt32(NSEvent.EventType.systemDefined.rawValue)))
-        // An ordinary physical Next still owns its complete press while the HUD is visible.
-        #expect(monitor.handleCGEvent(type: type, event: try event(Int(NX_KEYDOWN), sourcePID: 0)))
-        #expect(routeRequests == 1)
-        // Explicit media wheel/click cycles pass through even inside that physical press.
-        for _ in 0..<3 {
-            #expect(!monitor.handleCGEvent(type: type, event: try event(Int(NX_KEYDOWN), sourcePID: mousePID)))
-            #expect(!monitor.handleCGEvent(type: type, event: try event(Int(NX_KEYUP), sourcePID: mousePID)))
-        }
-        #expect(routeRequests == 1)
-        #expect(monitor.handleCGEvent(type: type, event: try event(Int(NX_KEYDOWN), sourcePID: 0)))
-        #expect(routeRequests == 1) // Physical repeat, not another latch request.
-        #expect(monitor.handleCGEvent(type: type, event: try event(Int(NX_KEYUP), sourcePID: 0)))
-        #expect(!monitor.handleCGEvent(type: type, event: try event(Int(NX_KEYUP), sourcePID: 0)))
-    }
-
-    @Test @MainActor func unknownMediaEmittersKeepVisibleRecorderNextOwnership() throws {
-        for bundle in [nil, "com.example.other", "com.ethan.agentic-mouse-other"] as [String?] {
-            var routeRequests = 0
-            let monitor = ShortcutMonitor(sourceApplicationBundleID: { _ in bundle })
-            defer { monitor.stop() }
-            monitor.start(
-                shortcuts: [.primaryRecording: .modifierOnly(keyCode: nil, modifierFlags: [.control, .option])],
-                onKeyDown: { _, _ in }, onKeyUp: { _, _ in },
-                onNextTrackKeyDown: { routeRequests += 1; return true }, installSystemEventTap: false
-            )
-            let type = try #require(CGEventType(rawValue: UInt32(NSEvent.EventType.systemDefined.rawValue)))
-            for state in [Int(NX_KEYDOWN), Int(NX_KEYUP)] {
-                let native = try #require(NSEvent.otherEvent(
-                    with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0,
-                    windowNumber: 0, context: nil, subtype: Int16(NX_SUBTYPE_AUX_CONTROL_BUTTONS),
-                    data1: (Int(NX_KEYTYPE_NEXT) << 16) | (state << 8), data2: -1
-                ))
-                let event = try #require(native.cgEvent)
-                event.setIntegerValueField(.eventSourceUnixProcessID, value: 4202)
-                #expect(monitor.handleCGEvent(type: type, event: event))
-            }
-            #expect(routeRequests == 1)
+    @Test func recorderTapExcludesAllSystemMediaKeys() {
+        let media = CGEventMask(1) << Int(NSEvent.EventType.systemDefined.rawValue)
+        #expect(ShortcutMonitor.eventMask & media == 0)
+        for type in [CGEventType.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown] {
+            #expect(ShortcutMonitor.eventMask & (CGEventMask(1) << Int(type.rawValue)) != 0)
         }
     }
 
@@ -5148,7 +5091,7 @@ struct VoiceInkTests {
         ))
     }
 
-    @Test func nextTrackCancelsDeferredPrimaryStopBeforeItsOwnRoute() throws {
+    @Test func deferredPrimaryStopPreservesCurrentInputWithoutMediaBindings() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -5158,22 +5101,8 @@ struct VoiceInkTests {
             ),
             encoding: .utf8
         )
-        let nextStart = try #require(source.range(
-            of: "            onNextTrackKeyDown:"
-        ))
-        let nextCallbackEnd = try #require(source.range(
-            of: "            onPrimaryTypingFocus:",
-            range: nextStart.upperBound..<source.endIndex
-        ))
-        let nextBody = source[nextStart.lowerBound..<nextCallbackEnd.lowerBound]
-        let cancellation = try #require(nextBody.range(
-            of: "cancelPendingPrimaryDecisions()"
-        ))
-        let recordingStartRoute = try #require(nextBody.range(
-            of: "stopPasteDestination: .recordingStart"
-        ))
-
-        #expect(cancellation.lowerBound < recordingStartRoute.lowerBound)
+        #expect(!source.contains("onNextTrackKeyDown"))
+        #expect(!source.contains("retargetMostRecentPendingTranscriptionToFocusedInput("))
 
         let deferredStart = try #require(source.range(
             of: "    private func schedulePrimaryNormalStop("
@@ -7013,17 +6942,6 @@ struct VoiceInkTests {
     }
 
     @MainActor
-    @Test func nextTrackNeverPassesThroughWhileRecorderPanelIsVisible() {
-        #expect(RecordingShortcutManager
-            .shouldConsumeNextTrackWithoutEligibleRoute(
-                isRecorderPanelVisible: true
-            ))
-        #expect(!RecordingShortcutManager
-            .shouldConsumeNextTrackWithoutEligibleRoute(
-                isRecorderPanelVisible: false
-            ))
-    }
-
     @Test func telegramVisualIdentityPinsTupleCropAndStableDigest() {
         let tuple = TelegramWindowVisualIdentity.ApplicationTuple(
             applicationBundleName: "Telegram.app",
@@ -9049,40 +8967,44 @@ struct ShortcutTapRecoveryTests {
         #expect(releases == [.openHistoryWindow])
     }
 
-    @Test(arguments: TapLoss.allCases, [false, true])
-    func physicalNextConsultsCurrentOwnerAfterLostRelease(loss: TapLoss, oldReleaseArrives: Bool) throws {
-        let mousePID: pid_t = 4201
-        let monitor = ShortcutMonitor(sourceApplicationBundleID: { $0 == mousePID ? "com.ethan.agentic-mouse" : nil })
+    @Test(arguments: TapLoss.allCases)
+    func mediaPressPassesThroughEvenAcrossTapRecovery(loss: TapLoss) async throws {
+        let monitor = ShortcutMonitor()
         defer { monitor.stop() }
-        var requests = 0
+        var edges: [Bool] = []
         #expect(monitor.start(
             shortcuts: [.primaryRecording: .key(keyCode: UInt16(kVK_ANSI_F), modifierFlags: flags)],
-            onKeyDown: { _, _ in }, onKeyUp: { _, _ in },
-            onNextTrackKeyDown: { requests += 1; return requests == 1 }, installSystemEventTap: false
+            onKeyDown: { _, _ in edges.append(true) }, onKeyUp: { _, _ in edges.append(false) },
+            installSystemEventTap: false
         ))
-        func mediaEvent(_ state: Int, sourcePID: pid_t = 0) throws -> Bool {
+        let type = try #require(CGEventType(rawValue: UInt32(NSEvent.EventType.systemDefined.rawValue)))
+        // In-memory only. Exercise untagged hardware, this process and a foreign sender.
+        func pass(_ key: Int, _ state: Int, _ pid: pid_t) throws {
             let native = try #require(NSEvent.otherEvent(
                 with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: 0, context: nil, subtype: Int16(NX_SUBTYPE_AUX_CONTROL_BUTTONS),
-                data1: (Int(NX_KEYTYPE_NEXT) << 16) | (state << 8), data2: -1
+                data1: (key << 16) | (state << 8), data2: -1
             ))
             let event = try #require(native.cgEvent)
-            event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(sourcePID))
-            let type = try #require(CGEventType(rawValue: UInt32(NSEvent.EventType.systemDefined.rawValue)))
-            return monitor.handleCGEvent(type: type, event: event)
+            event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(pid))
+            #expect(!monitor.handleCGEvent(type: type, event: event))
         }
-        #expect(try mediaEvent(Int(NX_KEYDOWN)))
+        try pass(Int(NX_KEYTYPE_NEXT), Int(NX_KEYDOWN), 0)
         try loss.recover(monitor)
-        try loss.recover(monitor)
-        #expect(!(try mediaEvent(Int(NX_KEYDOWN), sourcePID: mousePID)))
-        #expect(!(try mediaEvent(Int(NX_KEYUP), sourcePID: mousePID)))
-        if oldReleaseArrives {
-            #expect(try mediaEvent(Int(NX_KEYUP)))
-            #expect(!(try mediaEvent(Int(NX_KEYUP))))
+        try pass(Int(NX_KEYTYPE_NEXT), Int(NX_KEYUP), 0)
+        await drainCallbacks()
+        #expect(edges.isEmpty)
+        #expect(try route(monitor, .keyDown, key: kVK_ANSI_F, flags: flags))
+        for pid in [pid_t(0), ProcessInfo.processInfo.processIdentifier, pid_t(4201)] {
+            for key in [Int(NX_KEYTYPE_NEXT), Int(NX_KEYTYPE_PREVIOUS), Int(NX_KEYTYPE_PLAY)] {
+                try pass(key, Int(NX_KEYDOWN), pid)
+                try pass(key, Int(NX_KEYDOWN), pid)
+                try pass(key, Int(NX_KEYUP), pid)
+            }
         }
-        #expect(!(try mediaEvent(Int(NX_KEYDOWN))))
-        #expect(!(try mediaEvent(Int(NX_KEYUP))))
-        #expect(requests == 2)
+        #expect(try route(monitor, .keyUp, key: kVK_ANSI_F))
+        await drainCallbacks()
+        #expect(edges == [true, false])
     }
 
     @Test(arguments: TapLoss.allCases)

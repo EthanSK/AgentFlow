@@ -36,7 +36,7 @@ protocol RecorderStateProvider: AnyObject {
     // Optional GPT Live silence sleep: the network stream is resting while capture
     // continues. Presentation only; never a Pause, microphone-off, or delivery state.
     var realtimeStreamSleeping: Bool { get }
-    var pasteDestinationIndicatorTarget: FocusLockService.Target? { get } // While recording this previews the Next Track destination; after stop it follows the session's actual pending paste target until delivery finishes.
+    var pasteDestinationIndicatorTarget: FocusLockService.Target? { get }
     var iconActionPulse: RecorderIconActionPulse? { get } // Primary normal stop flashes the left/current icon; either accepted Next-button route flashes the right/locked icon.
     // The latest accepted highlight/screenshot, which the Recording Outline answers
     // by filling with its transcript colour, holding it, then returning to the

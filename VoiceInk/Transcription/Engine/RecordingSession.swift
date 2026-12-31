@@ -132,12 +132,9 @@ struct RecordingPasteTarget {
     let destination: RecordingPasteDestination
     let focusedInput: FocusLockService.Target?
     // An exact destination and its complete Mode are one atomic per-session choice,
-    // but only for the two Next-button routes. Primary deliberately owns neither:
-    // it follows the current system input and current Mode like base VoiceInk.
-    // In particular, the transcription-time Next route is a second chance:
-    // Ethan can stop normally, focus a different input, press Next Track while the
-    // transcript is still loading, then leave that app. The later app switch must
-    // not replace any part of this target app's formatting/output/Return behavior.
+    // but only for an explicit saved destination. Primary follows current focus
+    // and the current Mode. Preserve previously saved targets across app switches
+    // even though the old media-key gesture is retired.
     let mode: ModeConfig?
     var autoSendKey: AutoSendKey { mode?.autoSendKey ?? .none }
 
@@ -149,7 +146,7 @@ struct RecordingPasteTarget {
         self.destination = destination
         // Structural regression guard: even if a future caller accidentally passes a
         // Telegram/OpenAI wrapper or Mode for Primary, discard both here. App-specific
-        // state is valid only after the physical Next button selected an exact route.
+        // state is valid only for an explicit exact route.
         self.focusedInput = destination.usesAppSpecificExactDelivery
             ? focusedInput
             : nil
@@ -1017,7 +1014,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     // The target is captured before recording starts and belongs to this exact session so
     // another recording can safely begin while this one is still transcribing.
     @Published var recordingStartFocusedInput: FocusLockService.Target? // Published because an initially invalid shortcut-time capture can be replaced once microphone recording begins, and the destination icon must then appear immediately.
-    @Published var pasteTarget: RecordingPasteTarget // Published so the icon remains visible after stop and immediately follows a Next Track retarget while transcription is still loading.
+    @Published var pasteTarget: RecordingPasteTarget
     @Published private(set) var iconActionPulse: RecorderIconActionPulse?
     private(set) var acceptsPasteRetargeting = true
     private var pasteTargetEnrichment: (
@@ -1379,7 +1376,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
     var pasteDestinationIndicatorTarget: FocusLockService.Target? {
         switch phase {
         case .recording:
-            recordingStartFocusedInput // Before stop, the icon previews the original input that a Next Track stop will select.
+            recordingStartFocusedInput
         case .transcribing, .delivering:
             pasteTarget.focusedInput // After stop, keep showing the real per-session target until it is delivered, failed, or retargeted.
         case .done:
@@ -1395,7 +1392,7 @@ final class RecordingSession: ObservableObject, Identifiable, RecorderStateProvi
         discardPasteTargetEnrichment()
         pasteTarget = target
         // This method is the successful second-chance latch boundary. Emit only
-        // after the target was accepted; a failed/no-input Next press must keep
+        // after the target was accepted; a failed retarget must keep
         // its warning behavior and never flash a misleading success pulse.
         if target.destination == .focusedDuringTranscription {
             signalDestinationAction(target.destination)

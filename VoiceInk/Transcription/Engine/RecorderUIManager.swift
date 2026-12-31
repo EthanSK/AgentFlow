@@ -174,7 +174,7 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
     }
 
     // This is both UI truth and the ownership boundary for recorder-only shortcuts
-    // such as Next Track and Escape. Set it only after at least one materialized,
+    // such as Escape. Set it only after at least one materialized,
     // ordered panel intersects its screen. Incomplete mirroring warns and is repaired
     // by display events; zero real panels must never accompany an optimistic `true`.
     @Published private(set) var isRecorderPanelVisible = false
@@ -693,7 +693,7 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
                         // bar and thereby destroy the reserved recording.
                         vippLog.info("toggleRecorderPanel: idle press ignored while recording start owns reservation/capture; preserving bar")
                     case .startRecording:
-                        // A completion fade still owns Next but must not hide a new
+                        // A completion fade must not hide a new
                         // recording. Cancel it before capture, without awaiting it.
                         // Found and fixed by GPT-6.1 Sol.
                         if panelDismissalID != nil,
@@ -880,7 +880,7 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting, Notification
 
         // Ethan's completion fade is presentation only: no sleep before paste,
         // no retained recording, and no old completion may hide a newer Start.
-        // Keep Next owned until the last visible pixels disappear. — GPT-6.1 Sol
+        // Keep panel visibility accurate until the last visible pixels disappear. — GPT-6.1 Sol
         guard panelDismissalID == nil else { return }
         let dismissalID = UUID()
         panelDismissalID = dismissalID

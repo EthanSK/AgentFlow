@@ -598,7 +598,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         // Ordinary system Cmd-V goes to whichever keyboard input macOS owns when
         // the command is posted. After the approved allowance, the current Mode's
         // generic HID Return follows once. Switching apps before delivery is expected and
-        // changes the destination; only a physical Next press may freeze an exact one.
+        // changes the destination; Primary never freezes an exact one.
         if target.destination.usesBaseCurrentInputDelivery {
             await deliverPrimaryToCurrentSystemInput(
                 pastedText,
@@ -610,7 +610,7 @@ final class TranscriptionDelivery: TranscriptionDelivering {
         }
 
         // Structural route boundary: everything below is app-specific exact delivery
-        // and is legal only because the physical Next button selected recordingStart
+        // and is legal only for an explicitly selected recordingStart
         // or focusedDuringTranscription. Primary can never fall through to this code.
         precondition(
             target.destination.usesAppSpecificExactDelivery,

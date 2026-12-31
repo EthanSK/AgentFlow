@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics
 import Foundation
-import IOKit
 import os
 
 final class ShortcutMonitor {
@@ -74,31 +73,21 @@ final class ShortcutMonitor {
     private var onKeyUp: ((ShortcutAction, TimeInterval) -> Void)?
     private var onShortcutInterrupted: ((ShortcutAction, TimeInterval) -> Void)?
     private var onModifierOnlySequenceProgress: ((ShortcutAction, TimeInterval) -> Void)?
-    private var onNextTrackKeyDown: (() -> Bool)?
     private var onPrimaryTypingFocus: ((TimeInterval) -> Void)?
     private var onTypingStart: ((Bool) -> Void)?
     private var onStandaloneShift: (() -> Void)?
     private var typingToggleKeysDown = false
     private var standaloneShiftCandidate = false
     private var shiftWasDown = false
-    private var isConsumingNextTrackPress = false
-    private var owesInterruptedNextTrackRelease = false
     // A replaced binding cannot deliver its old queued actions. Tap recovery is
     // the same binding owner, so it preserves recognized recording presses.
     private(set) var callbackGeneration: UInt64 = 0
     private var installsSystemEventTap = true
     private var eventTap: CFMachPort?
     private var eventTapRunLoopSource: CFRunLoopSource?
-    private let sourceApplicationBundleID: (pid_t) -> String?
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "ShortcutMonitor")
 
     private static let shortcutInterruptionWindow: TimeInterval = 1.0
-
-    init(sourceApplicationBundleID: @escaping (pid_t) -> String? = {
-        NSRunningApplication(processIdentifier: $0)?.bundleIdentifier
-    }) {
-        self.sourceApplicationBundleID = sourceApplicationBundleID
-    }
 
     deinit {
         stop()
@@ -113,7 +102,6 @@ final class ShortcutMonitor {
         onKeyUp: @escaping (ShortcutAction, TimeInterval) -> Void,
         onShortcutInterrupted: ((ShortcutAction, TimeInterval) -> Void)? = nil,
         onModifierOnlySequenceProgress: ((ShortcutAction, TimeInterval) -> Void)? = nil,
-        onNextTrackKeyDown: (() -> Bool)? = nil,
         onPrimaryTypingFocus: ((TimeInterval) -> Void)? = nil,
         onTypingStart: ((Bool) -> Void)? = nil,
         onStandaloneShift: (() -> Void)? = nil,
@@ -136,7 +124,6 @@ final class ShortcutMonitor {
         self.onKeyUp = onKeyUp
         self.onShortcutInterrupted = onShortcutInterrupted
         self.onModifierOnlySequenceProgress = onModifierOnlySequenceProgress
-        self.onNextTrackKeyDown = onNextTrackKeyDown
         self.onPrimaryTypingFocus = onPrimaryTypingFocus
         self.onTypingStart = onTypingStart
         self.onStandaloneShift = onStandaloneShift
@@ -216,15 +203,12 @@ final class ShortcutMonitor {
         onKeyUp = nil
         onShortcutInterrupted = nil
         onModifierOnlySequenceProgress = nil
-        onNextTrackKeyDown = nil
         onPrimaryTypingFocus = nil
         onTypingStart = nil
         onStandaloneShift = nil
         typingToggleKeysDown = false
         standaloneShiftCandidate = false
         shiftWasDown = false
-        isConsumingNextTrackPress = false
-        owesInterruptedNextTrackRelease = false
     }
 
     private func installEventTap() -> Bool {
@@ -270,10 +254,6 @@ final class ShortcutMonitor {
             if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
             return false
         }
-        if type.rawValue == UInt32(NX_SYSDEFINED) {
-            return handleSystemDefinedEvent(event)
-        }
-
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) {
             // A modifier-click is another app's gesture, not a voice tap.
             let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
@@ -346,60 +326,10 @@ final class ShortcutMonitor {
         return shouldSuppress
     }
 
-    private func handleSystemDefinedEvent(_ event: CGEvent) -> Bool {
-        guard let systemEvent = NSEvent(cgEvent: event),
-              systemEvent.subtype.rawValue == NX_SUBTYPE_AUX_CONTROL_BUTTONS else {
-            return false
-        }
-
-        let data = UInt32(truncatingIfNeeded: systemEvent.data1)
-        let keyType = Int((data & 0xFFFF_0000) >> 16)
-        guard keyType == NX_KEYTYPE_NEXT else { return false }
-
-        // Agentic Mouse's separate Tracks + Wheel control intentionally sends media
-        // Next, not the physical recorder's Next/latch action. Read the creator of
-        // this ORIGINAL event-tap CGEvent (not a reconstructed global NSEvent's
-        // target PID). Only that known emitter bypasses recorder ownership; hardware,
-        // unknown and every other source keep the visible-bar/three-route contract.
-        // Bypass both halves before touching the latch press state, so an interleaved
-        // media cycle cannot release a physical Next press owned by this recorder.
-        let sourcePID = event.getIntegerValueField(.eventSourceUnixProcessID)
-        if sourcePID > 1, sourcePID <= Int64(Int32.max),
-           sourceApplicationBundleID(pid_t(sourcePID)) == "com.ethan.agentic-mouse" {
-            return false
-        }
-
-        let keyState = Int((data & 0x0000_FF00) >> 8)
-        switch keyState {
-        case Int(NX_KEYDOWN):
-            // A new physical cycle supersedes any missing release from before
-            // tap loss. The current owner decides whether this new press is ours.
-            owesInterruptedNextTrackRelease = false
-            if isConsumingNextTrackPress {
-                logger.info("Next Track repeat consumed because its initial key-down was consumed")
-                return true
-            }
-
-            isConsumingNextTrackPress = onNextTrackKeyDown?() == true
-            logger.info("Next Track key-down detected consumed=\(self.isConsumingNextTrackPress, privacy: .public)")
-            return isConsumingNextTrackPress
-        case Int(NX_KEYUP):
-            guard isConsumingNextTrackPress || owesInterruptedNextTrackRelease else { return false }
-            owesInterruptedNextTrackRelease = false
-            isConsumingNextTrackPress = false
-            logger.info("Next Track key-up consumed to complete the intercepted press")
-            return true
-        default:
-            return false
-        }
-    }
-
     private func resetPressedShortcutsAfterTapInterruption() {
         typingToggleKeysDown = false
         standaloneShiftCandidate = false
         shiftWasDown = false
-        if isConsumingNextTrackPress { owesInterruptedNextTrackRelease = true }
-        isConsumingNextTrackPress = false
         // Bindings still belong to this monitor. Preserve every already queued
         // press/release in order. Only a recording down with no observed release
         // needs balancing; a manufactured utility release would execute a command.
@@ -808,7 +738,9 @@ final class ShortcutMonitor {
             && required.isSuperset(of: observed)
     }
 
-    private static let eventMask: CGEventMask = [
+    // The old Logitech Next Track binding is retired. Keep system media keys
+    // out of the recorder tap, even during a stop, transcription or panel fade.
+    static let eventMask: CGEventMask = [
         CGEventType.keyDown,
         CGEventType.keyUp,
         CGEventType.flagsChanged,
@@ -817,7 +749,7 @@ final class ShortcutMonitor {
         CGEventType.otherMouseDown
     ].reduce(CGEventMask(0)) { mask, type in
         mask | (CGEventMask(1) << Int(type.rawValue))
-    } | (CGEventMask(1) << Int(NX_SYSDEFINED)) // Media keys arrive as legacy NX_SYSDEFINED events, which CGEventType does not expose as a named Swift case.
+    }
 }
 
 private extension ShortcutMonitor.EventKind {

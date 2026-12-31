@@ -66,7 +66,7 @@ class SparkleSigningTests(unittest.TestCase):
         import textwrap
         native_names = [
             "completionFadeDoesNotWaitOrHideANewerPresentation()",
-            "fadingKeepsNextOwnedAndPrimaryCanStartWithoutWaiting()",
+            "fadingKeepsPanelVisibleAndPrimaryCanStartWithoutWaiting()",
             "nativeCancelPreemptsAnObservedFadeWithoutHidingEitherLayout()",
             "nativeFadeInterpolatesBothLayoutsAndReleasesEveryMirror()",
             "reservedStartsCancelTheOldFadeBeforeYieldingOrOpeningAudio()",

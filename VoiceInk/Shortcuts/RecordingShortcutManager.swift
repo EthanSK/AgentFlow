@@ -620,7 +620,7 @@ class RecordingShortcutManager: ObservableObject {
                     guard FocusLockService.recordingStartInputCaptureEnabled else {
                         return
                     }
-                    // Once Start owns a reservation, its Next-only target is already
+                    // Once Start owns a reservation, its optional saved target is already
                     // frozen. Late modifier callbacks must not scan again ahead of
                     // the committed HUD/audio startup, even while state is still idle.
                     // Read only. Partial modifiers and every release still pass to the
@@ -631,61 +631,6 @@ class RecordingShortcutManager: ObservableObject {
                         .stageRecordingStartInputBeforeShortcutCompletion(
                             eventTime: eventTime
                         )
-                }
-            },
-            onNextTrackKeyDown: { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return false }
-                    // No original composer is captured anymore. This retired
-                    // recording-time Next route is a consumed no-op, not a stop
-                    // into a missing target or a fallback to some other input.
-                    // Check before canceling Primary's pending normal-stop gesture.
-                    if self.engine.recordingState.isRecordingOrPaused,
-                       self.recorderUIManager.isRecorderPanelVisible,
-                       !FocusLockService.recordingStartInputCaptureEnabled {
-                        self.logger.info("Next Track key-down consumed route=recordingStart result=unusedCaptureDisabled")
-                        return true
-                    }
-                    // Next owns a different physical gesture and destination route.
-                    // Cancel the delayed single-Primary decision first so it cannot
-                    // fire after Next has already stopped the same recording.
-                    self.shortcutModeHandler.cancelPendingPrimaryDecisions()
-                    self.primaryMousePresses.reset()
-
-                    if self.engine.recordingState.isRecordingOrPaused,
-                       self.recorderUIManager.isRecorderPanelVisible {
-                        self.logger.info("Next Track key-down consumed recordingState=\(String(describing: self.engine.recordingState), privacy: .public) route=recordingStart")
-                        Task { @MainActor [weak self] in
-                            await self?.recorderUIManager.toggleRecorderPanel(
-                                stopPasteDestination: .recordingStart
-                            )
-                        }
-                        return true // Consume the entire press so the recording-start stop never also advances media.
-                    }
-
-                    switch self.engine.retargetMostRecentPendingTranscriptionToFocusedInput() {
-                    case .retargeted:
-                        self.logger.info("Next Track key-down consumed route=focusedDuringTranscription result=retargeted")
-                        return true
-                    case .noFocusedInput:
-                        self.logger.info("Next Track key-down consumed route=focusedDuringTranscription result=noFocusedInput targetUnchanged=true")
-                        return true
-                    case .noPendingTranscription:
-                        if Self.shouldConsumeNextTrackWithoutEligibleRoute(
-                            isRecorderPanelVisible:
-                                self.recorderUIManager.isRecorderPanelVisible
-                        ) {
-                            // The visible recorder bar is the user-facing ownership
-                            // boundary. A session may already have latched or crossed
-                            // its delivery cutoff, but leaking this physical press to
-                            // Music would turn an attempted VoiceInk++ action into an
-                            // unrelated Next Song action.
-                            self.logger.info("Next Track key-down consumed because the recorder panel is visible, but no session remains eligible for a destination change")
-                            return true
-                        }
-                        self.logger.info("Next Track key-down passed through because no recording or retargetable transcription is active")
-                        return false
-                    }
                 }
             },
             onPrimaryTypingFocus: { [weak self] eventTime in
@@ -726,15 +671,6 @@ class RecordingShortcutManager: ObservableObject {
     static func recordingShortcutRegistrationDescription(_ shortcut: Shortcut?) -> String {
         guard let shortcut else { return "unbound" }
         return "\(shortcut.kind.rawValue):\(shortcut.keyCode):\(shortcut.modifierFlags.rawValue)"
-    }
-
-    static func shouldConsumeNextTrackWithoutEligibleRoute(
-        isRecorderPanelVisible: Bool
-    ) -> Bool {
-        // An ineligible press is intentionally a consumed no-op until the black
-        // recorder/transcription bar closes. Internal timing must never decide
-        // whether Ethan's latch attempt unexpectedly advances media.
-        isRecorderPanelVisible
     }
 
     private func recordingMode(for action: ShortcutAction) -> Mode? {

@@ -283,7 +283,7 @@ struct RecorderPanelDismissalTests {
         return painted
     }
 
-    @Test func fadingKeepsNextOwnedAndPrimaryCanStartWithoutWaiting() throws {
+    @Test func fadingKeepsPanelVisibleAndPrimaryCanStartWithoutWaiting() throws {
         #expect(RecorderPanelLifecyclePolicy.idleToggleAction(sessionCount: 0,
             hasPendingStart: false, hasCaptureOwner: false, hasOutlineFeedback: true) == .startRecording)
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -818,7 +818,7 @@ struct RecorderResponsivenessTests {
         // Only this dormant feature's advisory is suppressed, not microphone
         // failures or an explicit second-chance paste-target failure.
         #expect(body.contains("Recording start input unavailable"))
-        #expect(focus[end.lowerBound...].contains("Paste target unchanged — focus a text input and press Next Track again"))
+        #expect(focus[end.lowerBound...].contains("Paste target unchanged — no text field was selected"))
     }
 
     @Test @MainActor func unusedRecordingStartInputCaptureReturnsNilWithoutReadingAX() {
@@ -833,7 +833,7 @@ struct RecorderResponsivenessTests {
         #expect(engine.contains("if FocusLockService.recordingStartInputCaptureEnabled,\n               session.recordingStartFocusedInput == nil"))
         let manager = try source("VoiceInk/Shortcuts/RecordingShortcutManager.swift")
         let stage = try #require(manager.range(of: "            onModifierOnlySequenceProgress:"))
-        let next = try #require(manager.range(of: "            onNextTrackKeyDown:", range: stage.upperBound..<manager.endIndex))
+        let next = try #require(manager.range(of: "            onPrimaryTypingFocus:", range: stage.upperBound..<manager.endIndex))
         let body = String(manager[stage.lowerBound..<next.lowerBound])
         let guardRange = try #require(body.range(of: "guard FocusLockService.recordingStartInputCaptureEnabled else"))
         let capture = try #require(body.range(of: ".stageRecordingStartInputBeforeShortcutCompletion("))
@@ -845,20 +845,6 @@ struct RecorderResponsivenessTests {
         let completedGuard = try #require(completedBody.range(of: "guard Self.recordingStartInputCaptureEnabled else"))
         let completedRead = try #require(completedBody.range(of: "captureFocusedInputSnapshot("))
         #expect(completedGuard.lowerBound < completedRead.lowerBound)
-    }
-
-    @Test func disabledRecordingTimeNextDoesNotCancelPrimaryOrUseMissingSavedInput() throws {
-        let manager = try source("VoiceInk/Shortcuts/RecordingShortcutManager.swift")
-        let start = try #require(manager.range(of: "            onNextTrackKeyDown:"))
-        let end = try #require(manager.range(of: "            onPrimaryTypingFocus:", range: start.upperBound..<manager.endIndex))
-        let body = String(manager[start.lowerBound..<end.lowerBound])
-        let disabled = try #require(body.range(of: "!FocusLockService.recordingStartInputCaptureEnabled"))
-        let cancel = try #require(body.range(of: "cancelPendingPrimaryDecisions()"))
-        let stop = try #require(body.range(of: "stopPasteDestination: .recordingStart"))
-        #expect(disabled.lowerBound < cancel.lowerBound)
-        #expect(disabled.lowerBound < stop.lowerBound)
-        #expect(body.contains("unusedCaptureDisabled\")\n                        return true"))
-        #expect(body.contains("retargetMostRecentPendingTranscriptionToFocusedInput()"))
     }
 
     @Test @MainActor func batchedContextTraversalPreservesBreadthFirstOrderAndDepthLimit() {
@@ -941,7 +927,7 @@ struct RecorderResponsivenessTests {
     @Test func reservedStartRejectsFurtherPreChordCaptureWithoutChangingItsTarget() throws {
         let manager = try source("VoiceInk/Shortcuts/RecordingShortcutManager.swift")
         let start = try #require(manager.range(of: "            onModifierOnlySequenceProgress:"))
-        let end = try #require(manager.range(of: "            onNextTrackKeyDown:", range: start.upperBound..<manager.endIndex))
+        let end = try #require(manager.range(of: "            onPrimaryTypingFocus:", range: start.upperBound..<manager.endIndex))
         let body = String(manager[start.lowerBound..<end.lowerBound])
         let reservationGuard = try #require(body.range(of: "!self.engine.hasPendingRecordingStart else"))
         let capture = try #require(body.range(of: ".stageRecordingStartInputBeforeShortcutCompletion("))

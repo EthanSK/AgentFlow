@@ -1335,7 +1335,7 @@ final class FocusLockService: ObservableObject {
 
     func showPendingPasteInputUnavailable() {
         NotificationManager.shared.showNotification(
-            title: String(localized: "Paste target unchanged — focus a text input and press Next Track again"),
+            title: String(localized: "Paste target unchanged — no text field was selected"),
             type: .warning,
             duration: 2.5
         )
