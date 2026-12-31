@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import Testing
 @testable import VoiceInkPlusPlus
@@ -424,20 +425,28 @@ import Testing
             }
             panel.contentView?.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(150))
-            @MainActor func event(_ type: NSEvent.EventType) throws -> NSEvent {
-                try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 20, y: 20), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            // A visible window can still be animating in. Only click the chooser
+            // after AppKit finishes presenting it, including on a cold first open.
+            var shown: NSWindow?
+            let observer = NotificationCenter.default.publisher(for: NSPopover.didShowNotification).sink { note in
+                guard let window = (note.object as? NSPopover)?.contentViewController?.view.window,
+                      window !== panel, !before.contains(ObjectIdentifier(window)) else { return }
+                shown = window
             }
-            // One queued release per press. Run the window loop once instead
-            // of sending AppKit the same release a second time.
-            let up = try event(.leftMouseUp)
-            NSApp.postEvent(up, atStart: false)
-            NSApp.sendEvent(try event(.leftMouseDown))
-            try await Task.sleep(for: .milliseconds(200))
-            let popup = try #require(NSApp.windows.first {
-                $0 !== panel && !before.contains(ObjectIdentifier($0)) && $0.isVisible
-            })
+            defer { observer.cancel() }
+            @MainActor func click(_ window: NSWindow, _ point: NSPoint, number: Int) throws {
+                // One ordered pair, both dispatched by AppKit in this test process.
+                // A tracking loop can consume the release. Never send it twice.
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
+            try click(panel, NSPoint(x: 20, y: 20), number: 1)
+            try await waitForCompletion { shown?.isVisible == true }
+            let popup = try #require(shown)
             let content = try #require(popup.contentView)
             content.layoutSubtreeIfNeeded()
             let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
@@ -454,17 +463,20 @@ import Testing
             #expect(content.bounds.width >= 300 && content.bounds.height >= 190)
             let other = ModeConfig(name: "Later focus", isAIEnhancementEnabled: false)
             modes.configurations.append(other); modes.activeConfiguration = other
-            let rowCenter: CGFloat = preferredSpeech ? 104 : 142
-            var point = content.convert(NSPoint(x: 120,
-                y: content.isFlipped ? rowCenter : content.bounds.height - rowCenter), to: nil)
-            @MainActor func rowEvent(_ type: NSEvent.EventType) throws -> NSEvent {
-                try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: popup.windowNumber,
-                    context: nil, eventNumber: 2, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            // Measure from the visible list, independent of the header and popover arrow.
+            @MainActor func modelList(in view: NSView) -> NSScrollView? {
+                if let list = view as? NSScrollView { return list }
+                for child in view.subviews {
+                    if let list = modelList(in: child) { return list }
+                }
+                return nil
             }
-            let rowUp = try rowEvent(.leftMouseUp)
-            NSApp.postEvent(rowUp, atStart: false)
-            NSApp.sendEvent(try rowEvent(.leftMouseDown))
+            let list = try #require(modelList(in: content))
+            let viewport = list.contentView.convert(list.contentView.bounds, to: nil)
+            let rowHeight = viewport.height / CGFloat(min(8, models.usableModels.count))
+            let row = NSPoint(x: viewport.midX, y: viewport.maxY - rowHeight * (preferredSpeech ? 0.5 : 1.5))
+            try #require(viewport.contains(row))
+            try click(popup, row, number: 2)
             try await Task.sleep(for: .milliseconds(100))
             #expect(popup.isVisible)
             // The chooser stays open to explain that this recording is unchanged.
@@ -476,19 +488,19 @@ import Testing
                 ? "model-picker-timing-preferred.png" : "model-picker-timing.png")
             try savedPNG.write(to: savedPath, options: .atomic)
             #expect(pending.revision == 0)
-            if preferredSpeech, let output = ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] {
+            if let output = ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"] {
                 let folder = URL(fileURLWithPath: output, isDirectory: true)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try savedPNG.write(to: folder.appendingPathComponent("retranscribe.png"), options: .atomic)
+                try png.write(to: folder.appendingPathComponent(path.lastPathComponent), options: .atomic)
+                try savedPNG.write(to: folder.appendingPathComponent(preferredSpeech
+                    ? "retranscribe.png" : savedPath.lastPathComponent), options: .atomic)
             }
             if preferredSpeech {
                 // Click the footer on the same popup. The queued card has no
                 // running pipeline, so this must only replace its pending choice.
-                point = content.convert(NSPoint(x: 120,
+                let point = content.convert(NSPoint(x: 120,
                     y: content.isFlipped ? content.bounds.height - 34 : 34), to: nil)
-                let retryUp = try rowEvent(.leftMouseUp)
-                NSApp.postEvent(retryUp, atStart: false)
-                NSApp.sendEvent(try rowEvent(.leftMouseDown))
+                try click(popup, point, number: 3)
                 try await Task.sleep(for: .milliseconds(150))
                 #expect(pending.revision == 1)
                 #expect(pending.configuration.model.name == next.name)
