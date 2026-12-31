@@ -5485,7 +5485,7 @@ struct VoiceInkTests {
         #expect(!barrier.activeCaptureOwners.contains(sessionID))
     }
 
-    @Test func primaryNextAndMidStartCancellationShareCaptureReleaseContract() throws {
+    @Test func recordingStopAndMidStartCancellationShareCaptureReleaseContract() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -5544,9 +5544,10 @@ struct VoiceInkTests {
         #expect(routeSwitch.lowerBound < enqueue.lowerBound)
         #expect(enqueue.lowerBound < startBranch.lowerBound)
         #expect(cancelRecordingCase.lowerBound < delegatedRelease.lowerBound)
-        #expect(shortcutSource.contains(
-            "stopPasteDestination: .recordingStart"
-        ))
+        // Pass the recording control's destination through. The retired media
+        // shortcut used to override it with the input from recording start.
+        #expect(shortcutSource.contains("stopPasteDestination: stopPasteDestination"))
+        #expect(!shortcutSource.contains("stopPasteDestination: .recordingStart"))
     }
 
     @Test func normalDeliveryLeaseBeginsAfterTargetFreezeAndBeforeSideEffects() throws {
