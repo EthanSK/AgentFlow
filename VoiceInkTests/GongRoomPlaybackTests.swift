@@ -36,7 +36,7 @@ struct GongRoomPlaybackTests {
         #expect(striker.next(from: only, using: &generator)?.hit == 1 - first.hit)
     }
 
-    @Test func brightStrikesNeverGoUpAndSharedRolesAlternate() throws {
+    @Test func brightStrikesNeverGoUpAndRolesPlayTheirOwnRecording() throws {
         let room = try Room()
         defer { room.remove() }
         var generator = SystemRandomNumberGenerator()
@@ -51,8 +51,8 @@ struct GongRoomPlaybackTests {
         var second = Room.wav()
         second[64] ^= 0x3f
         try second.write(to: room.custom)
-        let plan = RecordingSoundPlan(start: [room.usual], stop: [room.usual], volume: 0.65,
-                                      varyPitch: false, alternate: [room.usual: room.custom],
+        let plan = RecordingSoundPlan(start: [room.usual], stop: [room.custom], volume: 0.65,
+                                      varyPitch: false,
                                       cents: [room.usual: 10])
         let speaker = Speaker(room, plan: plan)
         for _ in 0..<5 {
@@ -107,18 +107,19 @@ struct GongRoomPlaybackTests {
         var changes = 0
         let library = RecordingSoundLibrary(folder: folder, defaults: defaults,
                                             gongSource: { room.library }) { changes += 1 }
-        #expect(library.usePicksAndGongs && library.sharedPicks)
-        #expect(library.selection.start == ["gong_A"] && library.selection.stop == ["gong_B"])
+        #expect(library.useStartPicks && library.useStopPicks && library.sharedPicks)
+        #expect(library.selection.start == ["gong_A:A", "gong_A:B"] && library.selection.stop == ["gong_B:A", "gong_B:B"])
         let picks = library.selection
-        library.usePicksAndGongs = false
-        library.usePicksAndGongs = false
+        library.useStartPicks = false
+        library.useStartPicks = false
         #expect(changes == 1)
         library.reload()
         let reopened = RecordingSoundLibrary(folder: folder, defaults: defaults,
                                              gongSource: { room.library }) {}
-        #expect(!reopened.usePicksAndGongs && reopened.selection == picks)
+        #expect(!reopened.useStartPicks && reopened.useStopPicks && reopened.selection == picks)
+        #expect(reopened.activePlan.start.isEmpty && reopened.activePlan.stop.count == 2)
         #expect(try Data(contentsOf: labels) == saved)
-        reopened.usePicksAndGongs = true
+        reopened.useStartPicks = true
         #expect(try room.library.selection().gongs.map(\.id) == ["C"])
         #expect(reopened.selection == picks && reopened.plan == library.plan)
         #expect(defaults.object(forKey: GongRoomExtension.enabledKey) == nil)
@@ -319,7 +320,7 @@ struct GongRoomPlaybackTests {
         try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
         var changes = 0
         let library = RecordingSoundLibrary(folder: folder, defaults: defaults) { changes += 1 }
-        #expect(library.clips.count == 3)
+        #expect(library.clips.count == 6)
         #expect(library.issue != nil)
         #expect(library.plan.start.isEmpty && library.plan.stop.isEmpty)
         var picks = library.selection
@@ -467,37 +468,117 @@ struct GongRoomPlaybackTests {
         }
         try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
         let library = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {}
-        #expect(library.clips.map(\.id) == ["custom", "gong_B", "gong_A", "gong_C", "usual", "escape"])
+        #expect(library.clips.map(\.id) == ["custom", "gong_B:A", "gong_B:B", "gong_A:A", "gong_A:B", "gong_C:A", "gong_C:B", "usual", "escape"])
         try library.star(clips[2], on: false)
-        #expect(library.clips.first?.id == "gong_B")
+        #expect(library.clips.first?.id == "gong_B:A")
         try library.star(clips[2], on: true)
         #expect(library.clips.first?.id == "custom")
         var selection = library.selection
         selection.start.insert("custom")
-        selection.stop.insert("gong_A")
+        selection.stop.insert("gong_A:A")
         #expect(library.apply(selection))
         let stop = try #require(library.plan.stop.first)
         #expect(stop.lastPathComponent == "A-1.wav")
-        #expect(library.plan.alternate[stop]?.lastPathComponent == "A-2.wav")
+        #expect(library.plan.stop.count == 1)
         #expect(library.plan.start.map(\.lastPathComponent) == ["custom.wav"])
         #expect(try room.library.selection().gongs.map(\.id) == ["B"])
-        let gong = try #require(library.clips.first { $0.id == "gong_A" })
+        let gong = try #require(library.clips.first { $0.id == "gong_A:A" })
         try library.star(gong, on: true)
         #expect(try room.library.selection().gongs.map(\.id) == ["B"])
         try library.setSend(gong, on: true)
         #expect(try room.library.selection().gongs.map(\.id) == ["A", "B"])
         try library.star(gong, on: false)
         library.reload()
-        let unstarred = try #require(library.clips.first { $0.id == "gong_A" })
+        let unstarred = try #require(library.clips.first { $0.id == "gong_A:A" })
         #expect(!unstarred.favourite && unstarred.codexSend == true)
         try library.setSend(unstarred, on: false)
         try library.setSend(unstarred, on: true)
-        let selected = try #require(library.clips.first { $0.id == "gong_A" })
+        let selected = try #require(library.clips.first { $0.id == "gong_A:A" })
         #expect(selected.favourite)
         try library.setSend(selected, on: false)
-        #expect(library.clips.first { $0.id == "gong_A" }?.favourite == true)
+        #expect(library.clips.first { $0.id == "gong_A:A" }?.favourite == true)
         #expect(try room.library.selection().gongs.map(\.id) == ["B"])
         #expect(library.selection == selection)
+    }
+
+    @MainActor @Test func recordingSwitchesRestoreTheirOwnAudioSettingsAndLeaveSendAlone() throws {
+        let room = try Room()
+        let suite = "RoleSwitches." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        defaults.set("click.wav", forKey: CustomSoundManager.SoundType.start.filenameKey)
+        defaults.set("custom", forKey: CustomSoundManager.SoundType.start.selectionKey)
+        let changes = NotificationCenter()
+        let manager = CustomSoundManager(defaults: defaults, changes: changes)
+        manager.selectBuiltInSound(.sound2, for: .stop)
+        let library = RecordingSoundLibrary(folder: room.library.folder, defaults: defaults,
+                                            recordingSounds: manager, gongSource: { room.library }) {}
+        try library.setSendEnabled(true)
+        let saved = RecordingSoundSelection(start: ["gong_A:A"], stop: ["gong_A:B"])
+        #expect(library.apply(saved))
+        library.startEnabled = false
+        #expect(manager.soundSelection(for: .start) == .none)
+        #expect(library.stopEnabled && library.sendEnabled)
+        library.stopEnabled = false
+        #expect(!library.startEnabled && !library.stopEnabled && library.sendEnabled)
+        let restored = CustomSoundManager(defaults: defaults, changes: changes)
+        let next = RecordingSoundLibrary(folder: room.library.folder, defaults: defaults,
+                                        recordingSounds: restored, gongSource: { room.library }) {}
+        #expect(!next.startEnabled && !next.stopEnabled && next.sendEnabled)
+        next.startEnabled = true
+        #expect(restored.soundSelection(for: .start) == .custom("click.wav"))
+        #expect(!next.stopEnabled)
+        next.stopEnabled = true
+        #expect(restored.soundSelection(for: .stop) == .builtIn(.sound2))
+        #expect(next.selection == saved)
+        #expect(next.plan.start.first?.lastPathComponent == "A-1.wav")
+        #expect(next.plan.stop.first?.lastPathComponent == "A-2.wav")
+    }
+
+    @MainActor @Test func nativeSendSwitchAndIndependentSoundsSurviveReopening() throws {
+        let room = try Room()
+        let suite = "IndependentSounds." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        let folder = room.library.folder
+        let mode = room.library.sounds.appending(path: ".send-mode.json")
+        let cue = RecordingClip(id: "usual", name: "Tap", source: "fixture", milliseconds: 100,
+                                favourite: false, goodStart: false, goodEnd: false, isNew: false)
+        try JSONEncoder().encode([cue]).write(to: folder.appending(path: "library.json"))
+        try room.star(["A", "C"])
+        defaults.set(false, forKey: "AgentFlowUsePicksAndGongs")
+        func open() -> RecordingSoundLibrary {
+            RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {}
+        }
+        let library = open()
+        #expect(!library.sendEnabled && library.sendAvailable)
+        #expect(!library.useStartPicks && !library.useStopPicks)
+        try library.setSendEnabled(true)
+        #expect(try JSONDecoder().decode(String.self, from: Data(contentsOf: mode)) == "on")
+        #expect(!library.useStartPicks && !library.useStopPicks)
+        let first = try #require(library.clips.first { $0.id == "gong_A:A" })
+        let second = try #require(library.clips.first { $0.id == "gong_A:B" })
+        #expect(second.name == first.name + " V2")
+        try library.setSend(first, on: false)
+        try library.setSend(cue, on: true)
+        #expect(try room.library.selection().sendKeys == ["A:B", "C", "cue:usual"])
+        let reopened = open()
+        #expect(reopened.sendEnabled)
+        #expect(reopened.clips.first { $0.id == first.id }?.codexSend == false)
+        #expect(reopened.clips.first { $0.id == second.id }?.codexSend == true)
+        #expect(reopened.clips.first { $0.id == cue.id }?.codexSend == true)
+        try reopened.setSendEnabled(false)
+        #expect(!open().sendEnabled)
+        #expect(try room.library.selection().sendKeys == ["A:B", "C", "cue:usual"])
+        try reopened.setSend(first, on: true)
+        #expect(try room.library.selection().sendKeys == ["A", "C", "cue:usual"])
+        try Data("broken".utf8).write(to: mode)
+        #expect(!open().sendEnabled)
+        try Data(#""follow""#.utf8).write(to: mode)
+        defaults.set(true, forKey: "AgentFlowUsePicksAndGongs")
+        #expect(open().sendEnabled)
+        try FileManager.default.removeItem(at: mode)
+        #expect(open().sendEnabled)
     }
 
     @MainActor @Test func standaloneSoundEffectsUseTheSharedGongsWithoutAPrivateCatalogue() throws {
@@ -508,15 +589,15 @@ struct GongRoomPlaybackTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let folder = room.library.folder
         let library = RecordingSoundLibrary(folder: folder, defaults: defaults, gongSource: { room.library }) {}
-        #expect(library.clips.count == 3)
+        #expect(library.clips.count == 6)
         #expect(library.plan.start.isEmpty)
         let labels = ["gong_C": ["end"]]
         try JSONEncoder().encode(labels).write(to: folder.appending(path: "ratings.json"))
         library.reload()
         var picks = library.selection
         picks.usePicks(from: library.clips)
-        #expect(picks.stop == ["gong_C"])
-        #expect(library.clips.first { $0.id == "gong_C" }?.favourite == true)
+        #expect(picks.stop == ["gong_C:A", "gong_C:B"])
+        #expect(library.clips.first { $0.id == "gong_C:A" }?.favourite == true)
         #expect(library.selection.stop.isEmpty)
         #expect(try !room.library.selection().hasStars)
     }
@@ -538,7 +619,7 @@ struct GongRoomPlaybackTests {
             continuation.yield(())
         }
         #expect(library.sharedPicks)
-        #expect(library.selection.start == ["gong_A"])
+        #expect(library.selection.start == ["gong_A:A", "gong_A:B"])
         var next = changes.makeAsyncIterator()
         try Data(#"{"gong_A":["star"],"gong_B":["end"]}"#.utf8).write(to: file, options: .atomic)
         _ = await next.next()
@@ -552,7 +633,7 @@ struct GongRoomPlaybackTests {
         #expect(library.plan.varyPitch)
         try room.star(["C"])
         library.reload()
-        #expect(library.clips.first { $0.id == "gong_C" }?.codexSend == true)
+        #expect(library.clips.first { $0.id == "gong_C:A" }?.codexSend == true)
         #expect(library.selection.stop.isEmpty)
     }
 
@@ -609,15 +690,15 @@ struct GongRoomPlaybackTests {
             try JSONEncoder().encode(["amount": amount]).write(to: receipt, options: .atomic)
         }, gongSource: { room.library }, notify: { changes += 1 })
         var edit = library.selection
-        edit.stop = ["gong_B"]
+        edit.stop = ["gong_B:A"]
         try Data(#"{"gong_A":["start","star"],"gong_B":["start","custom"],"unknown":["other"]}"#.utf8)
             .write(to: file, options: .atomic)
         #expect(library.apply(edit))
-        #expect(library.selection.start == ["gong_A", "gong_B"])
-        #expect(library.selection.stop == ["gong_B"])
+        #expect(library.selection.start == ["gong_A:A", "gong_A:B", "gong_B:A", "gong_B:B"])
+        #expect(library.selection.stop == ["gong_B:A"])
         let saved = try JSONDecoder().decode([String: Set<String>].self, from: Data(contentsOf: file))
         #expect(saved["unknown"] == ["other"])
-        #expect(saved["gong_B"] == ["start", "end", "star", "custom"])
+        #expect(saved["gong_B:A"] == ["start", "end", "star", "custom"])
         edit = library.selection
         edit.varyPitch = true
         edit.volume = 0.37
@@ -698,6 +779,7 @@ private struct Room {
         let files = FileManager.default
         try files.createDirectory(at: folder.appending(path: "assets"), withIntermediateDirectories: true)
         try files.createDirectory(at: library.sounds, withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "send_sound.py"))
         let ids = ["A", "B", "C"]
         let tracks: [[String: Any]] = ids.map { id in
             ["id": id, "name": "Gong " + id, "cents": cents,

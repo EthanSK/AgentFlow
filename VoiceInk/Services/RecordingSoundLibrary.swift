@@ -15,14 +15,25 @@ struct RecordingClip: Codable, Hashable, Identifiable, Sendable {
     var codex: Bool? = nil
     var codexSend: Bool? = nil
 
-    var gongID: String? { id.hasPrefix("gong_") ? String(id.dropFirst(5)) : nil }
+    var gongID: String? {
+        guard id.hasPrefix("gong_") else { return nil }
+        return String(id.dropFirst(5).prefix { $0 != ":" })
+    }
+    var gongHit: Int { id.hasSuffix(":B") ? 1 : 0 }
+
+    /// A previous selection covered both takes. Expand it in memory without writing
+    /// anything on upgrade. New choices use stable IDs, independent of names. — GPT-6.3 Astra
+    static func expanded(_ id: String) -> [String] {
+        guard id.hasPrefix("gong_"), !id.contains(":") else { return [id] }
+        return [id + ":A", id + ":B"]
+    }
 
     /// Ethan's “starred and have a checkbox ticked” come first, then the whole Gong Room.
     /// A star on its own stays at the bottom, even when the list reloads. — GPT-6.3 Astra
     func rank(in chosen: RecordingSoundSelection) -> Int {
         if gongID != nil { return favourite ? 1 : 2 }
         if !favourite { return 3 }
-        return goodStart || goodEnd || codex == true || chosen.start.contains(id) || chosen.stop.contains(id) ? 0 : 4
+        return goodStart || goodEnd || codexSend == true || codex == true || chosen.start.contains(id) || chosen.stop.contains(id) ? 0 : 4
     }
 }
 
@@ -41,11 +52,10 @@ struct RecordingSoundSelection: Codable, Equatable, Sendable {
 }
 
 struct RecordingSoundPlan: Equatable, Sendable {
-    let start: [URL]
-    let stop: [URL]
+    var start: [URL]
+    var stop: [URL]
     let volume: Double
     let varyPitch: Bool
-    var alternate: [URL: URL] = [:]
     var cents: [URL: Int] = [:]
     var upper: [URL: Int] = [:]
 }
@@ -98,7 +108,6 @@ final class RecordingSoundLibrary: ObservableObject {
     static let shared = RecordingSoundLibrary(gongSource: { GongRoomExtension.shared.library })
     private let gongSource: () -> GongRoomLibrary?
     private var paths: [String: URL] = [:]
-    private var alternate: [URL: URL] = [:]
     private var cents: [URL: Int] = [:]
     private var upper: [URL: Int] = [:]
     private var room: GongRoomLibrary?
@@ -112,21 +121,67 @@ final class RecordingSoundLibrary: ObservableObject {
     @Published private(set) var pendingMatch: Int?
     private var matchWriter: Task<Bool, Never>?
     private var baseClips: [RecordingClip] = []
-    private var lastPreview: [URL: URL] = [:]
-    @Published private(set) var comparison: (id: String, strike: GongPreviewStrike)?
+    @Published private(set) var previewingID: String?
     @Published var previewFailed = false
-    private var comparisonID: UUID?
+    private var previewToken: UUID?
     private static let key = "AgentFlowRecordingSoundSelection"
-    private static let usePicksKey = "AgentFlowUsePicksAndGongs"
-    // Gong Room reads this same key before a Codex send. “Turn it off for now”
-    // keeps all recording picks and send stars for when it’s back on. — GPT-6.3 Astra
-    @Published var usePicksAndGongs: Bool {
+    private static let legacyPicksKey = "AgentFlowUsePicksAndGongs"
+    private static let startKey = "AgentFlowUseStartPicks"
+    private static let stopKey = "AgentFlowUseStopPicks"
+
+    // Audio Settings already owns None, built-in and custom. Switching a role off
+    // must never erase its list or change what the other two roles play. — GPT-6.3 Astra
+    private let recordingSounds: CustomSoundManager
+    var startEnabled: Bool {
+        get { recordingSounds.isSoundEnabled(for: .start) }
+        set { recordingSounds.setEnabled(newValue, for: .start) }
+    }
+    var stopEnabled: Bool {
+        get { recordingSounds.isSoundEnabled(for: .stop) }
+        set { recordingSounds.setEnabled(newValue, for: .stop) }
+    }
+    @Published var useStartPicks: Bool {
         didSet {
-            guard oldValue != usePicksAndGongs else { return }
-            defaults.set(usePicksAndGongs, forKey: Self.usePicksKey)
-            notify()
+            if useStartPicks != oldValue { defaults.set(useStartPicks, forKey: Self.startKey); notify() }
         }
     }
+    @Published var useStopPicks: Bool {
+        didSet {
+            if useStopPicks != oldValue { defaults.set(useStopPicks, forKey: Self.stopKey); notify() }
+        }
+    }
+    @Published private(set) var sendEnabled = false
+    @Published private(set) var sendAvailable = false
+    private var sendFile: URL? { room?.sounds.appending(path: ".send-mode.json") }
+    private var soundsObserver: AnyCancellable?
+
+    /// The hook checks this same file on the next message even if both apps are closed.
+    /// Only legacy "follow" reads the old shared choice. Never enable a corrupt mode. — GPT-6.3 Astra
+    private func readSendMode() {
+        guard let url = sendFile else { sendEnabled = false; return }
+        do {
+            let info = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
+            guard info.isSymbolicLink == false, info.isRegularFile == true,
+                  (1...64).contains(info.fileSize ?? 0) else { throw CocoaError(.fileReadCorruptFile) }
+            let mode = try JSONDecoder().decode(String.self, from: Data(contentsOf: url))
+            switch mode {
+            case "on": sendEnabled = true
+            case "off": sendEnabled = false
+            case "follow": sendEnabled = defaults.object(forKey: Self.legacyPicksKey) as? Bool ?? true
+            default: sendEnabled = false
+            }
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+            sendEnabled = defaults.object(forKey: Self.legacyPicksKey) as? Bool ?? true
+        } catch { sendEnabled = false }
+    }
+
+    func setSendEnabled(_ enabled: Bool) throws {
+        guard sendAvailable, let url = sendFile else { throw CocoaError(.fileNoSuchFile) }
+        try JSONEncoder().encode(enabled ? "on" : "off").write(to: url, options: .atomic)
+        readSendMode()
+        guard sendEnabled == enabled else { throw CocoaError(.fileWriteUnknown) }
+    }
+
     private let defaults: UserDefaults
     private let folder: URL
     private let notify: () -> Void
@@ -136,21 +191,30 @@ final class RecordingSoundLibrary: ObservableObject {
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "AgentFlow/Recording Sounds"),
          defaults: UserDefaults = .standard,
+         recordingSounds: CustomSoundManager = .shared,
          writeMatch: @escaping (Int) async throws -> Void = SoundMatchingRequest.save,
          gongSource: @escaping () -> GongRoomLibrary? = { nil },
          notify: @escaping () -> Void = {
              NotificationCenter.default.post(name: Notification.Name("CustomSoundsChanged"), object: nil)
          }) {
+        self.recordingSounds = recordingSounds
         self.writeMatch = writeMatch
         self.gongSource = gongSource
         self.folder = folder
         self.defaults = defaults
         self.notify = notify
-        usePicksAndGongs = defaults.object(forKey: Self.usePicksKey) as? Bool ?? true
+        let legacy = defaults.object(forKey: Self.legacyPicksKey) as? Bool ?? true
+        useStartPicks = defaults.object(forKey: Self.startKey) as? Bool ?? legacy
+        useStopPicks = defaults.object(forKey: Self.stopKey) as? Bool ?? legacy
         if let data = defaults.data(forKey: Self.key),
            let saved = try? JSONDecoder().decode(RecordingSoundSelection.self, from: data),
            (0...1).contains(saved.volume) {
             selection = saved
+            selection.start = Set(saved.start.flatMap(RecordingClip.expanded))
+            selection.stop = Set(saved.stop.flatMap(RecordingClip.expanded))
+        }
+        soundsObserver = recordingSounds.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
         }
         loadCatalog()
     }
@@ -188,9 +252,8 @@ final class RecordingSoundLibrary: ObservableObject {
     /// The web picker atomically replaces files. Watch their parent directories,
     /// so a second edit still reaches playback with Settings closed. — GPT-6.3 Astra
     private func observePicker() {
-        guard sharedPicks else { return }
         let assets = room?.folder.appending(path: "assets")
-        let paths = [ratingsFile, pitchFile, matchFile, renderedFile,
+        let paths = [ratingsFile, pitchFile, matchFile, renderedFile, sendFile,
                      assets?.appending(path: "stars.json"), assets?.appending(path: "rotation.json")].compactMap { $0 }
         guard paths != observedPaths else { return }
         observedPaths = paths
@@ -336,14 +399,19 @@ final class RecordingSoundLibrary: ObservableObject {
         guard try ratingsFile.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        return try JSONDecoder().decode([String: Set<String>].self, from: Data(contentsOf: ratingsFile))
+        let saved = try JSONDecoder().decode([String: Set<String>].self, from: Data(contentsOf: ratingsFile))
+        var labels = saved
+        for (key, tags) in saved where key.hasPrefix("gong_") && !key.contains(":") {
+            labels.removeValue(forKey: key)
+            for take in RecordingClip.expanded(key) where labels[take] == nil { labels[take] = tags }
+        }
+        return labels
     }
 
-    /// Keep both gong takes under one namespaced ID. “N01” already names a short cue.
-    /// Never send a ten-second strike through the three-second user WAV importer. — GPT-6.3 Astra
+    /// “Separate A and B” applies to preview, favourites, Start, Stop and Codex send.
+    /// Long gongs keep their own WAVs and per-take pitch limits. — GPT-6.3 Astra
     private func loadCatalog() {
         paths = [:]
-        alternate = [:]
         cents = [:]
         upper = [:]
         var combined = loadShortSounds()
@@ -351,23 +419,29 @@ final class RecordingSoundLibrary: ObservableObject {
         connectPicker()
         observePicker()
         refreshMatching()
-        if let room, let all = try? room.selection(all: true), let chosen = try? room.selection() {
-            let shared = Set(chosen.gongs.map(\.id))
+        sendAvailable = false
+        readSendMode()
+        if let room, let all = try? room.selection(all: true) {
+            sendAvailable = room.hasSendIntegration
+            for index in combined.indices {
+                combined[index].codexSend = all.sendKeys.contains("cue:" + combined[index].id)
+            }
             for gong in all.gongs {
-                let id = "gong_" + gong.id
-                let first = room.sound(for: gong.strikes[0])
-                let second = room.sound(for: gong.strikes[1])
-                paths[id] = first
-                alternate[first] = second
-                cents[first] = gong.cents
-                upper[first] = gong.strikes[0].upCents
-                upper[second] = gong.strikes[1].upCents
-                let source = ["Gong Room", gong.maker, gong.subtitle].compactMap { $0 }.joined(separator: " · ")
-                let duration = min(60, max(0, gong.strikes[0].duration ?? 0))
-                combined.append(RecordingClip(id: id, name: gong.name, source: source,
-                    milliseconds: Int(duration * 1000), favourite: chosen.hasStars && shared.contains(gong.id),
-                    goodStart: false, goodEnd: false, isNew: false,
-                    codexSend: chosen.hasStars && shared.contains(gong.id)))
+                let source = [gong.maker, gong.subtitle].compactMap { $0 }.joined(separator: " · ")
+                for (index, strike) in gong.strikes.enumerated() {
+                    let key = GongRoomLibrary.key(gong.id, hit: index)
+                    let id = "gong_" + key
+                    let url = room.sound(for: strike)
+                    paths[id] = url
+                    cents[url] = gong.cents
+                    upper[url] = strike.upCents
+                    let duration = min(60, max(0, strike.duration ?? 0))
+                    let selected = all.sendKeys.contains(gong.id) || all.sendKeys.contains(key)
+                    combined.append(RecordingClip(id: id, name: index == 0 ? gong.name : gong.name + " V2",
+                        source: source, milliseconds: Int(duration * 1000),
+                        favourite: all.hasStars && selected, goodStart: false, goodEnd: false,
+                        isNew: false, codexSend: selected))
+                }
             }
         }
         do {
@@ -411,11 +485,13 @@ final class RecordingSoundLibrary: ObservableObject {
     /// Only “Codex send” edits the shared Gong Room rotation. Choosing any use
     /// adds a favourite. Removing a use leaves the favourite alone. — GPT-6.3 Astra
     func setSend(_ clip: RecordingClip, on: Bool) throws {
-        guard let id = clip.gongID, let room else { throw CocoaError(.fileNoSuchFile) }
+        guard let room, sendAvailable, clips.contains(where: { $0.id == clip.id }) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
         try editRating(clip) { tags in
             if on { tags.remove("unstarred") }
             if !tags.contains("unstarred") && (on || clip.codexSend == true) { tags.insert("star") }
-            try room.setStar(id, to: on)
+            try room.setStar(clip.gongID ?? clip.id, to: on, hit: clip.gongHit, cue: clip.gongID == nil)
         }
     }
 
@@ -471,7 +547,15 @@ final class RecordingSoundLibrary: ObservableObject {
         RecordingSoundPlan(start: clips.filter { selection.start.contains($0.id) }.map(file),
                            stop: clips.filter { selection.stop.contains($0.id) }.map(file),
                            volume: selection.volume, varyPitch: selection.varyPitch,
-                           alternate: alternate, cents: cents, upper: upper)
+                           cents: cents, upper: upper)
+    }
+
+    /// Apply the two source choices independently without touching saved selections. — GPT-6.3 Astra
+    var activePlan: RecordingSoundPlan {
+        var result = plan
+        if !useStartPicks { result.start = [] }
+        if !useStopPicks { result.stop = [] }
+        return result
     }
 
     func apply(_ value: RecordingSoundSelection) -> Bool {
@@ -501,58 +585,42 @@ final class RecordingSoundLibrary: ObservableObject {
         return true
     }
 
+    /// Each row is a single sound. Starting another preview interrupts this one.
+    /// A late delegate callback cannot clear a newer preview of the same row. — GPT-6.3 Astra
     func preview(_ clip: RecordingClip) {
+        if previewingID == clip.id { stopPreview(); return }
         guard clips.contains(clip) else { return }
-        stopComparison()
-        let first = file(clip)
-        let url = lastPreview[first] == first ? (alternate[first] ?? first) : first
-        lastPreview[first] = url
-        SoundManager.shared.previewRecordingSound(url, selection: selection, gongCents: cents[first], upper: upper[url])
-    }
-
-    /// “Play all variations on each row” compares the two original strikes. Leave the
-    /// next single preview and the recording and send rotations alone. — GPT-6.3 Astra
-    func compare(_ clip: RecordingClip) {
-        if comparison?.id == clip.id { stopComparison(); return }
-        let first = file(clip)
-        guard clips.contains(clip), let second = alternate[first], let limit = cents[first] else { return }
+        let url = file(clip)
         let token = UUID()
-        comparisonID = token
-        comparison = (clip.id, .first)
-        SoundManager.shared.compareStrikes(first, second, volume: selection.volume, cents: limit) { [weak self] event in
-            guard let self, self.comparisonID == token else { return }
-            switch event {
-            case .second: self.comparison = (clip.id, .second)
-            case .finished, .failed:
-                self.comparisonID = nil
-                self.comparison = nil
-                if event == .failed { self.previewFailed = true }
-            }
+        previewToken = token
+        previewingID = clip.id
+        previewFailed = false
+        SoundManager.shared.previewRecordingSound(url, selection: selection, gongCents: cents[url],
+                                                  upper: upper[url]) { [weak self] success in
+            guard let self, self.previewToken == token else { return }
+            self.previewToken = nil
+            self.previewingID = nil
+            self.previewFailed = !success
         }
     }
 
-    func stopComparison() {
-        guard comparisonID != nil else { return }
-        comparisonID = nil
-        comparison = nil
+    func stopPreview() {
+        guard previewToken != nil else { return }
+        previewToken = nil
+        previewingID = nil
         SoundManager.shared.stopSoundPreview()
     }
 }
-
-enum GongPreviewStrike { case first, second }
-enum GongPreviewEvent: Sendable { case second, finished, failed }
 
 /// Only touched on the existing playback queue. Prepare one player for each
 /// role ahead of time so a microphone start never waits for disk or decoding.
 final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
     private struct Hit {
         let url: URL
-        let take: URL
         let player: AVAudioPlayer
         let length: SoundLength?
     }
     private var startLength: SoundLength?
-    private var lastTake: [URL: URL] = [:]
     private var plan: RecordingSoundPlan?
     private var loaded: [Bool: Hit] = [:]
     private var last: [Bool: URL] = [:]
@@ -560,8 +628,7 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
     // for the next recording. Give each its own voice, bounded to one per role.
     private var playing: [Bool: AVAudioPlayer] = [:]
     private var preview: AVAudioPlayer?
-    private var nextPreview: AVAudioPlayer?
-    private var onComparison: ((GongPreviewEvent) -> Void)?
+    private var previewEnded: ((Bool) -> Void)?
     private let queue: DispatchQueue
     private let ring: (AVAudioPlayer) -> Bool
 
@@ -591,19 +658,11 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         let previous = last[start]
         // Always try a new sound before repeating, even if one file is damaged.
         for url in urls.shuffled().sorted(by: { $0 != previous && $1 == previous }) {
-            var takes = [url]
-            if let other = plan.alternate[url] {
-                takes.append(other)
-                if lastTake[url] == url || (lastTake[url] == nil && Bool.random()) { takes.reverse() }
-            }
-            for take in takes {
-                let length = start ? startLength : nil
-                if let player = load(take, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[url],
-                                     upper: plan.upper[take],
-                                     start: start, length: length) {
-                    loaded[start] = Hit(url: url, take: take, player: player, length: length)
-                    return
-                }
+            let length = start ? startLength : nil
+            if let player = load(url, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[url],
+                                 upper: plan.upper[url], start: start, length: length) {
+                loaded[start] = Hit(url: url, player: player, length: length)
+                return
             }
         }
     }
@@ -625,50 +684,30 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         return player
     }
 
-    func audition(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil) {
+    func audition(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil,
+                  ended: @escaping (Bool) -> Void = { _ in }) {
         stopPreview()
-        preview = load(url, volume: selection.volume, varyPitch: selection.varyPitch, gongCents: gongCents, upper: upper)
-        if let preview { _ = ring(preview) }
+        guard let sound = load(url, volume: selection.volume, varyPitch: selection.varyPitch,
+                               gongCents: gongCents, upper: upper) else { ended(false); return }
+        preview = sound
+        previewEnded = ended
+        sound.delegate = self
+        if !ring(sound) { stopPreview(false) }
     }
 
-    func compare(_ first: URL, _ second: URL, volume: Double, cents: Int,
-                 change: @escaping (GongPreviewEvent) -> Void) {
-        stopPreview()
-        guard let a = load(first, volume: volume, varyPitch: false, gongCents: cents),
-              let b = load(second, volume: volume, varyPitch: false, gongCents: cents) else {
-            change(.failed)
-            return
-        }
-        onComparison = change
-        nextPreview = b
-        preview = a
-        a.delegate = self
-        if !ring(a) { stopPreview(.failed) }
-    }
-
-    func stopPreview(_ event: GongPreviewEvent = .finished) {
+    func stopPreview(_ success: Bool = true) {
         preview?.delegate = nil
         preview?.stop()
         preview = nil
-        nextPreview = nil
-        let notify = onComparison
-        onComparison = nil
-        notify?(event)
+        let ended = previewEnded
+        previewEnded = nil
+        ended?(success)
     }
 
-    /// Wait for the actual end of A. A late callback from a stopped or replaced
-    /// preview must never start B over another sound. — GPT-6.3 Astra
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         queue.async { [weak self] in
-            guard let self, self.preview === player, self.onComparison != nil else { return }
-            guard flag else { self.stopPreview(.failed); return }
-            guard let next = self.nextPreview else { self.stopPreview(); return }
-            player.delegate = nil
-            self.nextPreview = nil
-            self.preview = next
-            next.delegate = self
-            guard self.ring(next) else { self.stopPreview(.failed); return }
-            self.onComparison?(.second)
+            guard let self, self.preview === player else { return }
+            self.stopPreview(flag)
         }
     }
 
@@ -701,23 +740,17 @@ final class RecordingSoundPlayer: NSObject, AVAudioPlayerDelegate {
         // — Claude Opus 5.6
         var player = hit.player
         if hit.length != length,
-           let fitted = load(hit.take, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[hit.url],
-                             upper: plan.upper[hit.take],
+           let fitted = load(hit.url, volume: plan.volume, varyPitch: plan.varyPitch, gongCents: plan.cents[hit.url],
+                             upper: plan.upper[hit.url],
                              start: start, length: length) {
             player = fitted
         }
         guard ring(player) else { return .unavailable }
         playing.updateValue(player, forKey: start)?.stop()
         last[start] = hit.url
-        lastTake[hit.url] = hit.take
-        // Start and End can share one gong. Both voices preload before either
-        // plays, so invalidate a duplicate take only after the first is accepted.
-        if plan.alternate[hit.url] != nil, loaded[!start]?.take == hit.take {
-            prepareNext(start: !start)
-        }
         fadeLongSound(start: !start)
         if start {
-            openingNeedsFade = plan.alternate[hit.url] != nil && GongRoomPlayer.needsStartFade(player, length: length)
+            openingNeedsFade = plan.cents[hit.url] != nil && GongRoomPlayer.needsStartFade(player, length: length)
         }
         if start && openingNeedsFade {
             queue.asyncAfter(deadline: .now() + GongRoomPlayer.startRing) { [weak self, weak player] in

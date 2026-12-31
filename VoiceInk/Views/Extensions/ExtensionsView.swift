@@ -7,144 +7,71 @@ struct ExtensionsView: View {
     var body: some View { RecordingSoundsView() }
 }
 
-struct GongRoomSettings: View {
+/// Where the gongs are kept. Turning sounds on or off and choosing them all happens in Sound
+/// Effects, so nothing here changes what plays except picking another folder. — Claude Opus 5.6
+struct GongRoomFolder: View {
     @ObservedObject var gongRoom: GongRoomExtension
-    @State private var choseWrongFolder = false
 
     var body: some View {
-        header
-        if gongRoom.installing {
-            ProgressView("Setting up Gong Room…").controlSize(.small)
-        } else if let status = gongRoom.status {
-            switch status {
-            case .ready(let playing, let total, let hasStars):
-                gongRows(playing: playing, total: total, hasStars: hasStars)
-            case .needsUnpacking:
-                installRow
-            case .unreadable:
-                unreadableRow
-            case .notInstalled:
-                installRow
-            }
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 14) {
-            Button {
-                SoundManager.shared.strikeGong()
-            } label: {
-                GongFace(strikes: gongRoom.strikes, lit: gongRoom.enabled)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(SurfActionStyle())
-            .disabled(!gongRoom.hasGongs)
-            .help(gongRoom.hasGongs ? "Play a gong" : "")
-            .accessibilityLabel("Play a gong")
-            .accessibilityIdentifier("gongRoom.play")
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Gong Room")
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
-                    .accessibilityAddTraits(.isHeader)
-                Text("Play a gong for Start or Stop if you haven’t picked a sound. Requires “Use picks and gongs”.")
-                    .settingsDescription()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Someone can always turn it off, even after deleting Gong Room.
-            Toggle("Gong Room", isOn: Binding(get: { gongRoom.enabled }, set: { gongRoom.setEnabled($0) }))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .help("Use a random gong for empty selections. This doesn’t change your chosen sounds or Codex.")
-                .accessibilityIdentifier("extension.gongRoom")
-        }
-        .padding(.vertical, 4)
-    }
-
-    @ViewBuilder
-    private func gongRows(playing: Int, total: Int, hasStars: Bool) -> some View {
-        LabeledContent("Gongs") {
-            HStack(spacing: 10) {
-                Text(hasStars ? "\(playing) of \(total) selected" : "\(playing) until you choose your own")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-        }
-
-        // Always here, so the rows below don't jump after the first gong.
-        LabeledContent("Last gong") {
-            Text(verbatim: gongRoom.lastGong ?? String(localized: "None yet"))
-        }
-
-        Text("Gong Room uses the gongs you choose for Codex send. Start and Stop only change Agent Flow.")
-            .settingsDescription()
-        if gongRoom.enabled && playing == 0 {
-            Text("Choose a gong for Codex send to hear it here.").settingsDescription()
-        }
-        DisclosureGroup("About Gong Room") {
-            HStack {
-                Link("Gong Room website", destination: GongRoomLinks.website)
-                Spacer()
-                chooseFolderButton
-            }
-            folderWarning
-        }
-    }
-
-    @ViewBuilder
-    private var installRow: some View {
-        if gongRoom.enabled {
-            Text("Agent Flow couldn’t set up Gong Room. Your usual recording sounds still work.")
-                .settingsDescription()
-            HStack {
-                chooseFolderButton
-                Spacer()
-                checkAgainButton
-            }
-            folderWarning
-        } else {
-            Text("Turn on Gong Room to set it up automatically.").settingsDescription()
-        }
-    }
-
-    private var unreadableRow: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Agent Flow couldn’t read Gong Room’s list of gongs, so your usual sounds play. Update Gong Room or choose another copy.")
-                .settingsDescription()
-            if let library = gongRoom.library {
-                Text(verbatim: library.folder.path)
+            Text("Gong Room")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if let folder = gongRoom.library?.folder {
+                Text(verbatim: (folder.path as NSString).abbreviatingWithTildeInPath)
                     .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
                     .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("gongRoom.folder")
+            } else {
+                Text("No folder found").settingsDescription()
             }
-            HStack {
-                chooseFolderButton
-                Spacer()
-                checkAgainButton
-            }
-            folderWarning
+            GongRoomFolderButton(gongRoom: gongRoom)
         }
-        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Sits above the list only while gongs are missing. The other sounds keep working, so this
+/// never blocks the page. — Claude Opus 5.6
+struct GongRoomNotice: View {
+    @ObservedObject var gongRoom: GongRoomExtension
+
+    var body: some View {
+        if gongRoom.installing {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                Text("Setting up gongs…").settingsDescription()
+            }
+        } else {
+            HStack(spacing: 10) {
+                Text(message).settingsDescription()
+                Spacer(minLength: 0)
+                Button("Check Again") { gongRoom.setupIfNeeded() }
+                    .accessibilityIdentifier("gongRoom.checkAgain")
+                GongRoomFolderButton(gongRoom: gongRoom)
+            }
+            .controlSize(.small)
+        }
     }
 
-    private var chooseFolderButton: some View {
-        Button("Choose Folder…", systemImage: "folder", action: chooseFolder)
+    private var message: LocalizedStringKey {
+        switch gongRoom.status {
+        case .unreadable: "Agent Flow couldn’t read the gongs. Your other sounds still work."
+        case .needsUnpacking: "Some gongs can’t play because their files are missing."
+        case .notInstalled, .ready, nil: "Agent Flow couldn’t set up the gongs. Your other sounds still work."
+        }
+    }
+}
+
+private struct GongRoomFolderButton: View {
+    let gongRoom: GongRoomExtension
+
+    var body: some View {
+        Button("Choose Folder…", action: chooseFolder)
             .help("Use a Gong Room you keep somewhere else.")
-    }
-
-    private var checkAgainButton: some View {
-        Button("Check Again", systemImage: "arrow.clockwise") { gongRoom.setupIfNeeded() }
-            .accessibilityIdentifier("gongRoom.checkAgain")
-    }
-
-    @ViewBuilder
-    private var folderWarning: some View {
-        if choseWrongFolder {
-            Text("That folder isn’t Gong Room. Choose the one with SKILL.md inside.")
-                .font(.system(size: 12))
-                .foregroundStyle(AppTheme.Status.error)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+            .accessibilityIdentifier("gongRoom.chooseFolder")
     }
 
     private func chooseFolder() {
@@ -157,8 +84,13 @@ struct GongRoomSettings: View {
         // Agent skills live in hidden folders such as ~/.codex.
         panel.showsHiddenFiles = true
         panel.begin { response in
-            guard response == .OK, let folder = panel.url else { return }
-            choseWrongFolder = !gongRoom.choose(folder)
+            guard response == .OK, let folder = panel.url, !gongRoom.choose(folder) else { return }
+            // The popover closes when the folder chooser opens, so a message inside it would
+            // never be seen. — Claude Opus 5.6
+            let alert = NSAlert()
+            alert.messageText = String(localized: "That folder isn’t Gong Room.")
+            alert.informativeText = String(localized: "Choose the one with SKILL.md inside.")
+            alert.runModal()
         }
     }
 }

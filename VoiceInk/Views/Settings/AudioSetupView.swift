@@ -40,7 +40,6 @@ struct AudioSetupView: View {
                 .help("Sound effects come back when you connect power and an external display. The recorder speaker button overrides this until you dock or undock.")
                 .accessibilityIdentifier("soundEffects.muteWhenUndocked")
                 CustomSoundSettingsView()
-                RecordingPicksToggle(library: .shared)
                 RecordingSoundsRow()
             } header: {
                 Text("Sound Effects")

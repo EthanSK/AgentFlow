@@ -3,7 +3,9 @@ import AVFoundation
 import SwiftUI
 
 class CustomSoundManager: ObservableObject {
-    static let shared = CustomSoundManager()
+    static let shared = CustomSoundManager(defaults: .standard)
+    private let defaults: UserDefaults
+    private let changes: NotificationCenter
 
     enum BuiltInSound: String, CaseIterable, Identifiable {
         case sound1
@@ -100,11 +102,11 @@ class CustomSoundManager: ObservableObject {
     }
 
     private var startBuiltInSound: BuiltInSound {
-        didSet { UserDefaults.standard.set(startBuiltInSound.rawValue, forKey: SoundType.start.builtInSoundKey) }
+        didSet { defaults.set(startBuiltInSound.rawValue, forKey: SoundType.start.builtInSoundKey) }
     }
 
     private var stopBuiltInSound: BuiltInSound {
-        didSet { UserDefaults.standard.set(stopBuiltInSound.rawValue, forKey: SoundType.stop.builtInSoundKey) }
+        didSet { defaults.set(stopBuiltInSound.rawValue, forKey: SoundType.stop.builtInSoundKey) }
     }
 
     private var customStartSoundFilename: String? {
@@ -117,32 +119,34 @@ class CustomSoundManager: ObservableObject {
 
     private func updateFilenameInUserDefaults(filename: String?, for type: SoundType) {
         if let filename = filename {
-            UserDefaults.standard.set(filename, forKey: type.filenameKey)
+            defaults.set(filename, forKey: type.filenameKey)
         } else {
-            UserDefaults.standard.removeObject(forKey: type.filenameKey)
+            defaults.removeObject(forKey: type.filenameKey)
         }
     }
 
-    private init() {
-        let savedStartBuiltInSound = Self.savedBuiltInSound(for: .start)
-        let savedStopBuiltInSound = Self.savedBuiltInSound(for: .stop)
-        let savedStartFilename = UserDefaults.standard.string(forKey: SoundType.start.filenameKey)
-        let savedStopFilename = UserDefaults.standard.string(forKey: SoundType.stop.filenameKey)
-        let legacySoundFeedbackEnabled = UserDefaults.standard.object(forKey: "isSoundFeedbackEnabled")
-            .map { _ in UserDefaults.standard.bool(forKey: "isSoundFeedbackEnabled") }
+    init(defaults: UserDefaults, changes: NotificationCenter = .default) {
+        self.defaults = defaults
+        self.changes = changes
+        let savedStartBuiltInSound = Self.savedBuiltInSound(for: .start, defaults: defaults)
+        let savedStopBuiltInSound = Self.savedBuiltInSound(for: .stop, defaults: defaults)
+        let savedStartFilename = defaults.string(forKey: SoundType.start.filenameKey)
+        let savedStopFilename = defaults.string(forKey: SoundType.stop.filenameKey)
+        let legacySoundFeedbackEnabled = defaults.object(forKey: "isSoundFeedbackEnabled")
+            .map { _ in defaults.bool(forKey: "isSoundFeedbackEnabled") }
 
         self.startBuiltInSound = savedStartBuiltInSound
         self.stopBuiltInSound = savedStopBuiltInSound
         self.customStartSoundFilename = savedStartFilename
         self.customStopSoundFilename = savedStopFilename
         self.startSoundSelection = Self.savedSoundSelection(
-            for: .start,
+            defaults: defaults, for: .start,
             builtInSound: savedStartBuiltInSound,
             customFilename: savedStartFilename,
             legacySoundFeedbackEnabled: legacySoundFeedbackEnabled
         )
         self.stopSoundSelection = Self.savedSoundSelection(
-            for: .stop,
+            defaults: defaults, for: .stop,
             builtInSound: savedStopBuiltInSound,
             customFilename: savedStopFilename,
             legacySoundFeedbackEnabled: legacySoundFeedbackEnabled
@@ -154,12 +158,12 @@ class CustomSoundManager: ObservableObject {
     }
 
     private static func savedSoundSelection(
-        for type: SoundType,
+        defaults: UserDefaults, for type: SoundType,
         builtInSound: BuiltInSound,
         customFilename: String?,
         legacySoundFeedbackEnabled: Bool?
     ) -> SoundSelection {
-        switch UserDefaults.standard.string(forKey: type.selectionKey) {
+        switch defaults.string(forKey: type.selectionKey) {
         case "none":
             return .none
         case "custom":
@@ -174,8 +178,8 @@ class CustomSoundManager: ObservableObject {
         }
     }
 
-    private static func savedBuiltInSound(for type: SoundType) -> BuiltInSound {
-        if let rawValue = UserDefaults.standard.string(forKey: type.builtInSoundKey),
+    private static func savedBuiltInSound(for type: SoundType, defaults: UserDefaults) -> BuiltInSound {
+        if let rawValue = defaults.string(forKey: type.builtInSoundKey),
            let sound = BuiltInSound(rawValue: rawValue) {
             return sound
         }
@@ -253,10 +257,23 @@ class CustomSoundManager: ObservableObject {
     }
 
     private func saveSoundSelection(_ selection: SoundSelection, for type: SoundType) {
-        UserDefaults.standard.set(selection.storageValue, forKey: type.selectionKey)
+        defaults.set(selection.storageValue, forKey: type.selectionKey)
+    }
+
+    /// The Sound Effects switches and Audio Settings’ None are the same choice.
+    /// Remember which kind to restore, even if an older custom file also exists. — GPT-6.3 Astra
+    func setEnabled(_ enabled: Bool, for type: SoundType) {
+        guard isSoundEnabled(for: type) != enabled else { return }
+        if !enabled { selectNoSound(for: type) }
+        else if defaults.bool(forKey: type.selectionKey + "RestoreCustom"),
+                getSoundDisplayName(for: type) != nil { useCustomSound(for: type) }
+        else { selectBuiltInSound(storedBuiltInSound(for: type), for: type) }
     }
 
     func selectNoSound(for type: SoundType) {
+        if isSoundEnabled(for: type) {
+            defaults.set(soundSelection(for: type).isCustom, forKey: type.selectionKey + "RestoreCustom")
+        }
         switch type {
         case .start:
             startSoundSelection = .none
@@ -330,7 +347,7 @@ class CustomSoundManager: ObservableObject {
     }
 
     private func notifyCustomSoundsChanged() {
-        NotificationCenter.default.post(name: NSNotification.Name("CustomSoundsChanged"), object: nil)
+        changes.post(name: NSNotification.Name("CustomSoundsChanged"), object: nil)
     }
 
     func getSoundDisplayName(for type: SoundType) -> String? {

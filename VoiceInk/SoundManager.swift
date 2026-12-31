@@ -86,27 +86,26 @@ class SoundManager: ObservableObject {
         let customSoundManager = CustomSoundManager.shared
         RecordingSoundLibrary.shared.refreshRoomIfNeeded()
         SoundLengths.shared.refresh()
+        let library = RecordingSoundLibrary.shared
+        let active = library.activePlan
         playbackEngine.setup(
             defaultStartURL: customSoundManager.builtInSoundURL(for: .start),
             defaultStopURL: customSoundManager.builtInSoundURL(for: .stop),
             defaultEscURL: CustomSoundManager.BuiltInSound.sound7.bundleURL,
             customStartURL: customSoundManager.getCustomSoundURL(for: .start),
             customStopURL: customSoundManager.getCustomSoundURL(for: .stop),
-            gongRoom: GongRoomExtension.shared.activeLibrary,
-            recordingSounds: RecordingSoundLibrary.shared.plan,
-            usePicksAndGongs: RecordingSoundLibrary.shared.usePicksAndGongs,
+            gongRoom: nil,
+            recordingSounds: active,
+            usePicksAndGongs: !active.start.isEmpty || !active.stop.isEmpty,
+            useStartPicks: !active.start.isEmpty, useStopPicks: !active.stop.isEmpty,
             startLength: SoundLengths.shared.start
         )
     }
 
-    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil) {
-        playbackEngine.previewRecordingSound(url, selection: selection, gongCents: gongCents, upper: upper)
-    }
-
-    func compareStrikes(_ first: URL, _ second: URL, volume: Double, cents: Int,
-                        change: @escaping @MainActor @Sendable (GongPreviewEvent) -> Void) {
-        playbackEngine.compareStrikes(first, second, volume: volume, cents: cents) { event in
-            DispatchQueue.main.async { change(event) }
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil,
+                               ended: @escaping @MainActor @Sendable (Bool) -> Void) {
+        playbackEngine.previewRecordingSound(url, selection: selection, gongCents: gongCents, upper: upper) { ok in
+            DispatchQueue.main.async { ended(ok) }
         }
     }
 
@@ -116,20 +115,19 @@ class SoundManager: ObservableObject {
         setupSounds()
     }
 
-    // Gong Room only changes which start or stop sound plays. None still means none,
-    // and the error sound below never becomes a gong.
+    // Empty selections use Audio Settings. The Codex send pool never supplies a recording cue.
     /// Test in Audio Settings plays the sound in full, like the other previews. — Claude Opus 5.6
     func playStartSound(for recording: URL? = nil, preview: Bool = false) {
         guard CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }
         var length: SoundLengths.Lookup = { nil }
         if !preview { length = SoundLengths.shared.start }
-        playbackEngine.playStartSound(gongRoom: GongRoomExtension.shared.activeLibrary, recording: recording, preview: preview, length: length)
+        playbackEngine.playStartSound(gongRoom: nil, recording: recording, preview: preview, length: length)
     }
 
     /// “Won't paste” repeats this recording's Start cue. Typed-only finishes stay silent. — GPT-6.3 Astra
     func playWontPasteSound(for recording: URL, hasCapturedAudio: Bool) {
         guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }
-        playbackEngine.playWontPasteSound(for: recording, gongRoom: GongRoomExtension.shared.activeLibrary,
+        playbackEngine.playWontPasteSound(for: recording, gongRoom: nil,
                                          length: SoundLengths.shared.start)
     }
 
@@ -138,7 +136,7 @@ class SoundManager: ObservableObject {
         // Ethan's "speech end sends" keep their feedback; a typing-only finish is
         // silent. Use this finished job's capture history, never the next live mic.
         guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .stop) else { return }
-        playbackEngine.playStopSound(gongRoom: GongRoomExtension.shared.activeLibrary, preview: preview,
+        playbackEngine.playStopSound(gongRoom: nil, preview: preview,
                                      length: SoundLengths.shared.stop(after: seconds))
     }
 

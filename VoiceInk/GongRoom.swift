@@ -12,6 +12,12 @@ struct GongRoomLibrary: Equatable, Sendable {
     /// The WAVs that Gong Room's `room.py` unpacks for Codex sends. — Claude Opus 5.6
     let sounds: URL
 
+    /// The offline pack contains audio, but cannot start a Codex hook. — GPT-6.3 Astra
+    var hasSendIntegration: Bool {
+        let hook = sounds.deletingLastPathComponent().appending(path: "send_sound.py")
+        return FileManager.default.isReadableFile(atPath: hook.path)
+    }
+
     /// One gong with two variations, so the same strike never repeats. — Claude Opus 5.6
     struct Gong: Decodable, Equatable, Sendable {
         struct Hit: Decodable, Equatable, Sendable {
@@ -40,6 +46,7 @@ struct GongRoomLibrary: Equatable, Sendable {
         let volume: Float
         /// False until the first star, when Gong Room plays its starting set. — Claude Opus 5.6
         let hasStars: Bool
+        let sendKeys: Set<String>
     }
 
     /// Reads the current stars every time, so starring a gong changes the next
@@ -56,14 +63,26 @@ struct GongRoomLibrary: Equatable, Sendable {
             throw CocoaError(.fileReadCorruptFile)
         }
         let stars = try Self.stars(in: assets)
+        let keys = Set(stars ?? catalogue.defaults ?? catalogue.tracks.map(\.id))
         var gongs = catalogue.tracks
-        if !all, let chosen = stars ?? catalogue.defaults {
-            let ids = Set(chosen)
-            gongs = gongs.filter { ids.contains($0.id) }
+        if !all {
+            gongs = gongs.compactMap { gong in
+                if keys.contains(gong.id) { return gong }
+                let hits = gong.strikes.indices.filter { keys.contains(Self.key(gong.id, hit: $0)) }
+                guard let hit = hits.first else { return nil }
+                if hits.count == 2 { return gong }
+                // A legacy random-gong preview must never substitute a deselected strike.
+                return Gong(subtitle: gong.subtitle, maker: gong.maker, id: gong.id, name: gong.name,
+                            cents: gong.cents, strikes: [gong.strikes[hit], gong.strikes[hit]])
+            }
         }
         return Selection(gongs: gongs, total: catalogue.tracks.count,
-                         volume: catalogue.volume, hasStars: stars != nil)
+                         volume: catalogue.volume, hasStars: stars != nil, sendKeys: keys)
     }
+
+    /// Bare IDs still mean both recordings. The first edit to one splits only that pair.
+    /// Agent Flow and the Codex hook both read this same selection. — GPT-6.3 Astra
+    static func key(_ gong: String, hit: Int) -> String { gong + (hit == 0 ? ":A" : ":B") }
 
     func sound(for hit: Gong.Hit) -> URL {
         sounds.appending(path: hit.file + ".wav")
@@ -86,17 +105,38 @@ struct GongRoomLibrary: Equatable, Sendable {
 
     /// One star at a time, under the same lock as the standalone chooser. Read
     /// again inside the lock so two windows can never revert each other. — GPT-6.3 Astra
-    func setStar(_ id: String, to value: Bool) throws {
+    func setStar(_ id: String, to value: Bool, hit: Int? = nil, cue: Bool = false) throws {
         let assets = folder.appending(path: "assets")
         let fd = open(assets.appending(path: ".stars.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(fd) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteUnknown) }
-        let all = try selection(all: true).gongs.map(\.id)
-        guard all.contains(id) else { throw CocoaError(.fileReadCorruptFile) }
-        var chosen = Set(try Self.stars(in: assets) ?? [])
-        if value { chosen.insert(id) } else { chosen.remove(id) }
-        let data = try JSONEncoder().encode(all.filter { chosen.contains($0) })
+        let catalogue = try selection(all: true)
+        var chosen = catalogue.sendKeys
+        if cue {
+            guard !id.isEmpty, !id.hasPrefix("gong_"), !id.contains("/"), !id.contains(":") else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let key = "cue:" + id
+            if value { chosen.insert(key) } else { chosen.remove(key) }
+        } else {
+            guard catalogue.gongs.contains(where: { $0.id == id }) else { throw CocoaError(.fileReadCorruptFile) }
+            let a = Self.key(id, hit: 0), b = Self.key(id, hit: 1)
+            if let hit {
+                if chosen.remove(id) != nil { chosen.formUnion([a, b]) }
+                if value { chosen.insert(Self.key(id, hit: hit)) } else { chosen.remove(Self.key(id, hit: hit)) }
+                if chosen.contains(a), chosen.contains(b) {
+                    chosen.subtract([a, b])
+                    chosen.insert(id)
+                }
+            } else {
+                // Whole-gong edits from the original picker retain its first-star behaviour.
+                if !catalogue.hasStars { chosen.removeAll() }
+                chosen.subtract([a, b])
+                if value { chosen.insert(id) } else { chosen.remove(id) }
+            }
+        }
+        let data = try JSONEncoder().encode(chosen.sorted())
         try data.write(to: assets.appending(path: "stars.json"), options: .atomic)
     }
 

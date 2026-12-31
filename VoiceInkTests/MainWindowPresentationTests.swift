@@ -12,10 +12,12 @@ struct MainWindowPresentationTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         let folder = FileManager.default.temporaryDirectory.appending(path: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
-        var reloads = 0
-        let library = RecordingSoundLibrary(folder: folder, defaults: defaults) { reloads += 1 }
-        let host = NSHostingView(rootView: RecordingPicksToggle(library: library)
-            .labelsHidden().frame(width: 100, height: 50))
+        let manager = CustomSoundManager(defaults: defaults, changes: NotificationCenter())
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, recordingSounds: manager) {}
+        let selection = RecordingSoundSelection(start: ["first"], stop: ["second"])
+        #expect(library.apply(selection))
+        let host = NSHostingView(rootView: SoundRoleSwitch(library: library, use: .start, saveFailed: .constant(false))
+            .frame(width: 100, height: 50))
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 100, height: 50),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -27,10 +29,11 @@ struct MainWindowPresentationTests {
         for enabled in [false, true] {
             try click(window, windowPoint: NSPoint(x: 50, y: 25))
             settle(host)
-            #expect(library.usePicksAndGongs == enabled)
-            #expect(defaults.object(forKey: "AgentFlowUsePicksAndGongs") as? Bool == enabled)
+            #expect(library.startEnabled == enabled)
+            #expect(library.stopEnabled && library.selection == selection)
+            let saved = defaults.string(forKey: CustomSoundManager.SoundType.start.selectionKey)
+            #expect(saved == (enabled ? "builtIn" : "none"))
         }
-        #expect(reloads == 2)
     }
 
     @MainActor @Test func recordingSoundsUseTheAppAppearanceAndKeepBothSelections() throws {
@@ -55,7 +58,9 @@ struct MainWindowPresentationTests {
                                  isNew: false)
         }
         try JSONEncoder().encode(clips).write(to: folder.appending(path: "library.json"))
-        let catalogue = GongRoomLibrary(folder: folder, sounds: folder)
+        let catalogue = GongRoomLibrary(folder: folder, sounds: folder.appending(path: "sounds"))
+        try FileManager.default.createDirectory(at: catalogue.sounds, withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "send_sound.py"))
         let assets = folder.appending(path: "assets")
         try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
         let gong: [String: Any] = ["id": "A", "name": "Bell Across the Valley", "cents": 10,
@@ -76,7 +81,8 @@ struct MainWindowPresentationTests {
         library.reload()
         #expect(library.sharedPicks && library.selection == selection)
         for scheme in [ColorScheme.light, .dark] {
-            library.usePicksAndGongs = scheme == .light
+            library.useStartPicks = scheme == .light
+            library.useStopPicks = scheme == .light
             let view = HStack(spacing: 0) {
                 AppSidebar(navigation: PageNavigation(initial: .extensions))
                 RecordingSoundsView(library: library, gongRoom: room)

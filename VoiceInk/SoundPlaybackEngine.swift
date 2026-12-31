@@ -18,7 +18,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "SoundPlaybackEngine")
 
     // The serial playback queue owns this snapshot alongside its prepared players.
-    private var usePicksAndGongs = true
+    private var useStartPicks = true
+    private var useStopPicks = true
     private var startSound: AVAudioPlayer?
     private var stopSound: AVAudioPlayer?
     private var escSound: AVAudioPlayer?
@@ -104,6 +105,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         gongRoom: GongRoomLibrary? = nil,
         recordingSounds: RecordingSoundPlan? = nil,
         usePicksAndGongs: Bool = true,
+        useStartPicks: Bool = true, useStopPicks: Bool = true,
         startLength: @escaping SoundLengths.Lookup = { nil }
     ) {
         queue.async { [weak self] in
@@ -116,7 +118,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             self.reloadCustomSoundsOnQueue(startURL: customStartURL, stopURL: customStopURL)
             // Never replay an old choice or volume after a settings change.
             self.openings.removeAll()
-            self.usePicksAndGongs = usePicksAndGongs
+            self.useStartPicks = usePicksAndGongs && useStartPicks
+            self.useStopPicks = usePicksAndGongs && useStopPicks
             let plan = usePicksAndGongs ? recordingSounds : nil
             self.recordings.prepare(plan, startLength: usePicksAndGongs ? startLength() : nil)
             self.gongs.varyPitch = plan?.varyPitch ?? false
@@ -130,14 +133,10 @@ final class SoundPlaybackEngine: @unchecked Sendable {
         }
     }
 
-    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil) {
-        queue.async { [weak self] in self?.recordings.audition(url, selection: selection, gongCents: gongCents, upper: upper) }
-    }
-
-    func compareStrikes(_ first: URL, _ second: URL, volume: Double, cents: Int,
-                        change: @escaping @Sendable (GongPreviewEvent) -> Void) {
+    func previewRecordingSound(_ url: URL, selection: RecordingSoundSelection, gongCents: Int?, upper: Int? = nil,
+                               ended: @escaping @Sendable (Bool) -> Void = { _ in }) {
         queue.async { [weak self] in
-            self?.recordings.compare(first, second, volume: volume, cents: cents, change: change)
+            self?.recordings.audition(url, selection: selection, gongCents: gongCents, upper: upper, ended: ended)
         }
     }
 
@@ -147,7 +146,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
 
     func prepareStartSound(length: @escaping SoundLengths.Lookup) {
         queue.async { [weak self] in
-            guard let self, self.usePicksAndGongs else { return }
+            guard let self, self.useStartPicks else { return }
             self.recordings.prepareStart(length: length())
         }
     }
@@ -214,7 +213,8 @@ final class SoundPlaybackEngine: @unchecked Sendable {
             let role = sound.rawValue
             // Off plays the original Audio Settings cues at their natural length.
             // Keep explicit previews and the separate Codex send sound independent. — GPT-6.3 Astra
-            let length = self.usePicksAndGongs ? lookup() : nil
+            let usePicks = sound == .start ? self.useStartPicks : self.useStopPicks
+            let length = usePicks ? lookup() : nil
             if sound != .esc {
                 switch self.recordings.play(start: sound == .start, length: length) {
                 case .accepted:
@@ -234,7 +234,7 @@ final class SoundPlaybackEngine: @unchecked Sendable {
                     break
                 }
             }
-            if self.usePicksAndGongs, let gongRoom {
+            if usePicks, let gongRoom {
                 switch self.gongs.strike(from: gongRoom, beforeSpeech: sound == .start, length: length) {
                 case .struck(let name):
                     if let opening, let player = self.gongs.ringing {

@@ -78,7 +78,7 @@ struct SoundLengthTests {
         defer { files.remove() }
         let policy = try Self.policy()
         let chosenGong = RecordingSoundPlan(start: [files.gong], stop: [files.gong], volume: 0.5, varyPitch: true,
-                                            alternate: [files.gong: files.gong], cents: [files.gong: 10])
+                                            cents: [files.gong: 10])
         let chosenCue = RecordingSoundPlan(start: [files.chime], stop: [files.chime], volume: 0.5, varyPitch: true)
         for (name, plan, room, custom) in [("chosen gong", chosenGong, nil, nil), ("chosen cue", chosenCue, nil, nil),
                                            ("Gong Room", nil, files.room, nil), ("own", nil, nil, files.chime),
@@ -102,31 +102,32 @@ struct SoundLengthTests {
         }
     }
 
-    @Test func playBothWaitsForAThenPlaysBOnceInFull() throws {
+    @Test func switchingRowsImmediatelyPlaysOnlyTheRequestedRecording() throws {
         let files = try Files()
         defer { files.remove() }
         let queue = DispatchQueue(label: "Strike preview")
         var heard: [AVAudioPlayer] = []
-        var events: [GongPreviewEvent] = []
+        var events: [Bool] = []
         let player = RecordingSoundPlayer(queue: queue) { heard.append($0); return true }
+        let selection = RecordingSoundSelection(volume: 0.42)
         queue.sync {
-            player.compare(files.gong, files.chime, volume: 0.42, cents: 10) { events.append($0) }
+            player.audition(files.gong, selection: selection, gongCents: 10) { events.append($0) }
+            player.audition(files.chime, selection: selection, gongCents: nil) { events.append($0) }
         }
-        #expect(heard.count == 1)
-        let a = try #require(heard.first)
-        #expect(abs(a.duration - 4) < 0.001)
-        a.delegate?.audioPlayerDidFinishPlaying?(a, successfully: true)
-        queue.sync {}
         #expect(heard.count == 2)
-        #expect(events == [.second])
+        let a = try #require(heard.first)
         let b = try #require(heard.last)
+        #expect(a.delegate == nil)
+        #expect(abs(a.duration - 4) < 0.001)
         #expect(abs(b.duration - 0.4) < 0.001)
         #expect(heard.allSatisfy { abs($0.volume - 0.42) < 0.001 })
         player.audioPlayerDidFinishPlaying(a, successfully: true)
+        queue.sync {}
+        #expect(events == [true])
         b.delegate?.audioPlayerDidFinishPlaying?(b, successfully: true)
         queue.sync {}
         #expect(heard.count == 2)
-        #expect(events == [.second, .finished])
+        #expect(events == [true, true])
     }
 
     @Test func replacedStoppedAndFailedPreviewsCannotRestart() throws {
@@ -134,34 +135,32 @@ struct SoundLengthTests {
         defer { files.remove() }
         let queue = DispatchQueue(label: "Interrupt preview")
         var heard: [AVAudioPlayer] = []
-        var events: [GongPreviewEvent] = []
-        let player = RecordingSoundPlayer(queue: queue) { heard.append($0); return heard.count < 4 }
-        func compare() {
-            player.compare(files.gong, files.chime, volume: 0.5, cents: 10) { events.append($0) }
+        var events: [Bool] = []
+        let player = RecordingSoundPlayer(queue: queue) { heard.append($0); return heard.count < 3 }
+        func play() {
+            player.audition(files.chime, selection: .init(), gongCents: nil) { events.append($0) }
         }
         queue.sync {
-            compare()
-            player.audition(files.chime, selection: .init(), gongCents: nil)
-            compare()
+            play()
+            play()
             player.stopPreview()
-            compare()
+            play()
         }
         for previous in heard { player.audioPlayerDidFinishPlaying(previous, successfully: true) }
         queue.sync {}
-        #expect(heard.count == 4)
-        #expect(events == [.finished, .finished, .failed])
+        #expect(heard.count == 3)
+        #expect(events == [true, true, false])
         try FileManager.default.removeItem(at: files.chime)
-        queue.sync { compare() }
-        #expect(heard.count == 4)
-        #expect(events.last == .failed)
-        #expect(events.count == 4)
+        queue.sync { play() }
+        #expect(heard.count == 3)
+        #expect(events == [true, true, false, false])
     }
 
     @Test func turningItOffPlaysTheOriginals() throws {
         let files = try Files()
         defer { files.remove() }
         let plan = RecordingSoundPlan(start: [files.chime], stop: [files.gong], volume: 0.5, varyPitch: false,
-                                      alternate: [files.gong: files.gong], cents: [files.gong: 10])
+                                      cents: [files.gong: 10])
         let speaker = Speaker(files, plan: plan)
         speaker.engine.playStartSound()
         speaker.engine.playStopSound()
