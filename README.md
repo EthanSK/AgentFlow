@@ -123,6 +123,10 @@ For recording starts and stops, choose **Audio Settings** to use your usual soun
 
 Agent Flow includes an offline gong library and leaves your Codex hooks alone. Install or update the [Gong Room hook](https://github.com/EthanSK/gong-room) to choose sounds for Codex sends, including short sounds. Send choices take effect on the next message, even with Agent Flow closed. With no sounds selected for Codex send, messages are silent.
 
+**Match gong pitch** is on by default. It brings each gong’s ringing note to the middle pitch of the collection (250.62 Hz) while keeping the strike and the length of the recording. Turn it off to hear the original pitches. **Vary pitch** still works for short sounds and for gongs when matching is off.
+
+Previews, recording starts and stops, and the [current Codex send hook](https://github.com/EthanSK/gong-room) use the same choice. Agent Flow prepares the matched recordings in the background. Until one is ready, you’ll hear its original. Your selections and the original recordings stay intact.
+
 A linked library shares **Vary pitch** and **Match loudness**. The volume slider applies to previews and selected recording sounds. Codex sends have their own volume. With a standalone library, **Use My Picks** imports **Good start** and **Good end** labels and keeps an existing list if it has no new picks. Recordings and labels stay on your Mac.
 
 **Longer sounds for longer messages** is on by default. A quick note ends with a short sound and a long one lets the gong ring out. Agent Flow compares each recording with your last 2,000, using only how many seconds they lasted. It can’t know how long you’ll speak when you press record, so start sounds go by your last 20 recordings. Short sounds play quicker or slower at the same pitch, and gongs fade early. Previews play in full. Gong Room uses the same switch for Codex sends.

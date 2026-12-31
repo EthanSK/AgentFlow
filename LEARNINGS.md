@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-31T16:29:05Z
+**Trigger:** Changing gong packs, pitch matching, loudness or the Codex send player
+**Symptom:** Gongs at similar loudness could still jump between very different notes. Pitch variation could move a matched gong away from its target.
+**Root cause:** The recordings have different sustained resonances. Changing the WAV sample rate moves the strike and shortens or lengthens the whole sound.
+**Fix:** Measure the lossless recordings with scripts/vendor-gong-room.py --pitch /path/to/gong-room when the catalogue changes. Each take gets its own resonance in GongRoomPitch.json. Calculate the median over the complete catalogue before rendering, preserving takes already at the target. Use the same matched file for previews, fitted recordings and sends. Leave Vary pitch saved and skip it for matched files. Never replace originals or reuse a file from before a loudness edit.
+**Commit:** 66800bfc2a36eefd1c2034dd70a91333dc8d0b8e
+**Guard:** Run GongRoomSetupTests and GongRoomPlaybackTests. Check both takes, stereo separation, duration, a loudness edit, switch persistence, original file hashes and the current send hook.
+---
+
+
+---
 **Date:** 2026-12-31T14:12:01Z
 **Trigger:** Changing sound use or adding a new kind of sound to the library
 **Symptom:** One send checkbox covered two different gong recordings and was missing on short sounds. Reset erased choices when the user wanted temporary silence.
