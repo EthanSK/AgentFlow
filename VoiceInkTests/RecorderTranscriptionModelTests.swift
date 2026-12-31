@@ -435,14 +435,17 @@ import Testing
             }
             defer { observer.cancel() }
             @MainActor func click(_ window: NSWindow, _ point: NSPoint, number: Int) throws {
-                // One ordered pair, both dispatched by AppKit in this test process.
-                // A tracking loop can consume the release. Never send it twice.
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-                    NSApp.postEvent(event, atStart: false)
-                }
+                // As in the recorder controls fixture, give AppKit one press
+                // and a distinct release, including inside a tracking loop.
+                let time = ProcessInfo.processInfo.systemUptime
+                let down = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+                    modifierFlags: [], timestamp: time, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: number * 2, clickCount: 1, pressure: 1))
+                let up = try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
+                    modifierFlags: [], timestamp: time + 0.05, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: number * 2 + 1, clickCount: 1, pressure: 0))
+                NSApp.postEvent(up, atStart: false)
+                NSApp.sendEvent(down)
             }
             try click(panel, NSPoint(x: 20, y: 20), number: 1)
             try await waitForCompletion { shown?.isVisible == true }
@@ -471,13 +474,28 @@ import Testing
                 }
                 return nil
             }
+            // Let the popover finish its initial layout, including the clip view.
+            await Task.yield()
+            popup.displayIfNeeded()
             let list = try #require(modelList(in: content))
             let viewport = list.contentView.convert(list.contentView.bounds, to: nil)
             let rowHeight = viewport.height / CGFloat(min(8, models.usableModels.count))
             let row = NSPoint(x: viewport.midX, y: viewport.maxY - rowHeight * (preferredSpeech ? 0.5 : 1.5))
             try #require(viewport.contains(row))
+            let parent = try #require(list.superview)
+            let listHit = try #require(list.hitTest(parent.convert(row, from: nil)))
+            try #require(listHit === list || listHit.isDescendant(of: list))
             try click(popup, row, number: 2)
-            try await Task.sleep(for: .milliseconds(100))
+            var selectionError: Error?
+            do {
+                try await waitForCompletion {
+                    models.currentTranscriptionModel?.name == next.name &&
+                        TranscriptionModelManager.savedModelName == next.name
+                }
+            } catch {
+                // Keep both screenshots on a failed run as well.
+                selectionError = error
+            }
             #expect(popup.isVisible)
             // The chooser stays open to explain that this recording is unchanged.
             content.layoutSubtreeIfNeeded()
@@ -495,13 +513,14 @@ import Testing
                 try savedPNG.write(to: folder.appendingPathComponent(preferredSpeech
                     ? "retranscribe.png" : savedPath.lastPathComponent), options: .atomic)
             }
+            if let selectionError { throw selectionError }
             if preferredSpeech {
                 // Click the footer on the same popup. The queued card has no
                 // running pipeline, so this must only replace its pending choice.
                 let point = content.convert(NSPoint(x: 120,
                     y: content.isFlipped ? content.bounds.height - 34 : 34), to: nil)
                 try click(popup, point, number: 3)
-                try await Task.sleep(for: .milliseconds(150))
+                try await waitForCompletion { pending.revision == 1 }
                 #expect(pending.revision == 1)
                 #expect(pending.configuration.model.name == next.name)
             }
@@ -527,6 +546,7 @@ import Testing
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         let directory = ProcessInfo.processInfo.environment["AGENTFLOW_INPUT_MENU_ARTIFACTS"]
             .map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let path = directory.appendingPathComponent(name + ".png")
         try png.write(to: path, options: .atomic)
         print("MODEL_ICON_FIXTURE=\(path.path)")
