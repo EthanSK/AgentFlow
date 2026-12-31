@@ -8,6 +8,7 @@ No star lists, agent code or user preferences are shipped. — GPT-6.3 Astra
 import argparse
 import hashlib
 import json
+from statistics import median
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
@@ -68,6 +69,8 @@ def check():
     pitch = json.loads(PITCH.read_bytes())
     if pitch["version"] != 1 or not expected.issubset({s+".wav" for s in pitch["strikes"]}):
         raise ValueError("Missing gong pitch metadata")
+    if pitch["targetHz"] != round(median(row["sourceHz"] for row in pitch["strikes"].values()), 2):
+        raise ValueError("Gong pitch must match the median of all measured strikes")
     for pack in manifest["packs"]:
         audio = DEST / pack["file"]
         if digest(audio.read_bytes()) != pack["sha256"]:

@@ -5,7 +5,7 @@
       "frames": 341040,
       "originalDb": 0.52,
       "sourceHz": 109.76,
-      "tunedDb": -3.9869,
+      "tunedDb": -4.6032,
       "widthHz": 11.0
     },
     "Codex-01-Under-the-Bell-B": {
@@ -13,7 +13,7 @@
       "frames": 380160,
       "originalDb": 1.36,
       "sourceHz": 109.86,
-      "tunedDb": -4.0177,
+      "tunedDb": -4.6885,
       "widthHz": 11.0
     },
     "Codex-02-Ember-A": {
@@ -21,7 +21,7 @@
       "frames": 320400,
       "originalDb": 0.75,
       "sourceHz": 96.13,
-      "tunedDb": -4.3075,
+      "tunedDb": -4.9187,
       "widthHz": 11.0
     },
     "Codex-02-Ember-B": {
@@ -29,23 +29,23 @@
       "frames": 379200,
       "originalDb": 1.47,
       "sourceHz": 96.01,
-      "tunedDb": -4.3938,
+      "tunedDb": -5.0645,
       "widthHz": 11.0
     },
     "Codex-03-Granite-A": {
-      "balance": 0.811995,
+      "balance": 1.0,
       "frames": 381360,
       "originalDb": -0.37,
       "sourceHz": 180.61,
-      "tunedDb": -1.5564,
+      "tunedDb": -2.3019,
       "widthHz": 11.0
     },
     "Codex-03-Granite-B": {
-      "balance": 0.81158,
+      "balance": 1.0,
       "frames": 382080,
       "originalDb": 1.06,
       "sourceHz": 180.83,
-      "tunedDb": -1.1254,
+      "tunedDb": -1.9152,
       "widthHz": 11.0
     },
     "Codex-04-Black-Sun-A": {
@@ -53,7 +53,7 @@
       "frames": 426720,
       "originalDb": 0.79,
       "sourceHz": 64.59,
-      "tunedDb": -7.393,
+      "tunedDb": -8.354,
       "widthHz": 11.0
     },
     "Codex-04-Black-Sun-B": {
@@ -61,23 +61,23 @@
       "frames": 349680,
       "originalDb": 2.88,
       "sourceHz": 64.68,
-      "tunedDb": -4.5745,
+      "tunedDb": -6.2996,
       "widthHz": 11.0
     },
     "Codex-05-Still-Water-A": {
-      "balance": 0.816416,
+      "balance": 1.0,
       "frames": 456000,
       "originalDb": 1.77,
       "sourceHz": 178.29,
-      "tunedDb": -2.0831,
+      "tunedDb": -2.8765,
       "widthHz": 11.0
     },
     "Codex-05-Still-Water-B": {
-      "balance": 0.816609,
+      "balance": 1.0,
       "frames": 453120,
       "originalDb": 1.94,
       "sourceHz": 178.19,
-      "tunedDb": -1.4478,
+      "tunedDb": -2.2388,
       "widthHz": 11.0
     },
     "Codex-06-Mulberry-A": {
@@ -85,7 +85,7 @@
       "frames": 273600,
       "originalDb": -2.22,
       "sourceHz": 67.59,
-      "tunedDb": -5.7943,
+      "tunedDb": -6.2207,
       "widthHz": 11.0
     },
     "Codex-06-Mulberry-B": {
@@ -93,23 +93,23 @@
       "frames": 273600,
       "originalDb": -0.62,
       "sourceHz": 67.6,
-      "tunedDb": -4.3854,
+      "tunedDb": -4.8892,
       "widthHz": 11.0
     },
     "Codex-07-Orbit-A": {
-      "balance": 0.835784,
+      "balance": 0.897131,
       "frames": 360000,
       "originalDb": 0.43,
       "sourceHz": 168.61,
-      "tunedDb": -1.4681,
+      "tunedDb": -1.4046,
       "widthHz": 11.0
     },
     "Codex-07-Orbit-B": {
-      "balance": 0.835784,
+      "balance": 1.0,
       "frames": 360000,
       "originalDb": 1.03,
       "sourceHz": 168.61,
-      "tunedDb": -1.431,
+      "tunedDb": -2.1375,
       "widthHz": 11.0
     },
     "Codex-08-Night-Tide-A": {
@@ -117,7 +117,7 @@
       "frames": 442080,
       "originalDb": -0.76,
       "sourceHz": 63.53,
-      "tunedDb": -6.4815,
+      "tunedDb": -7.1036,
       "widthHz": 11.0
     },
     "Codex-08-Night-Tide-B": {
@@ -125,111 +125,111 @@
       "frames": 422640,
       "originalDb": 2.01,
       "sourceHz": 63.68,
-      "tunedDb": -7.4047,
+      "tunedDb": -8.211,
       "widthHz": 11.0
     },
     "Codex-09-Vesper-A": {
-      "balance": 0.602039,
+      "balance": 0.850798,
       "frames": 454667,
       "originalDb": -0.98,
       "sourceHz": 368.21,
-      "tunedDb": 0.9535,
+      "tunedDb": -0.0538,
       "widthHz": 20.98797
     },
     "Codex-09-Vesper-B": {
-      "balance": 0.602321,
+      "balance": 0.851196,
       "frames": 450107,
       "originalDb": -0.49,
       "sourceHz": 367.8,
-      "tunedDb": 1.7658,
+      "tunedDb": 0.651,
       "widthHz": 20.9646
     },
     "Codex-10-Blue-Hour-A": {
-      "balance": 0.786963,
+      "balance": 1.0,
       "frames": 394080,
       "originalDb": 2.04,
       "sourceHz": 194.59,
-      "tunedDb": -1.7363,
+      "tunedDb": -2.5292,
       "widthHz": 11.09163
     },
     "Codex-10-Blue-Hour-B": {
-      "balance": 0.786946,
+      "balance": 1.0,
       "frames": 383280,
       "originalDb": 2.6,
       "sourceHz": 194.6,
-      "tunedDb": -1.1224,
+      "tunedDb": -1.9119,
       "widthHz": 11.0922
     },
     "Codex-Gong-I01-Plum-Wood-A": {
-      "balance": 0.604209,
+      "balance": 0.853864,
       "frames": 64320,
       "originalDb": -2.13,
       "sourceHz": 365.07,
-      "tunedDb": 2.7326,
+      "tunedDb": 1.8805,
       "widthHz": 20.80899
     },
     "Codex-Gong-I01-Plum-Wood-B": {
-      "balance": 0.602713,
+      "balance": 0.851751,
       "frames": 64320,
       "originalDb": -1.66,
       "sourceHz": 367.23,
-      "tunedDb": 2.9624,
+      "tunedDb": 2.0525,
       "widthHz": 20.93211
     },
     "Codex-Gong-I02-Rain-Courtyard-A": {
-      "balance": 0.723984,
+      "balance": 0.816136,
       "frames": 284160,
       "originalDb": -1.07,
       "sourceHz": 237.34,
-      "tunedDb": 2.1679,
+      "tunedDb": 1.4404,
       "widthHz": 13.52838
     },
     "Codex-Gong-I02-Rain-Courtyard-B": {
-      "balance": 0.722173,
+      "balance": 1.0,
       "frames": 284160,
       "originalDb": -1.4,
       "sourceHz": 238.76,
-      "tunedDb": 1.5311,
+      "tunedDb": 0.0678,
       "widthHz": 13.60932
     },
     "Codex-Gong-I03-Silver-Reed-A": {
-      "balance": 0.572649,
+      "balance": 0.809263,
       "frames": 155520,
       "originalDb": -2.47,
       "sourceHz": 414.81,
-      "tunedDb": 2.3379,
+      "tunedDb": 1.0162,
       "widthHz": 23.64417
     },
     "Codex-Gong-I03-Silver-Reed-B": {
-      "balance": 0.571171,
+      "balance": 0.807175,
       "frames": 155520,
       "originalDb": -3.5,
       "sourceHz": 417.37,
-      "tunedDb": 0.822,
+      "tunedDb": -0.4129,
       "widthHz": 23.79009
     },
     "Codex-Gong-I04-Tea-Garden-A": {
-      "balance": 0.531005,
+      "balance": 0.750413,
       "frames": 50400,
       "originalDb": -2.35,
       "sourceHz": 496.5,
-      "tunedDb": 2.3637,
+      "tunedDb": 1.7958,
       "widthHz": 28.3005
     },
     "Codex-Gong-I04-Tea-Garden-B": {
-      "balance": 0.529739,
+      "balance": 0.748624,
       "frames": 50400,
       "originalDb": -2.54,
       "sourceHz": 499.33,
-      "tunedDb": 2.4778,
+      "tunedDb": 1.8706,
       "widthHz": 28.46181
     },
     "Codex-Gong-I05-Clay-Moon-A": {
-      "balance": 0.883503,
+      "balance": 0.945789,
       "frames": 94080,
       "originalDb": -0.13,
       "sourceHz": 147.73,
-      "tunedDb": 2.1012,
+      "tunedDb": 1.2435,
       "widthHz": 11.0
     },
     "Codex-Gong-I05-Clay-Moon-B": {
@@ -237,39 +237,39 @@
       "frames": 94080,
       "originalDb": -0.62,
       "sourceHz": 148.49,
-      "tunedDb": 3.2142,
+      "tunedDb": 2.9851,
       "widthHz": 11.0
     },
     "Codex-Gong-I06-Lotus-Pool-A": {
-      "balance": 0.600004,
+      "balance": 0.847923,
       "frames": 266880,
       "originalDb": -2.2,
       "sourceHz": 371.19,
-      "tunedDb": 1.4319,
+      "tunedDb": 0.2873,
       "widthHz": 21.15783
     },
     "Codex-Gong-I06-Lotus-Pool-B": {
-      "balance": 0.598638,
+      "balance": 0.845992,
       "frames": 266880,
       "originalDb": -2.93,
       "sourceHz": 373.21,
-      "tunedDb": 0.0587,
+      "tunedDb": -0.9466,
       "widthHz": 21.27297
     },
     "Codex-Gong-I07-Indigo-Steps-A": {
-      "balance": 0.675225,
+      "balance": 0.954223,
       "frames": 188160,
       "originalDb": -2.32,
       "sourceHz": 280.2,
-      "tunedDb": 1.1193,
+      "tunedDb": -0.273,
       "widthHz": 15.9714
     },
     "Codex-Gong-I07-Indigo-Steps-B": {
-      "balance": 0.673491,
+      "balance": 0.951774,
       "frames": 188160,
       "originalDb": -2.22,
       "sourceHz": 281.92,
-      "tunedDb": 0.6656,
+      "tunedDb": -0.4353,
       "widthHz": 16.06944
     },
     "Codex-Gong-I08-Distant-Eaves-A": {
@@ -277,7 +277,7 @@
       "frames": 425280,
       "originalDb": -1.52,
       "sourceHz": 183.6,
-      "tunedDb": 1.4655,
+      "tunedDb": 1.3052,
       "widthHz": 11.0
     },
     "Codex-Gong-I08-Distant-Eaves-B": {
@@ -285,31 +285,31 @@
       "frames": 425280,
       "originalDb": -1.43,
       "sourceHz": 184.66,
-      "tunedDb": 1.753,
+      "tunedDb": 1.6418,
       "widthHz": 11.0
     },
     "Codex-Gong-I09-Rosewood-Canoe-A": {
-      "balance": 0.646017,
+      "balance": 0.912947,
       "frames": 59520,
       "originalDb": -1.8,
       "sourceHz": 311.31,
-      "tunedDb": 2.3561,
+      "tunedDb": 1.7288,
       "widthHz": 17.74467
     },
     "Codex-Gong-I09-Rosewood-Canoe-B": {
-      "balance": 0.644584,
+      "balance": 0.910922,
       "frames": 59520,
       "originalDb": -1.62,
       "sourceHz": 312.96,
-      "tunedDb": 3.14,
+      "tunedDb": 2.226,
       "widthHz": 17.83872
     },
     "Codex-Gong-I10-Amber-Skin-A": {
-      "balance": 0.961361,
+      "balance": 1.0,
       "frames": 105600,
       "originalDb": -0.75,
       "sourceHz": 120.82,
-      "tunedDb": 1.2611,
+      "tunedDb": 0.978,
       "widthHz": 11.0
     },
     "Codex-Gong-I10-Amber-Skin-B": {
@@ -317,23 +317,23 @@
       "frames": 105600,
       "originalDb": -0.06,
       "sourceHz": 121.28,
-      "tunedDb": 1.7647,
+      "tunedDb": 1.4925,
       "widthHz": 11.0
     },
     "Codex-Gong-I11-Cloud-Stairs-A": {
-      "balance": 0.624841,
+      "balance": 0.817028,
       "frames": 237120,
       "originalDb": -2.69,
       "sourceHz": 337.02,
-      "tunedDb": 2.2892,
+      "tunedDb": 1.2597,
       "widthHz": 19.21014
     },
     "Codex-Gong-I11-Cloud-Stairs-B": {
-      "balance": 0.623213,
+      "balance": 0.880721,
       "frames": 237120,
       "originalDb": -3.19,
       "sourceHz": 339.12,
-      "tunedDb": 1.7989,
+      "tunedDb": 0.6157,
       "widthHz": 19.32984
     },
     "Codex-Gong-I12-Under-the-Banyan-A": {
@@ -341,7 +341,7 @@
       "frames": 464640,
       "originalDb": -0.61,
       "sourceHz": 104.13,
-      "tunedDb": -1.0951,
+      "tunedDb": -1.4385,
       "widthHz": 11.0
     },
     "Codex-Gong-I12-Under-the-Banyan-B": {
@@ -349,23 +349,23 @@
       "frames": 464640,
       "originalDb": 0.62,
       "sourceHz": 104.75,
-      "tunedDb": -0.7294,
+      "tunedDb": -1.1292,
       "widthHz": 11.0
     },
     "Codex-Gong-R01-Snow-Gate-A": {
-      "balance": 0.5955,
+      "balance": 0.841557,
       "frames": 421440,
       "originalDb": 0.27,
       "sourceHz": 377.91,
-      "tunedDb": 0.6119,
+      "tunedDb": -0.1476,
       "widthHz": 21.54087
     },
     "Codex-Gong-R01-Snow-Gate-B": {
-      "balance": 0.59751,
+      "balance": 0.844398,
       "frames": 418320,
       "originalDb": 0.79,
       "sourceHz": 374.89,
-      "tunedDb": 1.1274,
+      "tunedDb": 0.2803,
       "widthHz": 21.36873
     },
     "Codex-Gong-R02-Twin-Shadows-A": {
@@ -373,7 +373,7 @@
       "frames": 326400,
       "originalDb": -0.66,
       "sourceHz": 290.19,
-      "tunedDb": 3.449,
+      "tunedDb": 3.5014,
       "widthHz": 16.54083
     },
     "Codex-Gong-R02-Twin-Shadows-B": {
@@ -381,47 +381,47 @@
       "frames": 326400,
       "originalDb": 0.42,
       "sourceHz": 248.66,
-      "tunedDb": 4.2261,
+      "tunedDb": 4.0117,
       "widthHz": 14.17362
     },
     "Codex-Gong-R03-Pine-Courtyard-A": {
-      "balance": 0.597838,
+      "balance": 0.844862,
       "frames": 453599,
       "originalDb": -3.34,
       "sourceHz": 374.4,
-      "tunedDb": 1.4424,
+      "tunedDb": -0.704,
       "widthHz": 21.3408
     },
     "Codex-Gong-R03-Pine-Courtyard-B": {
-      "balance": 0.599855,
+      "balance": 0.847712,
       "frames": 453599,
       "originalDb": -3.38,
       "sourceHz": 371.41,
-      "tunedDb": 1.6648,
+      "tunedDb": -0.7731,
       "widthHz": 21.17037
     },
     "Codex-Gong-R04-Cloud-Forest-A": {
-      "balance": 0.803554,
+      "balance": 1.0,
       "frames": 326400,
       "originalDb": -0.43,
       "sourceHz": 185.16,
-      "tunedDb": 0.2205,
+      "tunedDb": -0.6832,
       "widthHz": 11.0
     },
     "Codex-Gong-R04-Cloud-Forest-B": {
-      "balance": 0.806507,
+      "balance": 1.0,
       "frames": 326400,
       "originalDb": -0.38,
       "sourceHz": 183.55,
-      "tunedDb": 0.4707,
+      "tunedDb": -0.4294,
       "widthHz": 11.0
     },
     "Codex-Gong-R05-Tamarind-A": {
-      "balance": 0.702151,
+      "balance": 0.992276,
       "frames": 276960,
       "originalDb": -0.25,
       "sourceHz": 255.29,
-      "tunedDb": -0.6217,
+      "tunedDb": -1.646,
       "widthHz": 14.55153
     },
     "Codex-Gong-R05-Tamarind-B": {
@@ -429,7 +429,7 @@
       "frames": 293280,
       "originalDb": 0.33,
       "sourceHz": 253.16,
-      "tunedDb": -0.154,
+      "tunedDb": -1.0129,
       "widthHz": 14.43012
     },
     "Codex-Gong-R06-Red-Earth-A": {
@@ -437,7 +437,7 @@
       "frames": 364560,
       "originalDb": -0.85,
       "sourceHz": 79.36,
-      "tunedDb": 1.7454,
+      "tunedDb": 1.4394,
       "widthHz": 11.0
     },
     "Codex-Gong-R06-Red-Earth-B": {
@@ -445,127 +445,127 @@
       "frames": 317040,
       "originalDb": -0.79,
       "sourceHz": 78.48,
-      "tunedDb": -1.2417,
+      "tunedDb": -1.5071,
       "widthHz": 11.0
     },
     "Codex-Gong-R07-Small-Hours-A": {
-      "balance": 0.74264,
+      "balance": 1.0,
       "frames": 292800,
       "originalDb": -0.65,
       "sourceHz": 223.39,
-      "tunedDb": 1.0311,
+      "tunedDb": -0.1766,
       "widthHz": 12.73323
     },
     "Codex-Gong-R07-Small-Hours-B": {
-      "balance": 0.745111,
+      "balance": 1.0,
       "frames": 292800,
       "originalDb": 0.62,
       "sourceHz": 221.63,
-      "tunedDb": 2.5613,
+      "tunedDb": 1.121,
       "widthHz": 12.63291
     },
     "Codex-Gong-R08-Tea-Smoke-A": {
-      "balance": 0.768808,
+      "balance": 1.0,
       "frames": 300000,
       "originalDb": -0.08,
       "sourceHz": 205.71,
-      "tunedDb": -0.0151,
+      "tunedDb": -1.0957,
       "widthHz": 11.72547
     },
     "Codex-Gong-R08-Tea-Smoke-B": {
-      "balance": 0.771619,
+      "balance": 1.0,
       "frames": 273600,
       "originalDb": -0.31,
       "sourceHz": 203.93,
-      "tunedDb": -0.174,
+      "tunedDb": -1.262,
       "widthHz": 11.62401
     },
     "Codex-Gong-R09-Canopy-A": {
-      "balance": 0.816609,
+      "balance": 1.0,
       "frames": 296160,
       "originalDb": -0.26,
       "sourceHz": 178.19,
-      "tunedDb": 0.1643,
+      "tunedDb": -0.7992,
       "widthHz": 11.0
     },
     "Codex-Gong-R09-Canopy-B": {
-      "balance": 0.819318,
+      "balance": 1.0,
       "frames": 301680,
       "originalDb": -0.45,
       "sourceHz": 176.79,
-      "tunedDb": -0.2138,
+      "tunedDb": -1.1257,
       "widthHz": 11.0
     },
     "Codex-Gong-R10-Marigold-A": {
-      "balance": 0.535211,
+      "balance": 0.756357,
       "frames": 453599,
       "originalDb": -1.35,
       "sourceHz": 487.26,
-      "tunedDb": 1.3514,
+      "tunedDb": 0.6006,
       "widthHz": 27.77382
     },
     "Codex-Gong-R10-Marigold-B": {
-      "balance": 0.537026,
+      "balance": 0.758921,
       "frames": 453599,
       "originalDb": -1.47,
       "sourceHz": 483.35,
-      "tunedDb": 1.9516,
+      "tunedDb": 1.2318,
       "widthHz": 27.55095
     },
     "Codex-Gong-R11-Rain-Chain-A": {
-      "balance": 0.607195,
+      "balance": 0.858084,
       "frames": 341280,
       "originalDb": -0.17,
       "sourceHz": 360.81,
-      "tunedDb": 0.6155,
+      "tunedDb": -0.2614,
       "widthHz": 20.56617
     },
     "Codex-Gong-R11-Rain-Chain-B": {
-      "balance": 0.609199,
+      "balance": 0.860916,
       "frames": 345120,
       "originalDb": -0.04,
       "sourceHz": 357.99,
-      "tunedDb": 1.0234,
+      "tunedDb": 0.1938,
       "widthHz": 20.40543
     },
     "Codex-Gong-R12-River-Stone-A": {
-      "balance": 0.671217,
+      "balance": 0.948559,
       "frames": 326400,
       "originalDb": 0.56,
       "sourceHz": 284.2,
-      "tunedDb": 0.7108,
+      "tunedDb": -0.1772,
       "widthHz": 16.1994
     },
     "Codex-Gong-R12-River-Stone-B": {
-      "balance": 0.673171,
+      "balance": 0.95132,
       "frames": 326400,
       "originalDb": 0.19,
       "sourceHz": 282.24,
-      "tunedDb": 0.2806,
+      "tunedDb": -0.7235,
       "widthHz": 16.08768
     },
     "Codex-Gong-T01-River-Bronze-A": {
-      "balance": 0.836994,
+      "balance": 1.0,
       "frames": 254640,
       "originalDb": -0.52,
       "sourceHz": 168.03,
-      "tunedDb": -0.5737,
+      "tunedDb": -1.5201,
       "widthHz": 11.0
     },
     "Codex-Gong-T01-River-Bronze-B": {
-      "balance": 0.838379,
+      "balance": 1.0,
       "frames": 240960,
       "originalDb": 0.03,
       "sourceHz": 167.37,
-      "tunedDb": -0.1519,
+      "tunedDb": -1.1119,
       "widthHz": 11.0
     },
     "Codex-Gong-T02-Palm-Print-A": {
-      "balance": 0.821018,
+      "balance": 0.914649,
       "frames": 292320,
       "originalDb": 0.18,
       "sourceHz": 175.92,
-      "tunedDb": -0.8916,
+      "tunedDb": -1.0672,
       "widthHz": 11.0
     },
     "Codex-Gong-T02-Palm-Print-B": {
@@ -573,39 +573,39 @@
       "frames": 306240,
       "originalDb": 0.15,
       "sourceHz": 175.22,
-      "tunedDb": -0.5234,
+      "tunedDb": 0.1758,
       "widthHz": 11.0
     },
     "Codex-Gong-T03-Honeycomb-A": {
-      "balance": 0.650069,
+      "balance": 0.918673,
       "frames": 453599,
       "originalDb": 0.41,
       "sourceHz": 306.71,
-      "tunedDb": 0.6293,
+      "tunedDb": -0.3599,
       "widthHz": 17.48247
     },
     "Codex-Gong-T03-Honeycomb-B": {
-      "balance": 0.651185,
+      "balance": 0.92025,
       "frames": 453599,
       "originalDb": 0.39,
       "sourceHz": 305.46,
-      "tunedDb": 1.0055,
+      "tunedDb": -0.0712,
       "widthHz": 17.41122
     },
     "Codex-Gong-T04-Camphor-A": {
-      "balance": 0.811995,
+      "balance": 1.0,
       "frames": 379200,
       "originalDb": 1.33,
       "sourceHz": 180.61,
-      "tunedDb": 3.4102,
+      "tunedDb": 2.4356,
       "widthHz": 11.0
     },
     "Codex-Gong-T04-Camphor-B": {
-      "balance": 0.811787,
+      "balance": 1.0,
       "frames": 379200,
       "originalDb": 2.22,
       "sourceHz": 180.72,
-      "tunedDb": 4.4227,
+      "tunedDb": 3.4638,
       "widthHz": 11.0
     },
     "Codex-Gong-T05-Kiln-Smoke-A": {
@@ -613,7 +613,7 @@
       "frames": 405840,
       "originalDb": -0.23,
       "sourceHz": 107.33,
-      "tunedDb": 0.9603,
+      "tunedDb": 0.8969,
       "widthHz": 11.0
     },
     "Codex-Gong-T05-Kiln-Smoke-B": {
@@ -621,23 +621,23 @@
       "frames": 408240,
       "originalDb": -0.29,
       "sourceHz": 106.9,
-      "tunedDb": 1.0001,
+      "tunedDb": 0.9036,
       "widthHz": 11.0
     },
     "Codex-Gong-T06-Night-Ferry-A": {
-      "balance": 0.65853,
+      "balance": 0.93063,
       "frames": 366960,
       "originalDb": -1.02,
       "sourceHz": 297.41,
-      "tunedDb": 1.1189,
+      "tunedDb": -0.2991,
       "widthHz": 16.95237
     },
     "Codex-Gong-T06-Night-Ferry-B": {
-      "balance": 0.659687,
+      "balance": 0.932265,
       "frames": 372240,
       "originalDb": -0.52,
       "sourceHz": 296.17,
-      "tunedDb": 1.8843,
+      "tunedDb": 0.4164,
       "widthHz": 16.88169
     },
     "Codex-New-01-Cedar-Hall-A": {
@@ -645,39 +645,39 @@
       "frames": 328080,
       "originalDb": -2.01,
       "sourceHz": 279.8,
-      "tunedDb": 2.2802,
+      "tunedDb": 1.8387,
       "widthHz": 15.9486
     },
     "Codex-New-01-Cedar-Hall-B": {
-      "balance": 0.585556,
+      "balance": 0.723144,
       "frames": 322560,
       "originalDb": -1.47,
       "sourceHz": 393.37,
-      "tunedDb": 2.2768,
+      "tunedDb": 1.622,
       "widthHz": 22.42209
     },
     "Codex-New-02-Old-Bronze-A": {
-      "balance": 0.702278,
+      "balance": 0.824759,
       "frames": 316320,
       "originalDb": 0.0,
       "sourceHz": 255.18,
-      "tunedDb": 2.6849,
+      "tunedDb": 1.5243,
       "widthHz": 14.54526
     },
     "Codex-New-02-Old-Bronze-B": {
-      "balance": 0.526524,
+      "balance": 0.744081,
       "frames": 192960,
       "originalDb": 3.04,
       "sourceHz": 506.62,
-      "tunedDb": 4.7191,
+      "tunedDb": 4.0633,
       "widthHz": 28.87734
     },
     "Codex-New-03-Sandalwood-A": {
-      "balance": 0.681788,
+      "balance": 0.707223,
       "frames": 193200,
       "originalDb": 1.98,
       "sourceHz": 273.82,
-      "tunedDb": 5.6075,
+      "tunedDb": 5.2763,
       "widthHz": 15.60774
     },
     "Codex-New-03-Sandalwood-B": {
@@ -685,167 +685,167 @@
       "frames": 183360,
       "originalDb": 3.18,
       "sourceHz": 272.95,
-      "tunedDb": 9.4741,
+      "tunedDb": 9.442,
       "widthHz": 15.55815
     },
     "Codex-New-04-Pilgrim-A": {
-      "balance": 0.632812,
+      "balance": 0.707308,
       "frames": 453599,
       "originalDb": -0.71,
       "sourceHz": 327.0,
-      "tunedDb": 3.04,
+      "tunedDb": 2.2735,
       "widthHz": 18.639
     },
     "Codex-New-04-Pilgrim-B": {
-      "balance": 0.63361,
+      "balance": 0.702883,
       "frames": 453599,
       "originalDb": -0.06,
       "sourceHz": 326.02,
-      "tunedDb": 3.6859,
+      "tunedDb": 2.9443,
       "widthHz": 18.58314
     },
     "Codex-New-05-Copper-Rain-A": {
-      "balance": 0.570694,
+      "balance": 0.806502,
       "frames": 453599,
       "originalDb": -0.51,
       "sourceHz": 418.2,
-      "tunedDb": 1.4157,
+      "tunedDb": 0.494,
       "widthHz": 23.8374
     },
     "Codex-New-05-Copper-Rain-B": {
-      "balance": 0.57143,
+      "balance": 0.807541,
       "frames": 453599,
       "originalDb": -0.01,
       "sourceHz": 416.92,
-      "tunedDb": 1.9978,
+      "tunedDb": 1.0657,
       "widthHz": 23.76444
     },
     "Codex-New-06-Tea-House-A": {
-      "balance": 0.565847,
+      "balance": 0.799652,
       "frames": 453599,
       "originalDb": -0.13,
       "sourceHz": 426.78,
-      "tunedDb": 1.2306,
+      "tunedDb": 0.4203,
       "widthHz": 24.32646
     },
     "Codex-New-06-Tea-House-B": {
-      "balance": 0.566562,
+      "balance": 0.800661,
       "frames": 453599,
       "originalDb": 0.31,
       "sourceHz": 425.5,
-      "tunedDb": 1.9059,
+      "tunedDb": 1.0397,
       "widthHz": 24.2535
     },
     "Codex-New-07-Red-Clay-A": {
-      "balance": 0.657297,
+      "balance": 0.928888,
       "frames": 197520,
       "originalDb": 0.86,
       "sourceHz": 298.74,
-      "tunedDb": 2.1876,
+      "tunedDb": 1.4139,
       "widthHz": 17.02818
     },
     "Codex-New-07-Red-Clay-B": {
-      "balance": 0.65739,
+      "balance": 0.929019,
       "frames": 197520,
       "originalDb": 1.23,
       "sourceHz": 298.64,
-      "tunedDb": 2.3409,
+      "tunedDb": 1.6021,
       "widthHz": 17.02248
     },
     "Codex-New-08-Silk-Road-A": {
-      "balance": 0.67298,
+      "balance": 0.951052,
       "frames": 303600,
       "originalDb": 2.03,
       "sourceHz": 282.43,
-      "tunedDb": 3.7095,
+      "tunedDb": 2.6841,
       "widthHz": 16.09851
     },
     "Codex-New-08-Silk-Road-B": {
-      "balance": 0.498432,
+      "balance": 0.586903,
       "frames": 304560,
       "originalDb": 2.53,
       "sourceHz": 577.27,
-      "tunedDb": 6.547,
+      "tunedDb": 5.8253,
       "widthHz": 32.90439
     },
     "Codex-New-09-Dawn-Offering-A": {
-      "balance": 0.724999,
+      "balance": 1.0,
       "frames": 453599,
       "originalDb": 1.47,
       "sourceHz": 236.55,
-      "tunedDb": 3.6507,
+      "tunedDb": 2.4288,
       "widthHz": 13.48335
     },
     "Codex-New-09-Dawn-Offering-B": {
-      "balance": 0.725915,
+      "balance": 1.0,
       "frames": 453599,
       "originalDb": 1.63,
       "sourceHz": 235.84,
-      "tunedDb": 3.7419,
+      "tunedDb": 2.5091,
       "widthHz": 13.44288
     },
     "Codex-New-10-Cloister-A": {
-      "balance": 0.72536,
+      "balance": 1.0,
       "frames": 369600,
       "originalDb": -1.22,
       "sourceHz": 236.27,
-      "tunedDb": 3.3798,
+      "tunedDb": 1.6142,
       "widthHz": 13.46739
     },
     "Codex-New-10-Cloister-B": {
-      "balance": 0.726264,
+      "balance": 1.0,
       "frames": 356640,
       "originalDb": -1.04,
       "sourceHz": 235.57,
-      "tunedDb": 3.6919,
+      "tunedDb": 1.9764,
       "widthHz": 13.42749
     },
     "Codex-New-11-Moss-Garden-A": {
-      "balance": 0.611161,
+      "balance": 0.863689,
       "frames": 198720,
       "originalDb": 0.44,
       "sourceHz": 355.26,
-      "tunedDb": 1.0108,
+      "tunedDb": 0.2436,
       "widthHz": 20.24982
     },
     "Codex-New-11-Moss-Garden-B": {
-      "balance": 0.611631,
+      "balance": 0.864353,
       "frames": 230400,
       "originalDb": 1.31,
       "sourceHz": 354.61,
-      "tunedDb": 1.1107,
+      "tunedDb": 0.4155,
       "widthHz": 20.21277
     },
     "Codex-New-12-Lampblack-A": {
-      "balance": 0.68867,
+      "balance": 0.973224,
       "frames": 453599,
       "originalDb": 1.22,
       "sourceHz": 267.35,
-      "tunedDb": 2.2983,
+      "tunedDb": 1.4091,
       "widthHz": 15.23895
     },
     "Codex-New-12-Lampblack-B": {
-      "balance": 0.689537,
+      "balance": 0.97445,
       "frames": 453599,
       "originalDb": 1.35,
       "sourceHz": 266.55,
-      "tunedDb": 2.4719,
+      "tunedDb": 1.6168,
       "widthHz": 15.19335
     },
     "Opus-01-Bell-Across-the-Valley-A": {
-      "balance": 0.569035,
+      "balance": 0.804156,
       "frames": 374640,
       "originalDb": 0.29,
       "sourceHz": 421.11,
-      "tunedDb": 0.9821,
+      "tunedDb": 0.1622,
       "widthHz": 24.00327
     },
     "Opus-01-Bell-Across-the-Valley-B": {
-      "balance": 0.568995,
+      "balance": 0.570115,
       "frames": 375600,
       "originalDb": 0.71,
       "sourceHz": 421.18,
-      "tunedDb": 1.854,
+      "tunedDb": 1.5519,
       "widthHz": 24.00726
     },
     "Opus-02-Hearth-of-Bronze-A": {
@@ -853,7 +853,7 @@
       "frames": 276960,
       "originalDb": 0.47,
       "sourceHz": 79.36,
-      "tunedDb": -6.3098,
+      "tunedDb": -7.0622,
       "widthHz": 11.0
     },
     "Opus-02-Hearth-of-Bronze-B": {
@@ -861,23 +861,23 @@
       "frames": 293280,
       "originalDb": 1.58,
       "sourceHz": 78.48,
-      "tunedDb": -6.2469,
+      "tunedDb": -7.0214,
       "widthHz": 11.0
     },
     "Opus-03-Black-Lacquer-Bowl-A": {
-      "balance": 0.709667,
+      "balance": 1.0,
       "frames": 372480,
       "originalDb": 1.05,
       "sourceHz": 248.9,
-      "tunedDb": -0.7337,
+      "tunedDb": -1.6344,
       "widthHz": 14.1873
     },
     "Opus-03-Black-Lacquer-Bowl-B": {
-      "balance": 0.709966,
+      "balance": 1.0,
       "frames": 379920,
       "originalDb": 1.39,
       "sourceHz": 248.65,
-      "tunedDb": -0.0156,
+      "tunedDb": -0.9028,
       "widthHz": 14.17305
     },
     "Opus-04-Slow-Eclipse-A": {
@@ -885,7 +885,7 @@
       "frames": 304800,
       "originalDb": 0.28,
       "sourceHz": 66.16,
-      "tunedDb": -7.475,
+      "tunedDb": -8.2326,
       "widthHz": 11.0
     },
     "Opus-04-Slow-Eclipse-B": {
@@ -893,63 +893,63 @@
       "frames": 330960,
       "originalDb": 2.03,
       "sourceHz": 65.96,
-      "tunedDb": -5.8939,
+      "tunedDb": -6.7901,
       "widthHz": 11.0
     },
     "Opus-05-Sinking-Moon-A": {
-      "balance": 0.870903,
+      "balance": 0.883315,
       "frames": 276884,
       "originalDb": -0.18,
       "sourceHz": 152.87,
-      "tunedDb": -1.7114,
+      "tunedDb": -2.3072,
       "widthHz": 11.0
     },
     "Opus-05-Sinking-Moon-B": {
-      "balance": 0.748311,
+      "balance": 0.835658,
       "frames": 402240,
       "originalDb": 0.83,
       "sourceHz": 219.38,
-      "tunedDb": -0.2539,
+      "tunedDb": -1.133,
       "widthHz": 12.50466
     },
     "Opus-06-Butter-Lamp-A": {
-      "balance": 0.720641,
+      "balance": 1.0,
       "frames": 367200,
       "originalDb": 1.49,
       "sourceHz": 239.97,
-      "tunedDb": -0.7975,
+      "tunedDb": -1.5917,
       "widthHz": 13.67829
     },
     "Opus-06-Butter-Lamp-B": {
-      "balance": 0.720603,
+      "balance": 1.0,
       "frames": 367200,
       "originalDb": 1.57,
       "sourceHz": 240.0,
-      "tunedDb": -0.1126,
+      "tunedDb": -0.8331,
       "widthHz": 13.68
     },
     "Opus-07-Thumb-on-Steel-A": {
-      "balance": 0.662264,
+      "balance": 1.0,
       "frames": 292800,
       "originalDb": -0.31,
       "sourceHz": 250.62,
-      "tunedDb": 0.6044,
+      "tunedDb": -0.31,
       "widthHz": 14.28534
     },
     "Opus-07-Thumb-on-Steel-B": {
-      "balance": 0.635829,
+      "balance": 1.0,
       "frames": 292800,
       "originalDb": 0.39,
       "sourceHz": 250.62,
-      "tunedDb": 1.2623,
+      "tunedDb": 0.39,
       "widthHz": 14.28534
     },
     "Opus-08-Breath-on-Brass-A": {
-      "balance": 0.745946,
+      "balance": 1.0,
       "frames": 257040,
       "originalDb": 0.07,
       "sourceHz": 221.04,
-      "tunedDb": 0.3176,
+      "tunedDb": -1.0483,
       "widthHz": 12.59928
     },
     "Opus-08-Breath-on-Brass-B": {
@@ -957,103 +957,103 @@
       "frames": 230400,
       "originalDb": 0.55,
       "sourceHz": 221.27,
-      "tunedDb": 0.7606,
+      "tunedDb": 0.1237,
       "widthHz": 12.61239
     },
     "Opus-09-Turning-Prayer-A": {
-      "balance": 0.533541,
+      "balance": 0.753997,
       "frames": 479760,
       "originalDb": 1.28,
       "sourceHz": 490.9,
-      "tunedDb": 1.2523,
+      "tunedDb": 0.4476,
       "widthHz": 27.9813
     },
     "Opus-09-Turning-Prayer-B": {
-      "balance": 0.532626,
+      "balance": 0.752704,
       "frames": 445680,
       "originalDb": 0.01,
       "sourceHz": 492.91,
-      "tunedDb": 1.8079,
+      "tunedDb": 0.123,
       "widthHz": 28.09587
     },
     "Opus-10-Clear-Quartz-A": {
-      "balance": 0.69539,
+      "balance": 0.98272,
       "frames": 363840,
       "originalDb": 2.05,
       "sourceHz": 261.24,
-      "tunedDb": -0.6006,
+      "tunedDb": -1.3974,
       "widthHz": 14.89068
     },
     "Opus-10-Clear-Quartz-B": {
-      "balance": 0.695379,
+      "balance": 0.982705,
       "frames": 313920,
       "originalDb": 2.57,
       "sourceHz": 261.25,
-      "tunedDb": 0.0101,
+      "tunedDb": -0.774,
       "widthHz": 14.89125
     },
     "Opus-Gong-V01-Paired-Bamboo-A": {
-      "balance": 0.57768,
+      "balance": 0.816373,
       "frames": 283680,
       "originalDb": -0.22,
       "sourceHz": 406.26,
-      "tunedDb": 0.5934,
+      "tunedDb": -0.3145,
       "widthHz": 23.15682
     },
     "Opus-Gong-V01-Paired-Bamboo-B": {
-      "balance": 0.578668,
+      "balance": 0.81777,
       "frames": 284880,
       "originalDb": 0.57,
       "sourceHz": 404.61,
-      "tunedDb": 1.2137,
+      "tunedDb": 0.3453,
       "widthHz": 23.06277
     },
     "Opus-Gong-V02-Persimmon-A": {
-      "balance": 0.684632,
+      "balance": 0.967517,
       "frames": 220800,
       "originalDb": -0.17,
       "sourceHz": 271.12,
-      "tunedDb": 0.1542,
+      "tunedDb": -0.9954,
       "widthHz": 15.45384
     },
     "Opus-Gong-V02-Persimmon-B": {
-      "balance": 0.68578,
+      "balance": 0.969141,
       "frames": 221760,
       "originalDb": 0.27,
       "sourceHz": 270.04,
-      "tunedDb": 0.7039,
+      "tunedDb": -0.4755,
       "widthHz": 15.39228
     },
     "Opus-Gong-V03-Monsoon-A": {
-      "balance": 0.648041,
+      "balance": 0.915807,
       "frames": 177120,
       "originalDb": -0.71,
       "sourceHz": 309.0,
-      "tunedDb": 0.9146,
+      "tunedDb": -0.463,
       "widthHz": 17.613
     },
     "Opus-Gong-V03-Monsoon-B": {
-      "balance": 0.649127,
+      "balance": 0.917343,
       "frames": 178800,
       "originalDb": -0.42,
       "sourceHz": 307.77,
-      "tunedDb": 1.5269,
+      "tunedDb": 0.0805,
       "widthHz": 17.54289
     },
     "Opus-Gong-V04-Skin-and-Bronze-A": {
-      "balance": 0.540426,
+      "balance": 0.763727,
       "frames": 301920,
       "originalDb": 0.0,
       "sourceHz": 476.14,
-      "tunedDb": 1.5064,
+      "tunedDb": 0.1123,
       "widthHz": 27.13998
     },
     "Opus-Gong-V04-Skin-and-Bronze-B": {
-      "balance": 0.541334,
+      "balance": 0.76501,
       "frames": 302400,
       "originalDb": 0.56,
       "sourceHz": 474.24,
-      "tunedDb": 2.8396,
+      "tunedDb": 0.725,
       "widthHz": 27.03168
     },
     "Opus-Gong-V05-Mangrove-A": {
@@ -1061,7 +1061,7 @@
       "frames": 379200,
       "originalDb": 0.91,
       "sourceHz": 63.54,
-      "tunedDb": -0.4745,
+      "tunedDb": -0.6717,
       "widthHz": 11.0
     },
     "Opus-Gong-V05-Mangrove-B": {
@@ -1069,7 +1069,7 @@
       "frames": 379200,
       "originalDb": 0.9,
       "sourceHz": 63.68,
-      "tunedDb": -0.838,
+      "tunedDb": -1.0532,
       "widthHz": 11.0
     },
     "Opus-Gong-V06-Open-Palm-A": {
@@ -1077,18 +1077,18 @@
       "frames": 276884,
       "originalDb": 1.4,
       "sourceHz": 152.89,
-      "tunedDb": 1.804,
+      "tunedDb": 2.0356,
       "widthHz": 11.0
     },
     "Opus-Gong-V06-Open-Palm-B": {
-      "balance": 0.748297,
+      "balance": 0.824668,
       "frames": 379200,
       "originalDb": 1.12,
       "sourceHz": 219.39,
-      "tunedDb": 2.4351,
+      "tunedDb": 1.8718,
       "widthHz": 12.50523
     }
   },
-  "targetHz": 110,
+  "targetHz": 250.62,
   "version": 1
 }

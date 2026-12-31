@@ -8,7 +8,9 @@ import Testing
 struct GongRoomSetupTests {
     @Test func pitchMatchMovesTheRingWithoutSlowingOrCombiningChannels() throws {
         let pitch = try #require(GongPitch.bundled)
-        #expect(pitch.targetHz == 110)
+        let notes = pitch.strikes.values.map(\.sourceHz).sorted()
+        let middle = (notes[(notes.count - 1) / 2] + notes[notes.count / 2]) / 2
+        #expect(abs(pitch.targetHz - middle) < 0.006)
         #expect(pitch.strikes.count >= 136)
         let rate = 48000, frames = 48000
         let recipe = GongPitch.Recipe(frames: frames, sourceHz: 275, widthHz: 16,
@@ -28,6 +30,9 @@ struct GongRoomSetupTests {
             append(Int16(5000 * sin(740 * t)))
         }
         let moved = try #require(pitch.render(wav, recipe: recipe, matchedAmount: 100))
+        let original = GongPitch.Recipe(frames: frames, sourceHz: pitch.targetHz, widthHz: 16,
+                                        balance: 1, originalDb: 1, tunedDb: 1)
+        #expect(pitch.render(wav, recipe: original, matchedAmount: 100) == wav)
         #expect(wav.count == moved.count)
         #expect(wav.prefix(44 + 288 * 4) == moved.prefix(44 + 288 * 4))
         // Count positive crossings for half a second, independent of the detector.
@@ -42,7 +47,7 @@ struct GongRoomSetupTests {
                 return count
             }
         }
-        #expect(abs(crossings[0] * 2 - 110) <= 2)
+        #expect(abs(Double(crossings[0] * 2) - pitch.targetHz) <= 2)
         #expect(abs(crossings[1] * 2 - 740) <= 2)
         #expect(pitch.render(Data(wav.dropLast()), recipe: recipe, matchedAmount: 100) == nil)
         #expect(pitch.render(wav, recipe: recipe, matchedAmount: 101) == nil)

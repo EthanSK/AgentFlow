@@ -416,7 +416,7 @@ struct RecordingSoundsView: View {
                             catch { saveFailed = true }
                         }
                     ))
-                    .help("The gongs ring at \(pitch.targetHz) Hz. Turn this off to hear their original pitches.")
+                    .help("The gongs share the middle pitch of the collection (\(pitch.targetHz, format: .number.precision(.fractionLength(0...2))) Hz). Turn this off to hear their original pitches.")
                     .accessibilityIdentifier("recordingSounds.matchGongPitch")
                 }
                 Toggle("Vary pitch", isOn: Binding(

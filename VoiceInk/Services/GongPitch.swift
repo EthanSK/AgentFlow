@@ -10,7 +10,7 @@ struct GongPitch: Decodable, Sendable {
         let sourceHz, widthHz, balance, originalDb, tunedDb: Double
     }
     let version: Int
-    let targetHz: Int
+    let targetHz: Double
     let strikes: [String: Recipe]
 
     static let bundled: GongPitch? = {
@@ -102,6 +102,21 @@ struct GongPitch: Decodable, Sendable {
               (40...2400).contains(recipe.sourceHz), (1...150).contains(recipe.widthHz),
               (0...1).contains(recipe.balance), abs(recipe.originalDb) <= 60, abs(recipe.tunedDb) <= 60
         else { return nil }
+        // A take already at the median needs no filtering. The linked
+        // bank has its gain applied, while offline packs still need it.
+        let correction = matchedAmount.map { (recipe.tunedDb - recipe.originalDb) * Double($0) / 100 } ?? recipe.tunedDb
+        let scale = Float(pow(10, correction / 20))
+        if recipe.sourceHz == targetHz {
+            guard scale != 1 else { return wav }
+            var leveled = wav
+            leveled.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+                let samples = bytes.bindMemory(to: Int16.self)
+                for i in 22..<samples.count {
+                    samples[i] = Int16(clamping: Int((Float(samples[i]) * scale).rounded()))
+                }
+            }
+            return leveled
+        }
         let power = vDSP_Length(ceil(log2(Double(frames + 24000))))
         let count = 1 << power
         guard let setup = vDSP_create_fftsetup(power, FFTRadix(kFFTRadix2)) else { return nil }
@@ -122,7 +137,7 @@ struct GongPitch: Decodable, Sendable {
             }
         }
         transform(FFTDirection(FFT_FORWARD))
-        let target = Double(targetHz), hz = 48000.0 / Double(count)
+        let target = targetHz, hz = 48000.0 / Double(count)
         let shift = Int(((target - recipe.sourceHz) / hz).rounded())
         let end = Int(ceil((max(target, recipe.sourceHz) + max(90, 3 * recipe.widthHz)) / hz))
         func band(_ f: Double, _ centre: Double, _ width: Double) -> Double {
@@ -147,10 +162,7 @@ struct GongPitch: Decodable, Sendable {
             }
         }
         transform(FFTDirection(FFT_INVERSE))
-        // The linked bank already includes the original loudness correction.
-        // The offline WAVs are unmodified. Avoid applying either gain twice.
-        let correction = matchedAmount.map { (recipe.tunedDb - recipe.originalDb) * Double($0) / 100 } ?? recipe.tunedDb
-        let scale = Float(pow(10, correction / 20)), inverse = 1 / Float(count)
+        let inverse = 1 / Float(count)
         var output = wav
         output.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
             let samples = bytes.bindMemory(to: Int16.self)
