@@ -119,7 +119,7 @@ Each row plays one sound. Click the same play button again to stop, or click ano
 
 Choose **Start**, **Stop** or **Codex send** on any row. Each event plays one of its selected sounds at random. A star saves a favourite. Removing the star keeps the sound selected. **Selected** shows everything you’ve chosen. The **Start**, **Stop** and **Codex send** filters show one event at a time.
 
-For recording starts and stops, choose **Audio Settings** to use your usual sound, or the selection count to use your saved list. Adding a sound to a list selects that list again. Its switch stays as you left it. An empty recording list uses the sound from Audio Settings. **Won’t paste** repeats the opening sound for that recording, or your current Start sound if the original is unavailable. Typing without the microphone stays silent.
+For recording starts and stops, choose **Audio Settings** to use your usual sound, or the selection count to use your saved list. Adding a sound to a list selects that list again. Its switch stays as you left it. An empty recording list uses the sound from Audio Settings. **Won’t paste** plays the original Stop sound (Sound 6) when you use the app’s default Stop sound. With a different Stop sound or an active Stop list, it repeats the recording’s opening sound. Turning Stop off also silences **Won’t paste**. Typing without the microphone stays silent.
 
 Agent Flow includes an offline gong library and leaves your Codex hooks alone. Install or update the [Gong Room hook](https://github.com/EthanSK/gong-room) to choose sounds for Codex sends, including short sounds. Send choices take effect on the next message, even with Agent Flow closed. With no sounds selected for Codex send, messages are silent.
 

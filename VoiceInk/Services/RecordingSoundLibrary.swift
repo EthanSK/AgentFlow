@@ -609,6 +609,19 @@ final class RecordingSoundLibrary: ObservableObject {
         return result
     }
 
+    /// Ethan wants the original Stop sound even for “Won’t paste” when using the app default.
+    /// A saved list can be switched off or empty. Only the active Stop source counts.
+    /// Preserve the earlier opening replay for personalised sounds. — GPT-6.3 Astra
+    func playClipboardFinish(for recording: URL, hasCapturedAudio: Bool,
+                             on engine: SoundPlaybackEngine, startLength: @escaping SoundLengths.Lookup) {
+        guard hasCapturedAudio, stopEnabled else { return }
+        if recordingSounds.isDefaultSelection(for: .stop), activePlan.stop.isEmpty {
+            engine.playStopSound()
+        } else if startEnabled {
+            engine.playWontPasteSound(for: recording, length: startLength)
+        }
+    }
+
     func apply(_ value: RecordingSoundSelection) -> Bool {
         guard (0...1).contains(value.volume),
               let data = try? JSONEncoder().encode(value) else { return false }

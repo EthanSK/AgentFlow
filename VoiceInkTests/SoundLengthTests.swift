@@ -312,7 +312,7 @@ struct SoundLengthTests {
                 #expect(line.contains("seconds:"), "\(name): \(line)")
             }
         }
-        // Won't paste replays the opening sample, so only normal stops fit the recording. — GPT-6.3 Astra
+        // Won’t paste uses the unmodified default Stop or the opening replay. Neither needs a duration.
         #expect(stops == 6)
     }
 

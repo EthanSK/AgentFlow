@@ -125,6 +125,90 @@ struct GongRoomPlaybackTests {
         #expect(defaults.object(forKey: GongRoomExtension.enabledKey) == nil)
     }
 
+    /// Exercise the real bundled sounds through the silent player. A test using one WAV
+    /// for both roles cannot tell an accidental Start from the requested Stop. — GPT-6.3 Astra
+    @MainActor @Test func clipboardFinishUsesOriginalStopWithAudioSettings() throws {
+        let room = try Room()
+        let suite = "ClipboardStop." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { room.remove(); defaults.removePersistentDomain(forName: suite) }
+        let sounds = CustomSoundManager(defaults: defaults, changes: NotificationCenter())
+        let folder = room.library.folder
+        let library = RecordingSoundLibrary(folder: folder, defaults: defaults, recordingSounds: sounds,
+                                            gongSource: { room.library }, notify: {})
+        let marker = folder.appending(path: "muted")
+        let speaker = Speaker(room, muteMarker: marker)
+        let engine = try #require(speaker.engine)
+        let start = try #require(sounds.builtInSoundURL(for: .start))
+        let stop = try #require(sounds.builtInSoundURL(for: .stop))
+        #expect(start.lastPathComponent == "sound5.mp3")
+        #expect(stop.lastPathComponent == "sound6.mp3")
+        func configure() {
+            let plan = library.activePlan
+            engine.setup(defaultStartURL: sounds.builtInSoundURL(for: .start),
+                         defaultStopURL: sounds.builtInSoundURL(for: .stop), defaultEscURL: nil,
+                         customStartURL: nil, customStopURL: nil, recordingSounds: plan,
+                         useStartPicks: !plan.start.isEmpty, useStopPicks: !plan.stop.isEmpty)
+        }
+        func finish(audio: Bool = true) {
+            library.playClipboardFinish(for: room.usual, hasCapturedAudio: audio, on: engine, startLength: { nil })
+        }
+
+        // An empty list uses Audio Settings. Compare a clipboard finish with an ordinary stop.
+        configure()
+        engine.playStartSound(recording: room.usual)
+        finish()
+        engine.playStopSound()
+        #expect(speaker.settle().sounds == ["sound5.mp3", "sound6.mp3", "sound6.mp3"])
+
+        // Even with Start picked and its opening cached, Stop can use the default.
+        let picks = RecordingSoundSelection(start: ["gong_A:A"], stop: ["gong_B:B"])
+        try #require(library.apply(picks))
+        library.useStopPicks = false
+        configure()
+        engine.playStartSound(recording: room.usual)
+        finish()
+        #expect(Array(speaker.settle().sounds.suffix(2)) == [nil, "sound6.mp3"])
+        library.startEnabled = false
+        configure()
+        finish()
+        #expect(speaker.settle().sounds == ["sound5.mp3", "sound6.mp3", "sound6.mp3", nil, "sound6.mp3", "sound6.mp3"])
+        finish(audio: false)
+        #expect(speaker.settle().sounds.count == 6)
+        try Data().write(to: marker)
+        finish()
+        #expect(speaker.settle().sounds.count == 6)
+        try FileManager.default.removeItem(at: marker)
+        library.startEnabled = true
+        library.stopEnabled = false
+        configure()
+        finish()
+        #expect(speaker.settle().sounds.count == 6)
+
+        // Opting back into the saved Stop list preserves the earlier Won’t paste gesture.
+        library.stopEnabled = true
+        library.useStopPicks = true
+        configure()
+        engine.playStartSound(recording: room.usual)
+        finish()
+        let played = speaker.settle()
+        try #require(played.samples.count == 8)
+        let opening = try #require(played.samples[6])
+        #expect(played.samples[7] == opening)
+
+        // Explicitly choosing another Stop sound also keeps the original replay rule.
+        library.useStopPicks = false
+        sounds.selectBuiltInSound(.sound2, for: .stop)
+        configure()
+        engine.playStartSound(recording: room.usual)
+        finish()
+        let custom = speaker.settle()
+        try #require(custom.samples.count == 10)
+        let otherOpening = try #require(custom.samples[8])
+        #expect(custom.samples[9] == otherOpening)
+        #expect(library.selection == picks)
+    }
+
     @Test func usualSoundsSkipPicksGongsAndStaleReplayUntilReenabled() throws {
         let room = try Room()
         defer { room.remove() }
@@ -303,7 +387,7 @@ struct GongRoomPlaybackTests {
             .contains("guard CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }"))
         #expect(source[stop.lowerBound..<escape.lowerBound]
             .contains("guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .stop) else { return }"))
-        #expect(source.contains("guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .start)"))
+        #expect(source.contains("playClipboardFinish(for: recording, hasCapturedAudio: hasCapturedAudio,"))
         #expect(source[escape.lowerBound...].contains("playbackEngine.playEscSound()"))
     }
 

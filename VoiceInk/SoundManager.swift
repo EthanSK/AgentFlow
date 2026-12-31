@@ -124,11 +124,9 @@ class SoundManager: ObservableObject {
         playbackEngine.playStartSound(gongRoom: nil, recording: recording, preview: preview, length: length)
     }
 
-    /// “Won't paste” repeats this recording's Start cue. Typed-only finishes stay silent. — GPT-6.3 Astra
     func playWontPasteSound(for recording: URL, hasCapturedAudio: Bool) {
-        guard hasCapturedAudio, CustomSoundManager.shared.isSoundEnabled(for: .start) else { return }
-        playbackEngine.playWontPasteSound(for: recording, gongRoom: nil,
-                                         length: SoundLengths.shared.start)
+        RecordingSoundLibrary.shared.playClipboardFinish(for: recording, hasCapturedAudio: hasCapturedAudio,
+                                                         on: playbackEngine, startLength: SoundLengths.shared.start)
     }
 
     /// `seconds` is how long this finished recording was. Leave it out to play in full. — Claude Opus 5.6
