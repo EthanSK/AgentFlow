@@ -1,6 +1,19 @@
 # Learnings
 
+---
+**Date:** 2026-12-31T14:12:01Z
+**Trigger:** Changing sound use or adding a new kind of sound to the library
+**Symptom:** One send checkbox covered two different gong recordings and was missing on short sounds. Reset erased choices when the user wanted temporary silence.
+**Root cause:** The old picker grouped strikes by instrument. A single recording preference also controlled the fallback rotation, which older send hooks followed.
+**Fix:** Use the Sound Effects switches for independent start, stop and send. Keep None in CustomSoundManager and send mode in the hook as the only mute choices for each event. Old pair IDs expand to both recordings. Preserve the untouched strike and all unrelated selections. Use a current Gong Room hook for individual strikes and short cues.
+**Commit:** cf6cd008613850ee8eb19528936259b8e47f9702
+**Guard:** Run GongRoomPlaybackTests, SoundLengthTests and the Sound Effects window fixtures. Check that a new preview interrupts the previous row, no disabled recording is substituted and saved choices survive reopening.
+---
+
+
 ## 2026-12-29 — Temporary recording sound choice
+
+Historical behaviour through build 695. Build 696 separates the three switches.
 
 Gong Room is the fallback after explicit Start and Stop picks. Turning that
 fallback off alone leaves selected gongs playing. The shared **Use picks and

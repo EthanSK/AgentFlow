@@ -113,17 +113,19 @@ For Codex CLI or Claude Code, the terminal or editor hosting it owns the input, 
 
 ## Recording sounds
 
-Open **Sound Effects** to preview a sound. Tick **Start** or **Stop** to add it to the sounds that play when recording starts or stops. Agent Flow saves each change and picks a sound at random. **Won’t paste** repeats the opening sound for that recording. If the opening is no longer available, Agent Flow uses your current Start sounds. Typing without the microphone stays silent. Select **New** to try recent additions to your local library.
+Open **Sound Effects** in the sidebar. The switches at the top turn **Recording start**, **Recording stop** and **Codex send** on and off independently. Turning one off keeps your choices. The recorder’s speaker button mutes all three together. You can still preview sounds.
 
-With a linked local picker, **Good start** and **Good end** change the recording sounds straight away. You can change them in either window. Both share **Vary pitch** and **Match loudness**. Preview volume stays separate. If you use a standalone library, **Use My Picks** still imports your labels and leaves a recording selection alone if it has no picks. Your own recordings and labels stay on your Mac.
+Each row plays one sound. Click the same play button again to stop, or click another row’s play button to switch straight away. The second recording of a gong has **V2** after its name. Older picks include both recordings until you change them.
 
-Turn off **Use picks and gongs** in **Sound Effects** or **Audio Settings** to use your usual Start and Stop sounds. The [Gong Room hook](https://github.com/EthanSK/gong-room) also skips the gong when you send a message in Codex. Update the hook if you have an older copy. Your choices stay saved and you can still preview sounds.
+Choose **Start**, **Stop** or **Codex send** on any row. Each event plays one of its selected sounds at random. A star saves a favourite. Removing the star keeps the sound selected. **Selected** shows everything you’ve chosen. The **Start**, **Stop** and **Codex send** filters show one event at a time.
 
-**Sound Effects → Gong Room** is on by default. Agent Flow sets it up offline or uses your existing [Gong Room](https://ethansk.github.io/gong-room/) library. If you use Gong Room with Codex, tick **Codex send** to play a gong when you send a message. Changing favourites, **Start** or **Stop** leaves the send choices alone.
+For recording starts and stops, choose **Audio Settings** to use your usual sound, or the selection count to use your saved list. Adding a sound to a list selects that list again. Its switch stays as you left it. An empty recording list uses the sound from Audio Settings. **Won’t paste** repeats the opening sound for that recording, or your current Start sound if the original is unavailable. Typing without the microphone stays silent.
+
+Agent Flow includes an offline gong library and leaves your Codex hooks alone. Install or update the [Gong Room hook](https://github.com/EthanSK/gong-room) to choose sounds for Codex sends, including short sounds. Send choices take effect on the next message, even with Agent Flow closed. With no sounds selected for Codex send, messages are silent.
+
+A linked library shares **Vary pitch** and **Match loudness**. The volume slider applies to previews and selected recording sounds. Codex sends have their own volume. With a standalone library, **Use My Picks** imports **Good start** and **Good end** labels and keeps an existing list if it has no new picks. Recordings and labels stay on your Mac.
 
 **Longer sounds for longer messages** is on by default. A quick note ends with a short sound and a long one lets the gong ring out. Agent Flow compares each recording with your last 2,000, using only how many seconds they lasted. It can’t know how long you’ll speak when you press record, so start sounds go by your last 20 recordings. Short sounds play quicker or slower at the same pitch, and gongs fade early. Previews play in full. Gong Room uses the same switch for Codex sends.
-
-If you haven’t picked sounds for a recording action, Agent Flow uses Gong Room for that action. A start gong is over within three seconds so you can speak. Turn Gong Room off to fall back to your usual sounds, or select **None** in Audio Settings to silence that action. Installing Agent Flow leaves your Codex hooks alone.
 
 The sound packs come from [Gong Room](https://github.com/EthanSK/gong-room). Refresh them with 'python3 scripts/vendor-gong-room.py --source /path/to/gong-room' and verify the result with 'python3 scripts/vendor-gong-room.py --check'. Use '--length' instead of '--source' to refresh only the length settings. Only the catalogue, WAV audio and length settings ship in Agent Flow.
 
