@@ -1,6 +1,17 @@
 # Learnings
 
 ---
+**Date:** 2026-12-31T17:29:38Z
+**Trigger:** Testing recorder model-menu clicks on a cold app host
+**Symptom:** The model chooser opened but the two-row fixture kept its initial model and no saved choice on the release Mac. The larger catalogue passed.
+**Root cause:** The test treated any new visible window as ready and clicked a fixed offset from its edge. Neither identifies the presented model list. The failed run retained only the larger catalogue image, so the exact missed event is unknown.
+**Fix:** Use the window from the popover presentation notification, calculate the click in the visible list and queue one ordered mouse-down and mouse-up pair. Keep both fixture images before and after selection.
+**Commit:** 516f9e82e3ac6b3d81f7f3df95ebd8550f53bc9a
+**Guard:** Run RecorderTranscriptionModelTests on fresh Xcode hosts. Check both catalogue sizes, selection, persistence, unchanged recording and separate re-transcription. Verify the full suite before publishing.
+---
+
+
+---
 **Date:** 2026-12-31T16:29:05Z
 **Trigger:** Changing gong packs, pitch matching, loudness or the Codex send player
 **Symptom:** Gongs at similar loudness could still jump between very different notes. Pitch variation could move a matched gong away from its target.

@@ -131,7 +131,7 @@ A linked library shares **Vary pitch** and **Match loudness**. The volume slider
 
 **Longer sounds for longer messages** is on by default. A quick note ends with a short sound and a long one lets the gong ring out. Agent Flow compares each recording with your last 2,000, using only how many seconds they lasted. It can’t know how long you’ll speak when you press record, so start sounds go by your last 20 recordings. Short sounds play quicker or slower at the same pitch, and gongs fade early. Previews play in full. Gong Room uses the same switch for Codex sends.
 
-The sound packs come from [Gong Room](https://github.com/EthanSK/gong-room). Refresh them with 'python3 scripts/vendor-gong-room.py --source /path/to/gong-room' and verify the result with 'python3 scripts/vendor-gong-room.py --check'. Use '--length' instead of '--source' to refresh only the length settings. Only the catalogue, WAV audio and length settings ship in Agent Flow.
+The sound packs come from [Gong Room](https://github.com/EthanSK/gong-room). Refresh them with `python3 scripts/vendor-gong-room.py --source /path/to/gong-room` and verify with `python3 scripts/vendor-gong-room.py --check`. Use `--pitch` in place of `--source` to refresh only the measured pitches, or `--length` for the length settings. A full refresh or pitch measurement requires NumPy. The app ships with the catalogue, WAV audio, pitch measurements and length settings.
 
 ## Ethan's setup
 
